@@ -86,7 +86,7 @@ export function buildVillage(assets: GameAssets): {
     map.anisotropy = 8;
     const plane = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
-      new THREE.MeshStandardMaterial({ map, roughness: 0.95 }),
+      new THREE.MeshLambertMaterial({ map }),
     );
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(LEVEL.length / 2, y, z);

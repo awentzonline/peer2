@@ -179,6 +179,32 @@ const prepare: { [K in AssetKind]: (data: Blob, url: string) => Promise<AssetTyp
   },
 };
 
+/**
+ * Replaces the physically based materials of a model by simple matte ones, which take the GPU far
+ * less time per light. The difference only shows on things that are shiny or have detailed maps.
+ */
+export function makeMatte(model: GLTF): void {
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const toMatte = (material: THREE.Material) => {
+    if (!(material instanceof THREE.MeshStandardMaterial)) return material;
+    const { name, color, map, emissive, emissiveMap, emissiveIntensity } = material;
+    const { vertexColors, side, transparent, opacity, alphaTest } = material;
+    const copy =
+      copies.get(material) ??
+      new THREE.MeshLambertMaterial({
+        ...{ name, color, map, emissive, emissiveMap, emissiveIntensity },
+        ...{ vertexColors, side, transparent, opacity, alphaTest },
+      });
+    copies.set(material, copy);
+    return copy;
+  };
+  model.scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const { material } = child;
+    child.material = Array.isArray(material) ? material.map(toMatte) : toMatte(material);
+  });
+}
+
 /** Finds a part of a model by its name, and fails loudly if it does not exist. */
 export function getPart(model: GLTF, name: string): THREE.Object3D {
   const part = model.scene.getObjectByName(name);

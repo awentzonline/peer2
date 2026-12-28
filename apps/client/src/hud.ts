@@ -1,3 +1,4 @@
+import type { Screen } from '@peer/engine';
 import type { ClientStatus } from '@peer/net';
 import { type ChatMessage, MONSTER, STAGE, type Stage, WAVES } from '@peer/shared';
 import type { GameClient } from './net/session.ts';
@@ -56,7 +57,7 @@ export class Hud {
             : 'Connecting…';
   }
 
-  update(client: GameClient): void {
+  update(client: GameClient, screen: Screen): void {
     const world = client.view();
     const rows: HTMLElement[] = [];
     for (const [id, entity] of world) {
@@ -85,6 +86,7 @@ export class Hud {
     const stats = client.stats;
     const lost = stats.snapshotsLost / Math.max(1, stats.snapshotsLost + stats.snapshotsReceived);
     this.#stats.textContent = [
+      `${Math.round(screen.framesPerSecond)} fps at ${Math.round(screen.resolution * 100)}%`,
       `${Math.round(stats.roundTripMs)} ms`,
       `${(lost * 100).toFixed(1)}% lost`,
       `${stats.corrections} corrections`,

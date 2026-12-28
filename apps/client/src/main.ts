@@ -1,4 +1,4 @@
-import { AssetError, LoadingView, loadAssets, Screen, Sounds } from '@peer/engine';
+import { AssetError, LoadingView, loadAssets, makeMatte, Screen, Sounds } from '@peer/engine';
 import type { NetworkConditions } from '@peer/net';
 import type { World } from '@peer/shared';
 import { element, Hud } from './hud.ts';
@@ -65,7 +65,7 @@ function play(mode: Mode, room: string) {
   const joined = session.client;
   client = joined;
   hud.connect(joined);
-  setInterval(() => hud.update(joined), HUD_INTERVAL_MS);
+  setInterval(() => hud.update(joined, screen), HUD_INTERVAL_MS);
   // Drawing stops while the page is hidden, but the monster should not walk on.
   document.addEventListener('visibilitychange', () => {
     joined.input = controls.read();
@@ -85,6 +85,9 @@ function readConditions(): NetworkConditions | undefined {
 }
 
 const assets = await load();
+// The models are painted wood, cloth and stone: nothing shiny.
+const { monster, farmer, smith, widow, weapons, village } = assets;
+for (const model of [monster, farmer, smith, widow, weapons, village]) makeMatte(model);
 const sounds = new Sounds<SoundName>(assets);
 const view = new GameView(assets, sounds, () => {
   if (!client) return { world: emptyWorld, playerId: 0 };

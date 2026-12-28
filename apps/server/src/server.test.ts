@@ -20,6 +20,7 @@ const open = (path: string) => new WebSocket(`ws://127.0.0.1:${server.port}${pat
 function play(room: string) {
   let socket: WebSocket;
   const chat: string[] = [];
+  const states: string[] = [];
   const client = new NetClient(
     game,
     async () => {
@@ -40,6 +41,7 @@ function play(room: string) {
     {
       now: () => performance.now(),
       random: Math.random,
+      onStatus: ({ state }) => states.push(state),
       onMessage: ({ from, text }) => chat.push(`${from}: ${text}`),
     },
   );
@@ -47,6 +49,7 @@ function play(room: string) {
   return {
     client,
     chat,
+    states,
     breakConnection: () => socket.terminate(),
     stop() {
       client.close();
@@ -86,8 +89,8 @@ test('play: a broken connection resumes as the same player', async () => {
   await eventually(() => players(b).size).toBe(2);
   const id = a.client.playerId;
   a.breakConnection();
-  await eventually(() => a.client.status.state).toBe('reconnecting');
-  await eventually(() => a.client.status.state).toBe('connected');
+  // Recorded, because reconnecting may take less time than there is between two looks.
+  await eventually(() => a.states.slice(-2)).toEqual(['reconnecting', 'connected']);
   expect(a.client.playerId).toBe(id);
   expect(b.client.view().has(id)).toBe(true);
   for (const player of [a, b]) player.stop();

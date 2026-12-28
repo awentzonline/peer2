@@ -30,7 +30,8 @@ One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 - `net` and `shared` have no DOM or Node types on purpose: they run in both.
 - `packages/engine`: what any three.js game needs, independent of this one: `loadAssets` (typed
   manifest of models, textures, HDR environments, sounds and JSON), `LoadingView`, `Screen` (render
-  loop, one `View` at a time), `AnimatedModel`, `Particles`, `Sounds`.
+  loop, one `View` at a time, at a resolution that keeps 60 fps), `AnimatedModel`, `Particles`,
+  `Sounds`.
 - `assets`: Blender and Python scripts that make every model, animation, texture and sound. Their
   output in `apps/client/public/media` is committed, so only changing them needs Blender.
 - `apps/server`: Node WebSocket server. `game.ts` runs rooms for client-server mode;
@@ -49,7 +50,7 @@ State that lives outside the entities, such as a score kept in `room.ts`, would 
 an entity.
 
 To feel a bad network, add `&lag=80&jitter=30&loss=5` (ms, ms, percent) to a room link. The HUD
-shows round trip, loss, interpolation delay and prediction corrections.
+shows round trip, loss and prediction corrections, and the frame rate and resolution.
 
 ## Rules
 
@@ -58,6 +59,8 @@ shows round trip, loss, interpolation delay and prediction corrections.
   correct predictions. World states are immutable once created.
 - The rules never announce events: `view/game-view.ts` finds out what happened by comparing entities
   with the frame before, and plays sounds and effects for it.
+- Drawing pixels is what costs time, not JavaScript: a Retina screen has four times as many. Measure
+  rendering changes in a big fight at `deviceScaleFactor: 2`, and keep materials matte (`makeMatte`).
 - Attack animations are posed from `actionTicks`, not played. Every strike clip lands at 40% of its
   length, which is where `strikeAt` in `tuning.ts` puts the hit.
 - Everything that travels has a codec with a deliberate precision; never send JSON in the game.

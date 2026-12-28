@@ -11,7 +11,7 @@ export class AnimatedModel {
   readonly object: THREE.Object3D;
   readonly #mixer: THREE.AnimationMixer;
   readonly #actions = new Map<string, THREE.AnimationAction>();
-  readonly #materials: THREE.MeshStandardMaterial[] = [];
+  readonly #materials: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
   #current: THREE.AnimationAction | undefined;
 
   constructor(model: GLTF) {
@@ -28,7 +28,8 @@ export class AnimatedModel {
       child.material = copy;
     });
     for (const copy of copies.values()) {
-      if (copy instanceof THREE.MeshStandardMaterial) this.#materials.push(copy);
+      const standard = copy instanceof THREE.MeshStandardMaterial;
+      if (standard || copy instanceof THREE.MeshLambertMaterial) this.#materials.push(copy);
     }
     this.#mixer = new THREE.AnimationMixer(this.object);
     for (const clip of model.animations) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AdaptiveResolution } from './resolution.ts';
 
 /** Something that fills the screen: a loading scene, a level, a menu. */
 export interface View {
@@ -13,11 +14,20 @@ export interface View {
 /** Owns the canvas and the render loop, and shows one view at a time. */
 export class Screen {
   readonly renderer: THREE.WebGLRenderer;
+  /** Smoothed over about a second. */
+  framesPerSecond = 60;
   #view: View | undefined;
+  readonly #resolution = new AdaptiveResolution(Math.min(devicePixelRatio, 2));
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      // Expensive, and hardly visible where pixels are this small.
+      antialias: devicePixelRatio < 2,
+      // Computers with two GPUs would otherwise pick the slow one.
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(this.#resolution.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     addEventListener('resize', this.#resize);
@@ -28,11 +38,20 @@ export class Screen {
       const time = now / 1000;
       // After a pause (a hidden page), go on as if nothing had happened.
       const delta = Math.min(0.1, time - last);
+      if (this.#resolution.frame((time - last) * 1000)) {
+        this.renderer.setPixelRatio(this.#resolution.ratio);
+      }
+      if (time > last) this.framesPerSecond += (1 / (time - last) - this.framesPerSecond) * 0.02;
       last = time;
       if (!view) return;
       view.update(delta, time);
       this.renderer.render(view.scene, view.camera);
     });
+  }
+
+  /** The part of the display's own resolution that is drawn, per direction, from 0 to 1. */
+  get resolution(): number {
+    return this.renderer.getPixelRatio() / devicePixelRatio;
   }
 
   show(view: View): void {
