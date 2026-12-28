@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Last Car Rolling</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loading" class="center">
+      <p>Warming up…</p>
+      <progress value="0" max="1" aria-label="Loading"></progress>
+      <button type="button" hidden>Try again</button>
+    </div>
+
+    <form id="lobby" class="center" hidden>
+      <h1>Last Car Rolling</h1>
+      <p>Eight wrecks enter the bowl. Hit the others harder than they hit you.</p>
+      <label>Room <input name="room" value="lobby" pattern="[A-Za-z0-9_\-]{1,64}" required /></label>
+      <div>
+        <button type="submit" name="mode" value="server">Client-server</button>
+        <button type="submit" name="mode" value="p2p">Peer-to-peer</button>
+      </div>
+    </form>
+
+    <div id="hud" hidden>
+      <ol id="players" aria-label="Standings"></ol>
+      <p id="clock"></p>
+      <p id="banner" aria-live="polite"></p>
+      <div id="car">
+        <svg id="damage" viewBox="0 0 100 190" role="img" aria-label="Damage">
+          <path data-zone="frontLeft" d="M50 8H28Q14 8 14 24V66H50Z" />
+          <path data-zone="frontRight" d="M50 8H72Q86 8 86 24V66H50Z" />
+          <path data-zone="left" d="M14 68H34V120H14Z" />
+          <path data-zone="right" d="M86 68H66V120H86Z" />
+          <path data-zone="rearLeft" d="M50 122H14V166Q14 182 28 182H50Z" />
+          <path data-zone="rearRight" d="M50 122H86V166Q86 182 72 182H50Z" />
+          <rect data-zone="engine" x="36" y="24" width="28" height="32" rx="4" />
+          <rect data-wheel="frontLeft" x="3" y="26" width="10" height="28" rx="3" />
+          <rect data-wheel="frontRight" x="87" y="26" width="10" height="28" rx="3" />
+          <rect data-wheel="rearLeft" x="3" y="132" width="10" height="28" rx="3" />
+          <rect data-wheel="rearRight" x="87" y="132" width="10" height="28" rx="3" />
+        </svg>
+        <p><b id="speed">0</b> km/h</p>
+        <label>Engine <meter id="engine" min="0" max="100" low="25" high="55" optimum="100"></meter></label>
+      </div>
+      <div id="talk">
+        <ol id="chat" aria-label="Chat"></ol>
+        <form id="say">
+          <input name="text" aria-label="Message" placeholder="Enter to chat" maxlength="60" autocomplete="off" />
+        </form>
+      </div>
+      <p id="help">
+        <kbd>WASD</kbd> drive <kbd>Space</kbd> handbrake <kbd>C</kbd> driver’s seat
+        <kbd>Q</kbd> look back <kbd>H</kbd> horn
+      </p>
+      <p id="network"><span id="status" role="status"></span> <span id="stats"></span></p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

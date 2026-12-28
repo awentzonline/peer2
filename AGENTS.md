@@ -7,14 +7,15 @@ and peer-to-peer. TypeScript everywhere, npm workspaces, no build step except fo
 
 Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machine default is too old.
 
-| Command            | Purpose                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------ |
-| `npm run dev`      | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`) |
-| `npm run check`    | Lint, typecheck and unit tests in parallel (seconds)                                             |
-| `npm run test:e2e` | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project         |
-| `npm run fix`      | Format and apply safe lint fixes                                                                 |
-| `npm run build`    | Production client in `games/monsters/client/dist`                                                |
-| `npm run assets`   | Make all models, textures and sounds again with Blender (seconds); `-- props` makes only a part  |
+| Command             | Purpose                                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`       | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                              |
+| `npm run dev:derby` | The same for the derby game; one of them at a time, or set other ports                                                                        |
+| `npm run check`     | Lint, typecheck and unit tests in parallel (seconds)                                                                                          |
+| `npm run test:e2e`  | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project                                                      |
+| `npm run fix`       | Format and apply safe lint fixes                                                                                                              |
+| `npm run build`     | Production clients in `games/*/client/dist`                                                                                                   |
+| `npm run assets`    | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` for the derby |
 
 One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 
@@ -32,7 +33,11 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   mode; `signaling.ts` only introduces peers for p2p mode.
 - `packages/engine`: what any three.js game needs: `loadAssets` (typed manifest of models, textures,
   HDR environments, sounds and JSON), `Screen` (render loop, one `View` at a time, at a resolution
-  that keeps 60 fps), `AnimatedModel`, `Particles`, `Sounds`, `Controls`.
+  that keeps 60 fps), `AnimatedModel`, `Particles` (glow or smoke), `Sounds` (one-shots and pitched
+  loops), `Controls`, `Deformable` (bends a mesh), `Debris` (loose parts), `Trails` (skid marks),
+  `createInstances`.
+- `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
+  and their style sheet. A game's `index.html` has to contain the elements that it looks up.
 
 `games/monsters` is Monsters vs. Mob, a side-scrolling beat-'em-up, with everything only it needs:
 
@@ -43,13 +48,26 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - `client`: Vite and three.js. `manifest.ts` lists the assets, `view/` draws the game and the loading
   scene, `hud.ts` the text on top. Rendering and input never know which architecture is in use.
 - `server/main.ts`: starts `packages/server` with this game. Settings: `server/.env.example`.
-- `assets`: Blender and Python scripts that make every model, animation, texture and sound. Their
+- `assets`: Python scripts that make every model, animation, texture and sound with the helpers in
+  `tools/blender`, which `build.sh` there runs. Their
   output in `client/public/media` is committed, so only changing them needs Blender.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
+`games/derby` is Last Car Rolling, a demolition derby for up to eight players, with the same parts:
+
+- `rules`: `physics.ts` (springs, tyres, crashes; 4 substeps per tick) moves a `Body` (`body.ts`) over
+  the ground of `arena.ts`. `damage.ts` derives everything that is bent, flat or missing from six dent
+  values and the engine, so nothing else has to travel. `driver.ts` is the AI, `game.ts` the rounds.
+- `client/src/view`: `car-model.ts` bends and sheds parts, `crumple.ts` is the shape of the dents,
+  `cameras.ts` has the chase and driver views, `arena.ts` draws the same ground that the rules use.
+- All cars are predicted, not only the player's own, or crashes would happen where nobody seems to
+  be. A car keeps its last `controls` in the entity for this.
+- A car is drawn by its `slot`, not its id: players and computer drivers swap places in it.
+
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
-`@game/monsters`, so give it scripts of its own there, and add it to `typecheck`.
+each game: add it to `typecheck`, `build` and `test:e2e`, with ports of its own in
+`playwright.config.ts`.
 
 `NetHost` is the central idea: the same class is the authority in the Node process
 (client-server) and in the first player's browser (p2p, star topology over WebRTC).
@@ -67,6 +85,8 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 - Whatever a second game could use goes in `packages`, the rest in the game's own folder.
 - Game logic goes in the game's `rules`. `step` must be pure, and random only through
   `Draft.random`: clients run it again to correct predictions. World states are immutable once created.
+- `step` must not depend on the order of the entities: hosts and clients store them differently. Sort
+  first when the order matters, as the derby does before it resolves crashes.
 - The rules never announce events: `view/game-view.ts` finds out what happened by comparing entities
   with the frame before, and plays sounds and effects for it.
 - Drawing pixels is what costs time, not JavaScript: a Retina screen has four times as many. Measure
@@ -98,5 +118,7 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 - p2p on a local network relies on mDNS. If peers stay on "Connecting…", check that the OS lets
   the browser access the local network. The e2e tests turn mDNS off.
 - The loader has no Draco or KTX2 support; models may use meshopt compression.
+- Derby: other players' cars are guessed to keep doing what they do, so with a slow connection a crash
+  can look different for a moment before it is corrected. Debris lands differently for everybody.
 - Every client gets the whole world (no interest management), and the host does not rewind for
   shots (no lag compensation).

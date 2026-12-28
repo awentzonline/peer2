@@ -11,13 +11,15 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @game/monsters --",
+    "dev:derby": "npm run dev -w @game/derby --",
     "assets": "npm run assets -w @game/monsters --",
-    "build": "npm run build -w @game/monsters --",
+    "assets:derby": "npm run assets -w @game/derby --",
+    "build": "npm run build -w @game/monsters -w @game/derby --",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "typecheck": "concurrently -g \"tsc -p packages/net\" \"tsc -p packages/engine\" \"tsc -p packages/rooms\" \"tsc -p packages/server\" \"npm run typecheck -w @game/monsters\"",
+    "typecheck": "concurrently -g \"tsc -p packages/net\" \"tsc -p packages/engine\" \"tsc -p packages/rooms\" \"tsc -p packages/server\" \"tsc -p packages/shell\" \"npm run typecheck -w @game/monsters\" \"npm run typecheck -w @game/derby\"",
     "test": "vitest run",
-    "test:e2e": "npm run test:e2e -w @game/monsters --",
+    "test:e2e": "npm run test:e2e -w @game/monsters -w @game/derby -- --pass-with-no-tests",
     "check": "concurrently -g \"npm:lint\" \"npm:typecheck\" \"npm:test\""
   },
   "devDependencies": {

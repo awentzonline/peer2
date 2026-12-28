@@ -1,0 +1,105 @@
+@import "@peer/shell/shell.css";
+
+:root {
+  --accent: #ffb52e;
+}
+
+h1,
+#banner,
+#speed {
+  font-family: Impact, "Arial Narrow Bold", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+#players {
+  display: grid;
+  gap: 1px;
+  width: 210px;
+}
+
+#players li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 1px 8px 1px 2px;
+  border-radius: 4px;
+  background: #14131c80;
+}
+
+#players li[data-out="true"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+#players li[data-you="true"] {
+  background: #14131ce6;
+  font-weight: 700;
+}
+
+#players b {
+  border-radius: 3px;
+  background: var(--paint);
+  text-align: center;
+}
+
+#players small {
+  font-variant-numeric: tabular-nums;
+}
+
+#clock {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#banner {
+  position: absolute;
+  inset: 20vh 0 auto;
+  font-size: clamp(30px, 6vw, 64px);
+  line-height: 1.1;
+  text-align: center;
+  white-space: pre-line;
+}
+
+#car {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+
+#damage {
+  width: 62px;
+  stroke: #0008;
+  filter: drop-shadow(0 1px 3px #000);
+}
+
+#damage [data-wheel="flat"],
+#damage [data-state="flat"] {
+  fill: #ff9d2e;
+}
+
+#damage [data-state="good"] {
+  fill: #dfe4ea;
+}
+
+#damage [data-state="gone"] {
+  fill: none;
+  stroke: #ff4a3a;
+  stroke-dasharray: 3 3;
+}
+
+#speed {
+  font-size: 40px;
+  line-height: 1;
+}
+
+#car meter {
+  width: 110px;
+}

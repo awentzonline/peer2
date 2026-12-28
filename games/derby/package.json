@@ -1,0 +1,24 @@
+{
+  "name": "@game/derby",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n server,client \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node --watch server/main.ts",
+    "dev:client": "vite client",
+    "start": "node server/main.ts",
+    "build": "vite build client",
+    "assets": "../../tools/blender/build.sh .",
+    "typecheck": "concurrently -g \"tsc -p rules\" \"tsc -p server\" \"tsc -p client\" \"tsc -p e2e\"",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@peer/engine": "*",
+    "@peer/net": "*",
+    "@peer/rooms": "*",
+    "@peer/server": "*",
+    "@peer/shell": "*",
+    "three": "^0.188.0"
+  }
+}
