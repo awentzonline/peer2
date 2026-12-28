@@ -1,6 +1,8 @@
 import { BitReader, BitWriter, DecodeError } from './bits.ts';
 import {
+  array,
   bool,
+  bytes,
   type Codec,
   type Infer,
   int,
@@ -15,7 +17,7 @@ import {
 import type { Entities, EntityId, Game } from './game.ts';
 
 /** Raise this when the packets below change. */
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 
 /** Each input packet repeats this many recent inputs, so that losing a few costs nothing. */
 export const INPUT_REDUNDANCY = 8;
@@ -43,6 +45,28 @@ export type SnapshotHeader = Infer<typeof snapshotHeader>;
 
 export type Protocol<I, E, C, H> = ReturnType<typeof createProtocol<I, E, C, H>>;
 
+/** Who is playing, for a client that may have to take over as the host. */
+const roster = struct({
+  players: array(
+    struct({
+      id: varuint,
+      /** Recognizes a returning player, without letting others pose as that player. */
+      tokenHash: bytes(32),
+    }),
+    1023,
+  ),
+  nextPlayerId: varuint,
+  /** The player in the same process as the host. 0: none. */
+  hostPlayerId: varuint,
+});
+export type Roster = Infer<typeof roster>;
+
+/** Everything a new host needs to continue a game. See `NetClient` and `HostOptions.resume`. */
+export interface Handover<E> extends Roster {
+  tick: number;
+  entities: Entities<E>;
+}
+
 export function createProtocol<I, E, C, H>(game: Game<I, E, C, H>) {
   const inputPacket = struct({
     seq: varuint,
@@ -62,6 +86,7 @@ export function createProtocol<I, E, C, H>(game: Game<I, E, C, H>) {
     rejected: struct({ reason: string(200) }),
     welcome: struct({ playerId: varuint, token: string(64), tick: varuint }),
     message: struct({ body: game.hostMessage }),
+    roster,
   });
 
   const version = hash(

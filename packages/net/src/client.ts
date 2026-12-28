@@ -4,9 +4,11 @@ import { Interpolation } from './interpolation.ts';
 import { MAX_REPLAY, Prediction } from './prediction.ts';
 import {
   createProtocol,
+  type Handover,
   INPUT_REDUNDANCY,
   MAX_BASE_AGE,
   type Protocol,
+  type Roster,
   type SnapshotHeader,
 } from './protocol.ts';
 import { clamp, RecentSamples } from './timing.ts';
@@ -56,6 +58,12 @@ interface Connection<E> {
   helloAt: number;
 }
 
+/**
+ * Opens a connection. `handover` is what this client knows about the game it was in, if that is
+ * enough to continue it: when the host is gone, the function may start a new one from it.
+ */
+export type Connect<E> = (handover: Handover<E> | undefined) => Promise<Transport>;
+
 /** Inputs should arrive this many ticks early: enough to survive the loss of one packet. */
 const TARGET_LEAD = 2;
 
@@ -68,7 +76,7 @@ export class NetClient<I, E, C, H> {
   /** What the player is doing now. */
   input: I;
   readonly #game: Game<I, E, C, H>;
-  readonly #connect: () => Promise<Transport>;
+  readonly #connect: Connect<E>;
   readonly #options: Required<Omit<ClientOptions<H>, 'onStatus' | 'onMessage'>> & ClientOptions<H>;
   readonly #protocol: Protocol<I, E, C, H>;
   readonly #tickMs: number;
@@ -84,6 +92,10 @@ export class NetClient<I, E, C, H> {
   #token = '';
   #prediction: Prediction<I, E, C, H> | undefined;
   #interpolation: Interpolation<I, E, C, H>;
+  /** The last picture, shown from losing a connection until the next one brings a snapshot. */
+  #frozen: Entities<E> | undefined;
+  #latest: { tick: number; entities: Entities<E> } | undefined;
+  #roster: Roster | undefined;
 
   /** The local tick, running ahead of the host's; #tick is the last one that was simulated. */
   #clock = 0;
@@ -109,11 +121,7 @@ export class NetClient<I, E, C, H> {
   };
 
   /** `connect` opens a new connection; it is called again for every reconnect. */
-  constructor(
-    game: Game<I, E, C, H>,
-    connect: () => Promise<Transport>,
-    options: ClientOptions<H>,
-  ) {
+  constructor(game: Game<I, E, C, H>, connect: Connect<E>, options: ClientOptions<H>) {
     this.input = game.neutralInput;
     this.#game = game;
     this.#connect = connect;
@@ -173,6 +181,10 @@ export class NetClient<I, E, C, H> {
   /** The world as it should be drawn right now. */
   view(): Entities<E> {
     this.update();
+    return this.#frozen ?? this.#draw();
+  }
+
+  #draw(): Entities<E> {
     const others = this.#interpolation.at(this.#updatedAt);
     return this.#prediction?.applyTo(others, clamp(this.#clock - this.#tick, 0, 1)) ?? others;
   }
@@ -240,6 +252,8 @@ export class NetClient<I, E, C, H> {
         this.#welcomed(connection, packet.reliable, now);
       } else if (packet.reliable.t === 'message') {
         this.#options.onMessage?.(packet.reliable.body as H);
+      } else if (packet.reliable.t === 'roster') {
+        this.#roster = packet.reliable;
       } else {
         this.#end(packet.reliable.reason);
       }
@@ -285,6 +299,8 @@ export class NetClient<I, E, C, H> {
       this.#stats.snapshotsLost += Math.max(0, Math.round(steps) - 1);
     }
     connection.lastTick = header.tick;
+    this.#latest = { tick: header.tick, entities };
+    this.#frozen = undefined;
     connection.bases.set(header.tick, entities);
     for (const tick of connection.bases.keys()) {
       if (tick < header.tick - MAX_BASE_AGE) connection.bases.delete(tick);
@@ -312,7 +328,8 @@ export class NetClient<I, E, C, H> {
     if (this.#attempting || now < this.#retryAt) return;
     if (now - this.#lostAt > this.#options.giveUpMs) return this.#end('Could not connect');
     this.#attempting = true;
-    this.#connect().then(
+    const handover = this.#roster && this.#latest && { ...this.#roster, ...this.#latest };
+    this.#connect(handover).then(
       (transport) => {
         this.#attempting = false;
         if (this.#status.state === 'ended') return transport.close(true);
@@ -354,6 +371,7 @@ export class NetClient<I, E, C, H> {
     this.#connection = undefined;
     if (this.#status.state === 'connected') {
       this.#lostAt = this.#options.now();
+      this.#frozen ??= this.#draw();
       this.#setStatus({ state: 'reconnecting' });
     }
     this.#scheduleRetry();

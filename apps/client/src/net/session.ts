@@ -1,5 +1,6 @@
 import {
   type ClientStatus,
+  type Handover,
   NetClient,
   type NetworkConditions,
   type Transport,
@@ -18,7 +19,7 @@ export type GameClient = NetClient<PlayerInput, PlayerState, string, ChatMessage
  * every reconnect. Everything above it is the same.
  */
 export interface Connector {
-  connect(): Promise<Transport>;
+  connect(handover: Handover<PlayerState> | undefined): Promise<Transport>;
   /** What to call an open connection in the HUD. */
   describe(): string;
   close?(): void;
@@ -41,8 +42,8 @@ export function joinRoom(
       ? createP2PConnector(room)
       : { connect: () => connectToServer(room), describe: () => 'Connected to server' };
 
-  const connect = async () => {
-    const transport = await connector.connect();
+  const connect = async (handover: Handover<PlayerState> | undefined) => {
+    const transport = await connector.connect(handover);
     if (!conditions) return transport;
     return withConditions(transport, conditions, {
       now,

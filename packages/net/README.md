@@ -81,6 +81,10 @@ Need something else? `createCodec` takes `write` and `read`. Add it to the table
   They are dropped while disconnected.
 - **Reconnecting** is automatic. The player stays in the world for 10 s and resumes with a secret
   token. Connections count as lost after 5 s of silence.
+- **Host migration** (p2p, with `migratable: true`). Clients also get the player list, with hashes
+  in place of the secret tokens. When reconnecting, `connect` receives this as a `Handover`; if
+  the host is gone, it can start a new `NetHost` from it with `resume`. Everybody stays the same
+  player. Which client takes over is up to the caller; here the signaling server decides.
 - **Safety.** Host and clients compare a hash of all codecs first. Malformed packets, floods and
   oversized packets end that connection only. NaN and Infinity cannot be received.
 
@@ -95,7 +99,7 @@ Need something else? `createCodec` takes `write` and `read`. Add it to the table
 Over WebSocket, one lost packet holds up everything behind it. WebRTC avoids that, so expect p2p
 to look smoother than client-server on a lossy network.
 
-Not included: host migration, interest management (every client gets every entity) and lag
+Not included: interest management (every client gets every entity) and lag
 compensation (rewinding the world to judge shots).
 
 ## Testing

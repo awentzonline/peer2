@@ -1,14 +1,16 @@
-import { advance, type Entities, type Game } from './game.ts';
+import { advance, type Entities, FIRST_WORLD_ENTITY, type Game } from './game.ts';
 import {
   createProtocol,
+  type Handover,
   INPUT_REDUNDANCY,
   MAX_BASE_AGE,
   MAX_LEAD,
   type Protocol,
 } from './protocol.ts';
+import { sha256 } from './sha256.ts';
 import type { Transport } from './transport.ts';
 
-export interface HostOptions<ClientMessage> {
+export interface HostOptions<ClientMessage, Entity = never> {
   /** Milliseconds from any starting point; must never go back. */
   now: () => number;
   /** Must be unguessable: whoever has a player's token can take that player over. */
@@ -19,10 +21,18 @@ export interface HostOptions<ClientMessage> {
   timeoutMs?: number;
   /** How long a player who lost the connection stays in the world, able to come back. */
   resumeMs?: number;
+  /** Keep clients ready to take over as the host. For p2p; at most 1023 players. */
+  migratable?: boolean;
+  /**
+   * Continue the game of a host that is gone. `hostLeft` means that its player is gone as well;
+   * the others have `resumeMs` to connect, and stay the same players.
+   */
+  resume?: { handover: Handover<Entity>; hostLeft: boolean };
 }
 
 interface Peer<I> {
   transport: Transport;
+  local: boolean;
   player: Player<I> | null;
   lastHeard: number;
   /** Packets this peer may still send; refills over time. */
@@ -36,7 +46,7 @@ interface Peer<I> {
 
 interface Player<I> {
   id: number;
-  token: string;
+  tokenHash: Uint8Array;
   /** Null while the connection is lost. */
   peer: Peer<I> | null;
   lostAt: number;
@@ -62,7 +72,8 @@ const MAX_PACKET_BYTES = 16 * 1024;
  */
 export class NetHost<I, E, C, H> {
   readonly #game: Game<I, E, C, H>;
-  readonly #options: Required<Omit<HostOptions<C>, 'onMessage'>> & HostOptions<C>;
+  readonly #options: HostOptions<C, E> &
+    Required<Pick<HostOptions<C>, 'maxPlayers' | 'timeoutMs' | 'resumeMs'>>;
   readonly #protocol: Protocol<I, E, C, H>;
   readonly #tickMs: number;
   readonly #peers = new Set<Peer<I>>();
@@ -73,14 +84,16 @@ export class NetHost<I, E, C, H> {
   #tick = 0;
   #nextTickAt: number;
   #nextPlayerId = 1;
+  #hostPlayerId = 0;
   #closed = false;
 
-  constructor(game: Game<I, E, C, H>, options: HostOptions<C>) {
+  constructor(game: Game<I, E, C, H>, options: HostOptions<C, E>) {
     this.#game = game;
     this.#options = { maxPlayers: 16, timeoutMs: 5000, resumeMs: 10_000, ...options };
     this.#protocol = createProtocol(game);
     this.#tickMs = 1000 / game.tickRate;
     this.#nextTickAt = options.now() + this.#tickMs;
+    if (options.resume) this.#resume(options.resume.handover, options.resume.hostLeft);
   }
 
   get tick(): number {
@@ -96,6 +109,13 @@ export class NetHost<I, E, C, H> {
     return [...this.#players.keys()];
   }
 
+  /** Players with a working connection. */
+  get connectedCount(): number {
+    let count = 0;
+    for (const player of this.#players.values()) if (player.peer) count++;
+    return count;
+  }
+
   /** True if nobody is connected, connecting or able to reconnect. */
   get isEmpty(): boolean {
     return this.#peers.size === 0 && this.#players.size === 0;
@@ -106,11 +126,13 @@ export class NetHost<I, E, C, H> {
     this.#entities = entities;
   }
 
-  accept(transport: Transport): void {
+  /** `local` marks the player who runs this host, and disappears together with it. */
+  accept(transport: Transport, { local = false } = {}): void {
     if (this.#closed) return transport.close(true);
     const now = this.#options.now();
     const peer: Peer<I> = {
       transport,
+      local,
       player: null,
       lastHeard: now,
       allowance: this.#maxAllowance,
@@ -144,6 +166,15 @@ export class NetHost<I, E, C, H> {
     this.#remove(player);
   }
 
+  /** Stops, but lets the others go on: to them it is a lost connection, not the end. */
+  release(): void {
+    this.#closed = true;
+    for (const peer of this.#peers) peer.transport.close(false);
+    this.#peers.clear();
+    this.#players.clear();
+  }
+
+  /** Ends the game for everybody. */
   close(): void {
     this.#closed = true;
     for (const peer of [...this.#peers]) this.#reject(peer, 'The host closed the game');
@@ -271,11 +302,60 @@ export class NetHost<I, E, C, H> {
     }
   }
 
+  #resume(handover: Handover<E>, hostLeft: boolean): void {
+    this.#tick = handover.tick;
+    this.#nextPlayerId = handover.nextPlayerId;
+    for (const { id, tokenHash } of handover.players) {
+      if (!hostLeft || id !== handover.hostPlayerId) this.#addPlayer(id, tokenHash);
+    }
+    // The roster and the snapshot travelled separately, so they can be slightly out of step.
+    let entities = handover.entities;
+    for (const id of entities.keys()) {
+      if (id < FIRST_WORLD_ENTITY && !this.#players.has(id)) {
+        entities = this.#game.leave(entities, id);
+      }
+    }
+    for (const id of this.#players.keys()) {
+      if (!entities.has(id)) entities = this.#game.join(entities, id);
+    }
+    this.#entities = entities;
+  }
+
+  #addPlayer(id: number, tokenHash: Uint8Array): Player<I> {
+    const player: Player<I> = {
+      id,
+      tokenHash,
+      peer: null,
+      lostAt: this.#options.now(),
+      inputs: new Map(),
+      lastInput: this.#game.neutralInput,
+      missedInputs: 0,
+    };
+    this.#players.set(id, player);
+    return player;
+  }
+
+  #shareRoster(): void {
+    if (!this.#options.migratable || this.#closed) return;
+    const players = Array.from(this.#players.values(), ({ id, tokenHash }) => ({ id, tokenHash }));
+    const roster = {
+      t: 'roster' as const,
+      players,
+      nextPlayerId: this.#nextPlayerId,
+      hostPlayerId: this.#hostPlayerId,
+    };
+    for (const peer of this.#peers) if (peer.player) this.#sendReliable(peer, roster);
+  }
+
   #welcome(peer: Peer<I>, hello: { version: number; token: string }): void {
     if (hello.version !== this.#protocol.version) {
       return this.#kickPeer(peer, 'This client and the host run different versions');
     }
-    let player = [...this.#players.values()].find(({ token }) => token === hello.token);
+    let { token } = hello;
+    const tokenHash = sha256(token);
+    let player = [...this.#players.values()].find((other) =>
+      other.tokenHash.every((byte, i) => byte === tokenHash[i]),
+    );
     if (player) {
       const old = player.peer;
       player.peer = null;
@@ -286,26 +366,20 @@ export class NetHost<I, E, C, H> {
         return this.#kickPeer(peer, 'This room is full');
       }
       const id = this.#nextPlayerId++;
-      player = {
-        id,
-        token: this.#options.createToken(),
-        peer: null,
-        lostAt: 0,
-        inputs: new Map(),
-        lastInput: this.#game.neutralInput,
-        missedInputs: 0,
-      };
-      this.#players.set(id, player);
+      token = this.#options.createToken();
+      player = this.#addPlayer(id, sha256(token));
       this.#entities = this.#game.join(this.#entities, id);
     }
     player.peer = peer;
     peer.player = player;
+    if (peer.local) this.#hostPlayerId = player.id;
     this.#sendReliable(peer, {
       t: 'welcome',
       playerId: player.id,
-      token: player.token,
+      token,
       tick: this.#tick,
     });
+    this.#shareRoster();
   }
 
   #disconnected(peer: Peer<I>, left: boolean): void {
@@ -349,6 +423,7 @@ export class NetHost<I, E, C, H> {
   #remove(player: Player<I>): void {
     if (!this.#players.delete(player.id)) return;
     this.#entities = this.#game.leave(this.#entities, player.id);
+    this.#shareRoster();
   }
 
   #sendReliable(

@@ -15,6 +15,8 @@ export interface Signal {
 /** A joined signaling connection. */
 export interface Signaling {
   hosting: boolean;
+  /** When taking over: the previous host left on purpose. */
+  hostLeft: boolean;
   iceServers: IceServer[];
   send(to: string, signal: Signal): void;
   close(leaving: boolean): void;
@@ -46,6 +48,7 @@ export async function joinSignaling(
       if (message.t === 'joined') {
         signaling = {
           hosting: message.hosting,
+          hostLeft: message.hostLeft,
           iceServers: message.iceServers,
           send: (to, data) => transmit({ t: 'signal', to, data }),
           close: (leaving) => socket.close(leaving ? CloseCode.left : CloseCode.reconnecting),
@@ -56,6 +59,8 @@ export async function joinSignaling(
         resolve(signaling);
       } else if (message.t === 'signal') {
         signaling?.onSignal?.(message.from, message.data as Signal);
+      } else if (message.t === 'probe') {
+        transmit({ t: 'alive' });
       } else {
         signaling?.onPeerLeft?.(message.id, message.left);
       }

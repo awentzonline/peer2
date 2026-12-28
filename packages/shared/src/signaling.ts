@@ -4,17 +4,24 @@
  */
 export type SignalClientMessage =
   /**
-   * First message. `host` reclaims a room after losing the connection to the server; `guest`
-   * returns to a room but never becomes its host. The key is a secret that proves who hosts.
+   * First message. `any` is new here, and hosts if the room does not exist yet. `guest` comes
+   * back with a copy of the game, so it may take over if the host is gone. `host` still runs the
+   * room and only lost the connection to this server. The key is a secret that identifies the
+   * sender when it comes back.
    */
   | { t: 'join'; as: 'any' | 'host' | 'guest'; key: string }
-  | { t: 'signal'; to: string; data: unknown };
+  | { t: 'signal'; to: string; data: unknown }
+  /** Answers `probe`. */
+  | { t: 'alive' };
 
 export type SignalServerMessage =
-  | { t: 'joined'; id: string; hosting: boolean; iceServers: IceServer[] }
+  /** `hostLeft`: the previous host left on purpose, so its player will not be back. */
+  | { t: 'joined'; id: string; hosting: boolean; hostLeft: boolean; iceServers: IceServer[] }
   /** To the host: a guest is gone. `left` means on purpose, so it will not be back. */
   | { t: 'peer-left'; id: string; left: boolean }
-  | { t: 'signal'; from: string; data: unknown };
+  | { t: 'signal'; from: string; data: unknown }
+  /** To the host: a guest lost its connection to you. Are you still there? */
+  | { t: 'probe' };
 
 /** Same shape as the browser's RTCIceServer. */
 export interface IceServer {
@@ -34,7 +41,7 @@ export const CloseCode = {
   reconnecting: 4000,
   /** The host is missing at the moment; try again. */
   hostUnavailable: 4001,
-  /** The room is over. */
+  /** The host left on purpose. Come back as `guest` to continue the game without it. */
   hostLeft: 4002,
   /** Somebody else hosts this room now. */
   roomTaken: 4003,
@@ -53,6 +60,7 @@ export function parseSignalClientMessage(raw: string): SignalClientMessage | nul
   }
   if (typeof value !== 'object' || value === null) return null;
   const { t, as, key, to, data } = value as Record<string, unknown>;
+  if (t === 'alive') return { t };
   if (t === 'signal' && typeof to === 'string') return { t, to, data };
   if (t !== 'join' || typeof key !== 'string' || key.length < 16 || key.length > 64) return null;
   return as === 'any' || as === 'host' || as === 'guest' ? { t, as, key } : null;

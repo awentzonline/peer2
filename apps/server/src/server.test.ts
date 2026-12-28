@@ -1,8 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout } from 'node:timers/promises';
 import { NetClient, type Transport } from '@peer/net';
 import { CloseCode, game } from '@peer/shared';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createIceServers } from './ice.ts';
 import { startServer } from './server.ts';
@@ -100,16 +101,20 @@ function signal(room: string, as: 'any' | 'host' | 'guest', key: string) {
     // biome-ignore lint/suspicious/noExplicitAny: tests inspect arbitrary messages
     async receive(match: object): Promise<any> {
       const find = () => messages.find((m) => Object.entries(match).every(([k, v]) => m[k] === v));
-      await eventually(find).toBeDefined();
-      return find();
+      // Not expect.poll, which does not work in concurrent tests.
+      return vi.waitFor(() => find() ?? Promise.reject(new Error(JSON.stringify(match))), {
+        interval: 5,
+        timeout: 4000,
+      });
     },
   };
 }
 const hostKey = 'host-key-0123456789';
 const guestKey = 'guest-key-0123456789';
 
-describe('signal', () => {
-  test('relays between the first peer and its guests until the host leaves', async () => {
+// The slow ones only wait, so they run side by side.
+describe.concurrent('signal', { timeout: 10_000 }, () => {
+  test('relays between the first peer and its guests', async () => {
     const host = signal('relay', 'any', hostKey);
     await host.receive({ t: 'joined', hosting: true });
     const guest = signal('relay', 'any', guestKey);
@@ -119,11 +124,61 @@ describe('signal', () => {
     await host.receive({ t: 'signal', from: id, data: 'offer' });
     host.socket.send(JSON.stringify({ t: 'signal', to: id, data: 'answer' }));
     await guest.receive({ t: 'signal', data: 'answer' });
+    for (const { socket } of [host, guest]) socket.close(CloseCode.left);
+  });
 
+  test('when the host leaves, only somebody who was there can take over', async () => {
+    const host = signal('leave', 'any', hostKey);
+    await host.receive({ t: 'joined', hosting: true });
+    const guest = signal('leave', 'any', guestKey);
+    await guest.receive({ t: 'joined', hosting: false });
     host.socket.close(CloseCode.left);
     expect(await guest.closed).toBe(CloseCode.hostLeft);
-    // A guest that returns must not end up hosting an empty room.
-    expect(await signal('relay', 'guest', guestKey).closed).toBe(CloseCode.hostLeft);
+
+    // A newcomer would start an empty game, and one that lies about it is not a member.
+    const strangerKey = 'stranger-key-0123456789';
+    expect(await signal('leave', 'any', strangerKey).closed).toBe(CloseCode.hostUnavailable);
+    expect(await signal('leave', 'guest', strangerKey).closed).toBe(CloseCode.hostUnavailable);
+
+    const successor = signal('leave', 'guest', guestKey);
+    await successor.receive({ t: 'joined', hosting: true, hostLeft: true });
+    const newcomer = signal('leave', 'any', strangerKey);
+    await newcomer.receive({ t: 'joined', hosting: false });
+    // The old host can come back, but as a guest.
+    expect(await signal('leave', 'host', hostKey).closed).toBe(CloseCode.roomTaken);
+    for (const { socket } of [newcomer, successor]) socket.close(CloseCode.left);
+  });
+
+  test('when the host crashes, a guest can take over after a moment', async () => {
+    const host = signal('crash', 'any', hostKey);
+    await host.receive({ t: 'joined', hosting: true });
+    const guest = signal('crash', 'any', guestKey);
+    await guest.receive({ t: 'joined', hosting: false });
+    host.socket.terminate();
+    await host.closed;
+    expect(await signal('crash', 'guest', guestKey).closed).toBe(CloseCode.hostUnavailable);
+    await setTimeout(4100);
+    const successor = signal('crash', 'guest', guestKey);
+    await successor.receive({ t: 'joined', hosting: true, hostLeft: false });
+    for (const { socket } of [guest, successor]) socket.close(CloseCode.left);
+  });
+
+  test('a host that no longer reacts is found out', async () => {
+    const host = signal('dead', 'any', hostKey);
+    await host.receive({ t: 'joined', hosting: true });
+    const guest = signal('dead', 'any', guestKey);
+    await guest.receive({ t: 'joined', hosting: false });
+    // One that answers keeps its room.
+    host.socket.once('message', () => host.socket.send(JSON.stringify({ t: 'alive' })));
+    const check = signal('dead', 'guest', guestKey);
+    await host.receive({ t: 'probe' });
+    await setTimeout(3100);
+    expect(check.socket.readyState).toBe(WebSocket.OPEN);
+
+    const back = signal('dead', 'guest', guestKey);
+    await back.receive({ t: 'joined', hosting: false });
+    expect(await back.closed).toBe(CloseCode.hostUnavailable);
+    for (const { socket } of [guest, check]) socket.close(CloseCode.left);
   });
 
   test('a host that lost its connection gets its room back; nobody else can', async () => {

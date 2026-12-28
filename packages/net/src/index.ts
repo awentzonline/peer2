@@ -4,4 +4,5 @@ export * from './codec.ts';
 export * from './codec-3d.ts';
 export * from './game.ts';
 export * from './host.ts';
+export type { Handover } from './protocol.ts';
 export * from './transport.ts';

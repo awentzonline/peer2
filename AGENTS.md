@@ -34,6 +34,11 @@ One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 `NetHost` is the central idea: the same class is the authority in the Node process
 (client-server) and in the first player's browser (p2p, star topology over WebRTC).
 
+When a p2p host goes away, guests reconnect as after any lost connection. The signaling server lets
+one of them host, and it continues from the last snapshot and player list it received (`Handover`).
+State that lives outside the entities, such as a score kept in `room.ts`, would be lost: put it in
+an entity.
+
 To feel a bad network, add `&lag=80&jitter=30&loss=5` (ms, ms, percent) to a room link. The HUD
 shows round trip, loss, interpolation delay and prediction corrections.
 
@@ -57,7 +62,10 @@ shows round trip, loss, interpolation delay and prediction corrections.
 
 ## Known limits
 
-- p2p: the room ends when the host leaves (no host migration). The host can also cheat.
+- p2p: when the host leaves, a guest takes over within about a second; after a crash it takes 5 to
+  15 seconds. Changes that no guest had received yet are lost. The host can also cheat.
+- p2p: if some players lose the host and others do not, while the host is also cut off from the
+  signaling server, the room can split in two.
 - p2p across the internet needs `STUN_URL`, and `TURN_URL` for strict NATs, on the server. Neither
   has been tried against real STUN or TURN servers yet.
 - p2p on a local network relies on mDNS. If peers stay on "Connecting…", check that the OS lets

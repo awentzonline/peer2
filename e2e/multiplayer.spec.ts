@@ -56,16 +56,69 @@ for (const { mode, button, first, second } of modes) {
   });
 }
 
-test('p2p: guests are told when the host leaves', async ({ page: host, context }) => {
-  const url = `/?mode=p2p&room=${newRoom()}`;
-  await host.goto(url);
-  await expect(status(host)).toHaveText('Hosting (p2p)');
-  const guest = await context.newPage();
-  await guest.goto(url);
-  await expect(status(guest)).toHaveText('Connected to host (p2p)');
+for (const how of ['leaves', 'crashes'] as const) {
+  test(`p2p: the game goes on when the host ${how}`, async ({ browser }) => {
+    const url = `/?mode=p2p&room=${newRoom()}`;
+    // Separate contexts get separate processes, so that a crash only hits one of them.
+    const join = async () => {
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(url);
+      await expect(page.getByText(/^You:/)).toBeVisible(); // so that ids follow the order
+      return page;
+    };
+    const host = await join();
+    await expect(status(host)).toHaveText('Hosting (p2p)');
+    const guests = [await join(), await join()] as const;
+    for (const guest of guests) await expect(players(guest)).toHaveCount(3);
+    await guests[0].keyboard.press('KeyD', { delay: 3000 });
+    await expect(guests[1].getByText('Player 2: 10.0, 0.0')).toBeVisible();
 
-  await host.close();
-  await expect(status(guest)).toHaveText(/^Disconnected: The host/);
+    if (how === 'leaves') await host.close();
+    else host.goto('chrome://crash').catch(() => {});
+
+    // One of them takes over, and both are still who and where they were.
+    const states = async () => (await Promise.all(guests.map((g) => status(g).innerText()))).sort();
+    await expect
+      .poll(states, { timeout: how === 'leaves' ? 5000 : 20_000 })
+      .toEqual(['Connected to host (p2p)', 'Hosting (p2p)']);
+    await expect(guests[0].getByText('You: 10.0, 0.0')).toBeVisible();
+    await expect(guests[1].getByText('Player 2: 10.0, 0.0')).toBeVisible();
+    if (how === 'leaves') for (const guest of guests) await expect(players(guest)).toHaveCount(2);
+
+    // It is a working game: moves arrive, and new players can join.
+    await guests[1].keyboard.press('KeyS', { delay: 3000 });
+    await expect(guests[0].getByText(/Player 3: .+, 10\.0/)).toBeVisible();
+    const late = await join();
+    await expect(late.getByText('Player 2: 10.0, 0.0')).toBeVisible();
+  });
+}
+
+test('p2p: a host that hangs is replaced, and follows the others when it is back', async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const url = `/?mode=p2p&room=${newRoom()}`;
+  const join = async () => {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(url);
+    await expect(page.getByText(/^You:/)).toBeVisible();
+    return page;
+  };
+  const host = await join();
+  const guest = await join();
+  await expect(players(host)).toHaveCount(2);
+
+  const hang = host.evaluate(() => {
+    for (const end = Date.now() + 18_000; Date.now() < end; );
+  });
+  await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 17_000 });
+  await hang;
+  await expect(status(host)).toHaveText('Connected to host (p2p)', { timeout: 15_000 });
+  await expect(players(guest)).toHaveCount(2);
+
+  // They really are in the same game again.
+  await host.keyboard.press('KeyS', { delay: 3000 });
+  await expect(guest.getByText(/Player \d: .+, 10\.0/)).toBeVisible();
 });
 
 test('server: a player whose connection breaks comes back as the same player', async ({ page }) => {

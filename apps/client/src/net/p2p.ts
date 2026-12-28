@@ -1,9 +1,10 @@
-import { createLoopback, GameOverError, type Transport } from '@peer/net';
-import { createGameHost } from '@peer/shared';
+import { createLoopback, type HostOptions, type Transport } from '@peer/net';
+import { createGameHost, type PlayerState } from '@peer/shared';
 import type { Connector } from './session.ts';
 import { joinSignaling, type Signaling } from './signaling.ts';
 import { now, startTicker } from './ticker.ts';
 import { RtcTransport } from './webrtc.ts';
+import { HostLeftError, RoomTakenError } from './websocket.ts';
 
 const CONNECT_TIMEOUT_MS = 10_000;
 const SIGNALING_RETRY_MS = 2000;
@@ -11,30 +12,34 @@ const SIGNALING_RETRY_MS = 2000;
 /**
  * P2P mode, as a star: the first player in a room runs the GameHost in their browser and plays
  * through a loopback; everybody else opens one WebRTC connection to it.
+ *
+ * When the host goes away, every guest gets here again through its normal reconnect. The
+ * signaling server makes one of them the new host, which continues from what it last saw.
  */
 export function createP2PConnector(room: string): Connector {
   const key = randomToken();
   let hosting: ReturnType<typeof startHosting> | undefined;
   let current: Signaling | undefined;
-  let as: 'any' | 'guest' = 'any';
 
   return {
-    async connect() {
+    async connect(handover) {
       if (hosting) return hosting.connect();
       current?.close(false);
-      const signaling = await joinSignaling(room, as, key);
-      if (signaling.hosting) {
-        hosting = startHosting(room, key, signaling);
-        return hosting.connect();
-      }
-      as = 'guest'; // never take over the room when coming back
+      const signaling = await joinSignaling(room, handover ? 'guest' : 'any', key);
       current = signaling;
-      return connectToHost(signaling);
+      if (!signaling.hosting) return connectToHost(signaling);
+      hosting = startHosting(room, key, signaling, {
+        ...(handover && { resume: { handover, hostLeft: signaling.hostLeft } }),
+        onReplaced: () => {
+          hosting = undefined;
+        },
+      });
+      return hosting.connect();
     },
     describe: () => (hosting ? 'Hosting (p2p)' : 'Connected to host (p2p)'),
     close() {
-      hosting?.close();
-      current?.close(true);
+      if (hosting) hosting.close();
+      else current?.close(true);
     },
   };
 }
@@ -55,15 +60,25 @@ async function connectToHost(signaling: Signaling): Promise<Transport> {
   }
   signaling.onClose = (error) => {
     // Losing the signaling server does not matter now, but the news that the host left does.
-    if (!(error instanceof GameOverError)) return;
+    if (!(error instanceof HostLeftError)) return;
     transport.close();
     transport.onClose?.(true);
   };
   return transport;
 }
 
-function startHosting(room: string, key: string, first: Signaling) {
-  const host = createGameHost({ now, createToken: randomToken });
+function startHosting(
+  room: string,
+  key: string,
+  first: Signaling,
+  { resume, onReplaced }: Pick<HostOptions<string, PlayerState>, 'resume'> & { onReplaced(): void },
+) {
+  const host = createGameHost({
+    now,
+    createToken: randomToken,
+    migratable: true,
+    ...(resume && { resume }),
+  });
   const guests = new Map<string, RtcTransport>();
   const stopTicker = startTicker(() => host.update());
   let signaling = first;
@@ -99,23 +114,33 @@ function startHosting(room: string, key: string, first: Signaling) {
         signaling = next;
         listen();
       } catch (error) {
-        if (error instanceof GameOverError) console.warn('New players cannot join:', error.message);
+        // The others went on without this host. Follow them, unless some of them stayed.
+        if (error instanceof RoomTakenError && host.connectedCount <= 1) stepDown();
         else reconnect();
       }
     }, SIGNALING_RETRY_MS);
   };
   listen();
 
+  const stop = () => {
+    closed = true;
+    stopTicker();
+    // Not the end of the game: the guests will find themselves a new host.
+    host.release();
+  };
+  const stepDown = () => {
+    onReplaced();
+    stop(); // disconnects this player too, who then reconnects as a guest
+  };
+
   return {
     async connect(): Promise<Transport> {
       const [own, far] = createLoopback(queueMicrotask);
-      host.accept(far);
+      host.accept(far, { local: true });
       return own;
     },
     close() {
-      closed = true;
-      host.close();
-      stopTicker();
+      stop();
       signaling.close(true);
     },
   };

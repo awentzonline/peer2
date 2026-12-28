@@ -47,9 +47,15 @@ export async function connectToServer(room: string): Promise<Transport> {
   return transport;
 }
 
-/** Turns a close code into the reason to stop trying, if it is one. */
+/** The game can go on with another host. */
+export class HostLeftError extends Error {}
+/** Another player took over this room. */
+export class RoomTakenError extends Error {}
+
+/** What a close code of the server means. After a GameOverError, trying again is pointless. */
 export function closeError(code: number): Error {
-  if (code === CloseCode.hostLeft) return new GameOverError('The host left');
+  if (code === CloseCode.hostLeft) return new HostLeftError('The host left');
+  if (code === CloseCode.roomTaken) return new RoomTakenError('Somebody else hosts this room');
   if (code === CloseCode.invalidRequest) return new GameOverError('The server refused this room');
   return new Error(`Connection closed (${code})`);
 }

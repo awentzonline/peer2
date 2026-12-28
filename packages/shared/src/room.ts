@@ -5,7 +5,7 @@ export type GameHost = NetHost<PlayerInput, PlayerState, string, ChatMessage>;
 
 /** One room of the game. Runs in the Node server, or in the hosting player's browser (p2p). */
 export function createGameHost(
-  options: Pick<HostOptions<string>, 'now' | 'createToken'>,
+  options: Omit<HostOptions<string, PlayerState>, 'onMessage'>,
 ): GameHost {
   const host: GameHost = new NetHost(game, {
     ...options,
