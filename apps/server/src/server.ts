@@ -1,11 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer } from 'ws';
+import { CloseCode } from '@peer/shared';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { joinGame } from './game.ts';
 import { joinSignaling } from './signaling.ts';
 
+/** Finds dead connections, and keeps proxies from closing quiet ones. */
+const PING_MS = 20_000;
 const ROOM_PATTERN = /^[\w-]{1,64}$/;
 
 /** Starts the game server. Routes: /health, /ws/play?room=x and /ws/signal?room=x. */
@@ -15,18 +17,28 @@ export async function startServer(options: { port: number; host: string }) {
   });
   const sockets = new WebSocketServer({ server: http, maxPayload: 64 * 1024 });
 
+  const alive = new WeakSet<WebSocket>();
+  const pinger = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (!alive.delete(socket)) socket.terminate();
+      else socket.ping();
+    }
+  }, PING_MS);
+
   sockets.on('connection', (socket, request) => {
     // Without a listener, a protocol error from one client would crash the process.
     socket.on('error', (error) => console.warn('socket error:', error.message));
 
+    alive.add(socket);
+    socket.on('pong', () => alive.add(socket));
+
     const url = URL.parse(request.url ?? '/', 'http://localhost');
     const room = url?.searchParams.get('room') ?? '';
-    if (!ROOM_PATTERN.test(room)) return socket.close(1008, 'invalid room');
+    if (!ROOM_PATTERN.test(room)) return socket.close(CloseCode.invalidRequest, 'invalid room');
 
-    const id = randomUUID();
-    if (url?.pathname === '/ws/play') joinGame(room, id, socket);
-    else if (url?.pathname === '/ws/signal') joinSignaling(room, id, socket);
-    else socket.close(1008, 'unknown path');
+    if (url?.pathname === '/ws/play') joinGame(room, socket);
+    else if (url?.pathname === '/ws/signal') joinSignaling(room, socket);
+    else socket.close(CloseCode.invalidRequest, 'unknown path');
   });
 
   http.listen(options.port, options.host);
@@ -35,6 +47,7 @@ export async function startServer(options: { port: number; host: string }) {
   return {
     port: (http.address() as AddressInfo).port,
     async close() {
+      clearInterval(pinger);
       for (const socket of sockets.clients) socket.terminate();
       sockets.close();
       http.close();

@@ -1,8 +1,9 @@
-import { ARENA_HALF_SIZE, type WorldState } from '@peer/shared';
+import type { Entities } from '@peer/net';
+import { ARENA_HALF_SIZE, type PlayerState } from '@peer/shared';
 import * as THREE from 'three';
 
-/** Draws the latest world state. Returns a function that supplies new states. */
-export function createScene(canvas: HTMLCanvasElement): (world: WorldState) => void {
+/** Draws what `getWorld` returns, every frame. */
+export function startScene(canvas: HTMLCanvasElement, getWorld: () => Entities<PlayerState>): void {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 
@@ -26,38 +27,37 @@ export function createScene(canvas: HTMLCanvasElement): (world: WorldState) => v
   addEventListener('resize', resize);
   resize();
 
-  const geometry = new THREE.BoxGeometry();
-  const cubes = new Map<string, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>();
-  let world: WorldState = { tick: 0, players: {} };
+  const body = new THREE.BoxGeometry();
+  const nose = new THREE.BoxGeometry(0.3, 0.3, 0.4);
+  const cubes = new Map<number, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>();
 
-  let previousTime = 0;
-  renderer.setAnimationLoop((time) => {
-    // Ease towards the snapshot, independent of frame rate, to hide the lower tick rate.
-    const blend = 1 - Math.exp(-(time - previousTime) / 50);
-    previousTime = time;
+  const addCube = (id: number, hue: number) => {
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setHSL(hue / 360, 0.7, 0.55),
+    });
+    const cube = new THREE.Mesh(body, material);
+    const front = new THREE.Mesh(nose, material);
+    front.position.z = 0.7;
+    cube.add(front);
+    cubes.set(id, cube);
+    scene.add(cube);
+    return cube;
+  };
 
+  // No smoothing here: the network layer already returns what should be on screen now.
+  renderer.setAnimationLoop(() => {
+    const world = getWorld();
     for (const [id, cube] of cubes) {
-      if (id in world.players) continue;
+      if (world.has(id)) continue;
       scene.remove(cube);
       cube.material.dispose();
       cubes.delete(id);
     }
-    for (const [id, player] of Object.entries(world.players)) {
-      let cube = cubes.get(id);
-      if (!cube) {
-        const color = new THREE.Color().setHSL(player.hue / 360, 0.7, 0.55);
-        cube = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color }));
-        cube.position.set(player.x, 0.5, player.z);
-        cubes.set(id, cube);
-        scene.add(cube);
-      }
-      cube.position.x += (player.x - cube.position.x) * blend;
-      cube.position.z += (player.z - cube.position.z) * blend;
+    for (const [id, player] of world) {
+      const cube = cubes.get(id) ?? addCube(id, player.hue);
+      cube.position.set(player.x, 0.5, player.z);
+      cube.rotation.y = player.facing;
     }
     renderer.render(scene, camera);
   });
-
-  return (next) => {
-    world = next;
-  };
 }

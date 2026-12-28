@@ -26,6 +26,7 @@ export function watchKeyboard(onChange: (input: PlayerInput) => void): void {
   };
 
   addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement) return; // typing, not playing
     if (event.repeat || !(event.code in DIRECTIONS)) return;
     held.add(event.code);
     emit();

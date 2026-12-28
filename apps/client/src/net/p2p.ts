@@ -1,147 +1,134 @@
-import {
-  type ClientMessage,
-  GameHost,
-  type SignalClientMessage,
-  type SignalServerMessage,
-  TICK_RATE,
-} from '@peer/shared';
-import { openSocket, type Session, type SessionEvents } from './session.ts';
+import { createLoopback, GameOverError, type Transport } from '@peer/net';
+import { createGameHost } from '@peer/shared';
+import type { Connector } from './session.ts';
+import { joinSignaling, type Signaling } from './signaling.ts';
+import { now, startTicker } from './ticker.ts';
+import { RtcTransport } from './webrtc.ts';
 
-/** Contents of a relayed signal: one of the two is set. */
-interface Signal {
-  description?: RTCSessionDescriptionInit;
-  candidate?: RTCIceCandidateInit;
-}
-type SendSignal = (signal: Signal) => void;
-
-const iceUrl = import.meta.env.VITE_ICE_URL;
-const rtcConfig: RTCConfiguration = iceUrl ? { iceServers: [{ urls: iceUrl }] } : {};
-
-function createConnection(sendSignal: SendSignal): RTCPeerConnection {
-  const connection = new RTCPeerConnection(rtcConfig);
-  connection.onicecandidate = ({ candidate }) => {
-    if (candidate) sendSignal({ candidate: candidate.toJSON() });
-  };
-  return connection;
-}
+const CONNECT_TIMEOUT_MS = 10_000;
+const SIGNALING_RETRY_MS = 2000;
 
 /**
- * Star topology: the first peer in a room runs the GameHost in its browser, and every other
- * peer opens one data channel to it. The signaling socket doubles as room membership.
+ * P2P mode, as a star: the first player in a room runs the GameHost in their browser and plays
+ * through a loopback; everybody else opens one WebRTC connection to it.
  */
-export function joinP2P(room: string, events: SessionEvents): Session {
-  const socket = openSocket('signal', room);
-  const signalTo = (to: string): SendSignal => {
-    return (data) =>
-      socket.send(JSON.stringify({ t: 'signal', to, data } satisfies SignalClientMessage));
-  };
-
-  let role: Role | undefined;
-  socket.onmessage = ({ data }) => {
-    const message: SignalServerMessage = JSON.parse(data);
-    if (message.t === 'joined') {
-      role =
-        message.id === message.hostId
-          ? startHost(message.id, signalTo, events)
-          : startGuest(signalTo(message.hostId), events);
-    } else if (message.t === 'signal') {
-      role?.onSignal(message.from, message.data as Signal).catch((error: unknown) => {
-        console.error('signaling failed', error);
-      });
-    } else {
-      role?.onPeerLeft(message.id);
-    }
-  };
-  socket.onclose = () => {
-    role?.stop();
-    role = undefined;
-    events.onStatus('Disconnected');
-  };
-
-  return { sendInput: (input) => role?.send({ t: 'input', input }) };
-}
-
-interface Role {
-  onSignal(from: string, signal: Signal): Promise<void>;
-  onPeerLeft(id: string): void;
-  send(message: ClientMessage): void;
-  stop(): void;
-}
-
-function startHost(
-  ownId: string,
-  signalTo: (to: string) => SendSignal,
-  events: SessionEvents,
-): Role {
-  const host = new GameHost();
-  const connections = new Map<string, RTCPeerConnection>();
-  host.connect(ownId, events.onMessage);
-  const timer = setInterval(() => host.tick(), 1000 / TICK_RATE);
-  events.onStatus('Hosting (p2p)');
-
-  function accept(id: string): RTCPeerConnection {
-    const connection = createConnection(signalTo(id));
-    connections.set(id, connection);
-    connection.ondatachannel = ({ channel }) => {
-      channel.onopen = () =>
-        host.connect(id, (message) => {
-          if (channel.readyState === 'open') channel.send(JSON.stringify(message));
-        });
-      channel.onmessage = ({ data }) => host.receive(id, String(data));
-      channel.onclose = () => host.disconnect(id);
-    };
-    return connection;
-  }
+export function createP2PConnector(room: string): Connector {
+  const key = randomToken();
+  let hosting: ReturnType<typeof startHosting> | undefined;
+  let current: Signaling | undefined;
+  let as: 'any' | 'guest' = 'any';
 
   return {
-    async onSignal(from, { description, candidate }) {
-      const connection = connections.get(from) ?? accept(from);
-      if (description) {
-        await connection.setRemoteDescription(description);
-        const answer = await connection.createAnswer();
-        await connection.setLocalDescription(answer);
-        signalTo(from)({ description: answer });
-      } else if (candidate) {
-        await connection.addIceCandidate(candidate);
+    async connect() {
+      if (hosting) return hosting.connect();
+      current?.close(false);
+      const signaling = await joinSignaling(room, as, key);
+      if (signaling.hosting) {
+        hosting = startHosting(room, key, signaling);
+        return hosting.connect();
       }
+      as = 'guest'; // never take over the room when coming back
+      current = signaling;
+      return connectToHost(signaling);
     },
-    onPeerLeft(id) {
-      connections.get(id)?.close();
-      connections.delete(id);
-      host.disconnect(id);
-    },
-    send: (message) => host.receive(ownId, JSON.stringify(message)),
-    stop() {
-      clearInterval(timer);
-      for (const connection of connections.values()) connection.close();
+    describe: () => (hosting ? 'Hosting (p2p)' : 'Connected to host (p2p)'),
+    close() {
+      hosting?.close();
+      current?.close(true);
     },
   };
 }
 
-function startGuest(sendSignal: SendSignal, events: SessionEvents): Role {
-  const connection = createConnection(sendSignal);
-  const channel = connection.createDataChannel('game');
-  channel.onopen = () => events.onStatus('Connected to host (p2p)');
-  channel.onclose = () => events.onStatus('Disconnected');
-  channel.onmessage = ({ data }) => events.onMessage(JSON.parse(data));
-  connection.onconnectionstatechange = () => {
-    if (connection.connectionState === 'failed') events.onStatus('Could not reach the host');
+async function connectToHost(signaling: Signaling): Promise<Transport> {
+  const transport = new RtcTransport(signaling.iceServers, (signal) => signaling.send('', signal));
+  signaling.onSignal = (_from, signal) => ignoreBadSignals(transport.receiveSignal(signal));
+  const failed = new Promise<never>((_resolve, reject) => {
+    setTimeout(() => reject(new Error('Timed out')), CONNECT_TIMEOUT_MS);
+    signaling.onClose = reject;
+  });
+  try {
+    await Promise.race([transport.offer().then(() => transport.ready), failed]);
+  } catch (error) {
+    transport.close();
+    signaling.close(false);
+    throw error;
+  }
+  signaling.onClose = (error) => {
+    // Losing the signaling server does not matter now, but the news that the host left does.
+    if (!(error instanceof GameOverError)) return;
+    transport.close();
+    transport.onClose?.(true);
   };
-  connection.onnegotiationneeded = async () => {
-    const offer = await connection.createOffer();
-    await connection.setLocalDescription(offer);
-    sendSignal({ description: offer });
+  return transport;
+}
+
+function startHosting(room: string, key: string, first: Signaling) {
+  const host = createGameHost({ now, createToken: randomToken });
+  const guests = new Map<string, RtcTransport>();
+  const stopTicker = startTicker(() => host.update());
+  let signaling = first;
+  let closed = false;
+
+  const listen = () => {
+    signaling.onSignal = (from, signal) => {
+      let guest = guests.get(from);
+      if (!guest) {
+        if (!signal.description) return; // left over from a connection that is gone
+        guest = new RtcTransport(signaling.iceServers, (answer) => signaling.send(from, answer));
+        guests.set(from, guest);
+        host.accept(guest);
+      }
+      ignoreBadSignals(guest.receiveSignal(signal));
+    };
+    signaling.onPeerLeft = (id, left) => {
+      // Without `left`, only the signaling connection broke; the game goes on.
+      if (left) guests.get(id)?.onClose?.(true);
+      if (left) guests.get(id)?.close();
+      guests.delete(id);
+    };
+    signaling.onClose = reconnect;
   };
 
-  return {
-    async onSignal(_from, { description, candidate }) {
-      if (description) await connection.setRemoteDescription(description);
-      else if (candidate) await connection.addIceCandidate(candidate);
-    },
-    onPeerLeft() {},
-    send(message) {
-      if (channel.readyState === 'open') channel.send(JSON.stringify(message));
-    },
-    stop: () => connection.close(),
+  // New guests need the signaling server, so keep trying for as long as the game runs.
+  const reconnect = () => {
+    if (closed) return;
+    setTimeout(async () => {
+      try {
+        const next = await joinSignaling(room, 'host', key);
+        if (closed) return next.close(true);
+        signaling = next;
+        listen();
+      } catch (error) {
+        if (error instanceof GameOverError) console.warn('New players cannot join:', error.message);
+        else reconnect();
+      }
+    }, SIGNALING_RETRY_MS);
   };
+  listen();
+
+  return {
+    async connect(): Promise<Transport> {
+      const [own, far] = createLoopback(queueMicrotask);
+      host.accept(far);
+      return own;
+    },
+    close() {
+      closed = true;
+      host.close();
+      stopTicker();
+      signaling.close(true);
+    },
+  };
+}
+
+/** A malformed or outdated signal only means that this one connection will not open. */
+function ignoreBadSignals(result: Promise<void>): void {
+  result.catch((error: unknown) => console.warn('Ignored a signal:', error));
+}
+
+/** Unlike `crypto.randomUUID`, this also works on pages without HTTPS. */
+function randomToken(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }

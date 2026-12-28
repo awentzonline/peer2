@@ -14,7 +14,7 @@
     "build": "npm run build -w @peer/client",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "typecheck": "concurrently -g \"tsc -p packages/shared\" \"tsc -p apps/server\" \"tsc -p apps/client\" \"tsc -p e2e\"",
+    "typecheck": "concurrently -g \"tsc -p packages/net\" \"tsc -p packages/shared\" \"tsc -p apps/server\" \"tsc -p apps/client\" \"tsc -p e2e\"",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "check": "concurrently -g \"npm:lint\" \"npm:typecheck\" \"npm:test\""

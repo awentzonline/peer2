@@ -1,17 +1,71 @@
-import type { PlayerInput, ServerMessage } from '@peer/shared';
+import {
+  type ClientStatus,
+  NetClient,
+  type NetworkConditions,
+  type Transport,
+  withConditions,
+} from '@peer/net';
+import { type ChatMessage, game, type PlayerInput, type PlayerState } from '@peer/shared';
+import { createP2PConnector } from './p2p.ts';
+import { now, startTicker } from './ticker.ts';
+import { connectToServer } from './websocket.ts';
 
-/** What the game sees of the network. Every architecture implements this same interface. */
-export interface Session {
-  sendInput(input: PlayerInput): void;
+export type Mode = 'server' | 'p2p';
+export type GameClient = NetClient<PlayerInput, PlayerState, string, ChatMessage>;
+
+/**
+ * An architecture is only a way to open connections: called for the first one and again for
+ * every reconnect. Everything above it is the same.
+ */
+export interface Connector {
+  connect(): Promise<Transport>;
+  /** What to call an open connection in the HUD. */
+  describe(): string;
+  close?(): void;
 }
 
 export interface SessionEvents {
-  onMessage(message: ServerMessage): void;
-  /** Human-readable connection state, for the HUD. */
-  onStatus(status: string): void;
+  onStatus(status: ClientStatus): void;
+  onChat(message: ChatMessage): void;
 }
 
-export function openSocket(path: 'play' | 'signal', room: string): WebSocket {
-  const origin = import.meta.env.VITE_SERVER_URL || location.origin.replace(/^http/, 'ws');
-  return new WebSocket(`${origin}/ws/${path}?room=${encodeURIComponent(room)}`);
+/** Joins a room and keeps the session running until the page closes. */
+export function joinRoom(
+  mode: Mode,
+  room: string,
+  events: SessionEvents,
+  conditions?: NetworkConditions,
+): { client: GameClient; describe(): string } {
+  const connector: Connector =
+    mode === 'p2p'
+      ? createP2PConnector(room)
+      : { connect: () => connectToServer(room), describe: () => 'Connected to server' };
+
+  const connect = async () => {
+    const transport = await connector.connect();
+    if (!conditions) return transport;
+    return withConditions(transport, conditions, {
+      now,
+      schedule: setTimeout,
+      random: Math.random,
+    });
+  };
+  const client: GameClient = new NetClient(game, connect, {
+    now,
+    random: Math.random,
+    onStatus: (status) => {
+      if (status.state === 'ended') close();
+      events.onStatus(status);
+    },
+    onMessage: events.onChat,
+  });
+
+  const stopTicker = startTicker(() => client.update());
+  const close = () => {
+    stopTicker();
+    connector.close?.();
+  };
+  // Tell the others at once, instead of leaving them to find out from the silence.
+  addEventListener('pagehide', () => client.close());
+  return { client, describe: connector.describe };
 }

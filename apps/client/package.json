@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@peer/net": "*",
     "@peer/shared": "*",
     "three": "^0.188.0"
   }

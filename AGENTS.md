@@ -19,23 +19,32 @@ One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 
 ## Layout
 
-- `packages/shared`: game rules (`sim.ts`), message types and validation (`protocol.ts`), and the
-  room authority (`host.ts`). It has no DOM or Node types on purpose: it runs in both.
+- `packages/net`: the network layer, independent of this game and of any transport. Binary codecs,
+  delta snapshots, prediction, interpolation, clock sync and reconnects. Read
+  [its README](packages/net/README.md) before changing how anything travels.
+- `packages/shared`: the game itself (`game.ts`: rules, datatypes and their precision), the room
+  (`room.ts`), and the p2p introduction messages (`signaling.ts`).
+- Neither package has DOM or Node types on purpose: they run in both.
 - `apps/server`: Node WebSocket server. `game.ts` runs rooms for client-server mode;
-  `signaling.ts` only introduces peers for p2p mode.
-- `apps/client`: Vite and three.js. `net/` has one file per architecture, both implementing
-  `Session` from `net/session.ts`. Rendering and input never know which one is in use.
+  `signaling.ts` only introduces peers for p2p mode. Settings: `apps/server/.env.example`.
+- `apps/client`: Vite and three.js. `net/session.ts` joins a room; an architecture is a
+  `Connector` that opens transports (`websocket.ts`, `p2p.ts`). Rendering and input never know which one is in use.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
-`GameHost` is the central idea: the same class is the authority in the Node process
+`NetHost` is the central idea: the same class is the authority in the Node process
 (client-server) and in the first player's browser (p2p, star topology over WebRTC).
+
+To feel a bad network, add `&lag=80&jitter=30&loss=5` (ms, ms, percent) to a room link. The HUD
+shows round trip, loss, interpolation delay and prediction corrections.
 
 ## Rules
 
-- Game logic goes in `packages/shared` and stays pure and deterministic. World states are
-  immutable once created.
-- Treat every network message as untrusted: validate it in `protocol.ts` before use.
-- A new architecture is a new file in `net/` that implements `Session`, plus an entry in `e2e`.
+- Game logic goes in `packages/shared/src/game.ts`. `step` must be pure: clients run it again to
+  correct predictions. World states are immutable once created.
+- Everything that travels has a codec with a deliberate precision; never send JSON in the game.
+- Treat everything received as untrusted. Codecs reject malformed data by throwing `DecodeError`;
+  signaling messages are checked in `signaling.ts`.
+- A new architecture is a new `Connector` in `apps/client/src/net`, plus an entry in `e2e`.
 - Node runs the TypeScript sources directly, so use `.ts` import extensions and no enums,
   namespaces or parameter properties.
 
@@ -48,11 +57,10 @@ One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 
 ## Known limits
 
-- p2p: the room ends when the host leaves (no host migration), and browsers slow the host's
-  timer to about one tick per second while its tab is in the background.
-- p2p across the internet needs `VITE_ICE_URL` (see `apps/client/.env.example`). Strict NATs
-  need a TURN server, and TURN credentials are not supported yet.
+- p2p: the room ends when the host leaves (no host migration). The host can also cheat.
+- p2p across the internet needs `STUN_URL`, and `TURN_URL` for strict NATs, on the server. Neither
+  has been tried against real STUN or TURN servers yet.
 - p2p on a local network relies on mDNS. If peers stay on "Connecting…", check that the OS lets
   the browser access the local network. The e2e tests turn mDNS off.
-- There is no client prediction: your own movement waits for a round trip.
-- Data channels are reliable and ordered; unordered snapshots would suit poor networks better.
+- Every client gets the whole world (no interest management), and the host does not rewind for
+  shots (no lag compensation).

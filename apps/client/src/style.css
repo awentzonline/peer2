@@ -25,10 +25,17 @@ canvas {
 }
 
 #hud p,
-#hud ul {
+#hud ul,
+#hud ol {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+#stats {
+  color: #9fb0c3;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
 }
 
 input,
