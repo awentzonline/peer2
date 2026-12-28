@@ -445,3 +445,12 @@ export class NetHost<I, E, C, H> {
     return peer.allowance >= 0;
   }
 }
+
+/** A game together with how to run a room of it: all that a server or a hosting browser needs. */
+export interface HostedGame<Input, Entity, ClientMessage, HostMessage> {
+  game: Game<Input, Entity, ClientMessage, HostMessage>;
+  /** Adds what the game does with messages, and limits such as the number of players. */
+  createHost(
+    options: Omit<HostOptions<ClientMessage, Entity>, 'onMessage'>,
+  ): NetHost<Input, Entity, ClientMessage, HostMessage>;
+}

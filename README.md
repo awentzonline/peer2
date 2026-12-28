@@ -1,7 +1,9 @@
 # cl-peer2
 
 Experiments with 3D multiplayer games in the browser, over client-server and peer-to-peer
-networking. The current one is **Monsters vs. Mob**, a co-op beat-'em-up for one to four players.
+networking. `packages` holds the reusable
+engine and networking, `games` the games. So far there is one: **Monsters vs. Mob**, a co-op
+beat-'em-up for one to four players.
 
 ```bash
 nvm install

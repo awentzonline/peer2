@@ -11,7 +11,7 @@ get the world back. It works over anything that implements `Transport` and does 
 3. Each player creates a `NetClient` with a function that opens a connection, sets `input`, calls
    `update()` often, and draws `view()` every frame.
 
-`packages/shared/src/game.ts` is a complete example.
+`games/monsters/rules/game.ts` is a complete example.
 
 ## Datatypes
 
