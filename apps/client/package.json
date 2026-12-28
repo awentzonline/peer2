@@ -1,0 +1,15 @@
+{
+  "name": "@peer/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@peer/shared": "*",
+    "three": "^0.188.0"
+  }
+}

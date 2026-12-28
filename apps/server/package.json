@@ -1,0 +1,14 @@
+{
+  "name": "@peer/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@peer/shared": "*",
+    "ws": "^8.23.4"
+  }
+}

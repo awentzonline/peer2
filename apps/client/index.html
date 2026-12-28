@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cl-peer2</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <form id="lobby">
+      <label>Room <input name="room" value="lobby" pattern="[A-Za-z0-9_\-]{1,64}" required /></label>
+      <button type="submit" name="mode" value="server">Client-server</button>
+      <button type="submit" name="mode" value="p2p">Peer-to-peer</button>
+    </form>
+    <aside id="hud" hidden>
+      <p id="status" role="status"></p>
+      <ul id="players"></ul>
+      <p>Move with WASD or the arrow keys</p>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
