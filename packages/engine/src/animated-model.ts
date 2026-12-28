@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+
+/**
+ * One character on the stage: a copy of a loaded model with its own pose and materials.
+ * Clips either `play` by themselves, or follow the game's own clock through `pose`, which keeps
+ * what is seen in step with what the rules say.
+ */
+export class AnimatedModel {
+  readonly object: THREE.Object3D;
+  readonly #mixer: THREE.AnimationMixer;
+  readonly #actions = new Map<string, THREE.AnimationAction>();
+  readonly #materials: THREE.MeshStandardMaterial[] = [];
+  #current: THREE.AnimationAction | undefined;
+
+  constructor(model: GLTF) {
+    this.object = clone(model.scene);
+    const copies = new Map<THREE.Material, THREE.Material>();
+    this.object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = true;
+      // The bounds are those of the rest pose, which animations leave.
+      child.frustumCulled = false;
+      const original: THREE.Material = child.material;
+      const copy = copies.get(original) ?? original.clone();
+      copies.set(original, copy);
+      child.material = copy;
+    });
+    for (const copy of copies.values()) {
+      if (copy instanceof THREE.MeshStandardMaterial) this.#materials.push(copy);
+    }
+    this.#mixer = new THREE.AnimationMixer(this.object);
+    for (const clip of model.animations) {
+      this.#actions.set(clip.name, this.#mixer.clipAction(clip));
+    }
+  }
+
+  /** Repeats a clip, `speed` times as fast as it was made. */
+  play(clip: string, speed = 1, fadeSeconds = 0.15): void {
+    const action = this.#switchTo(clip, fadeSeconds);
+    action.paused = false;
+    action.timeScale = speed;
+  }
+
+  /** Shows one moment of a clip; `fraction` is from 0 to 1. */
+  pose(clip: string, fraction: number, fadeSeconds = 0.06): void {
+    const action = this.#switchTo(clip, fadeSeconds);
+    action.paused = true;
+    // The very end of a repeating clip would show its start.
+    action.time = THREE.MathUtils.clamp(fraction, 0, 0.999) * action.getClip().duration;
+  }
+
+  update(delta: number): void {
+    this.#mixer.update(delta);
+  }
+
+  /** Lets the whole model glow, for example for a moment when it is hit. */
+  glow(color: THREE.ColorRepresentation, intensity: number): void {
+    for (const material of this.#materials) {
+      material.emissive.set(color);
+      material.emissiveIntensity = intensity;
+    }
+  }
+
+  tint(color: THREE.ColorRepresentation): void {
+    for (const material of this.#materials) material.color.set(color);
+  }
+
+  /** A bone or part to attach something to, or to follow. */
+  part(name: string): THREE.Object3D {
+    const part = this.object.getObjectByName(name);
+    if (!part) throw new Error(`The model has no part "${name}"`);
+    return part;
+  }
+
+  dispose(): void {
+    this.#mixer.stopAllAction();
+    this.object.removeFromParent();
+    for (const material of this.#materials) material.dispose();
+    this.object.traverse((child) => {
+      if (child instanceof THREE.SkinnedMesh) child.skeleton.dispose();
+    });
+  }
+
+  #switchTo(clip: string, fadeSeconds: number): THREE.AnimationAction {
+    const next = this.#actions.get(clip);
+    if (!next) {
+      throw new Error(`No clip "${clip}", only: ${[...this.#actions.keys()].join(', ')}`);
+    }
+    if (next === this.#current) return next;
+    next.reset().play();
+    if (this.#current) {
+      next.setEffectiveWeight(1);
+      this.#current.crossFadeTo(next, fadeSeconds, false);
+    }
+    this.#current = next;
+    return next;
+  }
+}

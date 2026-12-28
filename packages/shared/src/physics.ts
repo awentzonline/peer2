@@ -1,0 +1,122 @@
+import type { EntityId } from '@peer/net';
+import { hurtVillager, slam } from './combat.ts';
+import { type Draft, start } from './draft.ts';
+import type { Fighter, Item } from './entities.ts';
+import { ARENA_HALF_WIDTH, GRAVITY, LEVEL, THROWN, TICK_RATE, WAVES, WEAPONS } from './tuning.ts';
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+export function moveFighters(draft: Draft): void {
+  for (const [id, fighter] of [...draft.monsters(), ...draft.villagers()]) {
+    if (fighter.action === 'held') continue;
+    const wasInAir = fighter.y > 0;
+    integrate(fighter);
+    if (wasInAir && fighter.y === 0) land(draft, id, fighter);
+    if (fighter.kind === 'monster') {
+      fighter.x = clamp(fighter.x, 0, furthest(draft));
+    } else if (fighter.action === 'thrown') {
+      bowlOver(draft, id, fighter);
+    }
+  }
+  keepApart(draft);
+}
+
+/** How far along the street the monsters may go for now. */
+export function furthest({ stage }: Draft): number {
+  const wave = WAVES[stage.wave];
+  return wave ? wave.x + ARENA_HALF_WIDTH : LEVEL.length;
+}
+
+function integrate(thing: Fighter | Item): void {
+  thing.x += thing.vx / TICK_RATE;
+  thing.z = clamp(thing.z + thing.vz / TICK_RATE, -LEVEL.halfDepth, LEVEL.halfDepth);
+  if (thing.y === 0 && thing.vy <= 0) {
+    thing.vy = 0;
+    return;
+  }
+  thing.y = Math.max(0, thing.y + thing.vy / TICK_RATE);
+  thing.vy = thing.y === 0 ? 0 : thing.vy - GRAVITY / TICK_RATE;
+}
+
+function land(draft: Draft, id: EntityId, fighter: Fighter): void {
+  if (fighter.kind === 'monster') {
+    if (fighter.action !== 'slam') return;
+    slam(draft, id, fighter);
+    start(fighter, 'land');
+  } else if (fighter.action === 'thrown') {
+    const by = fighter.holder;
+    fighter.holder = 0;
+    fighter.action = 'free'; // no longer protected by flying
+    const { landingDamage } = THROWN;
+    hurtVillager(draft, fighter, { damage: landingDamage, push: fighter.vx * 0.5, lift: 2, by });
+  }
+}
+
+/** A flying villager takes everybody along that it hits. */
+function bowlOver(draft: Draft, id: EntityId, thrown: Fighter): void {
+  if (thrown.kind !== 'villager') return;
+  for (const [other, villager] of draft.villagers()) {
+    if (other === id || villager.action === 'thrown') continue;
+    if (Math.abs(villager.x - thrown.x) > 1 || Math.abs(villager.z - thrown.z) > 0.9) continue;
+    if (Math.abs(villager.y - thrown.y) > 1.6) continue;
+    const push = Math.sign(thrown.vx) * THROWN.push;
+    const { damage, lift2: lift } = THROWN;
+    hurtVillager(draft, villager, { damage, push, lift, by: thrown.holder });
+  }
+}
+
+/** Villagers do not stand inside each other, and monsters push them aside. */
+function keepApart(draft: Draft): void {
+  const villagers = draft
+    .villagers()
+    .filter(([, { action, y }]) => y === 0 && action !== 'ko' && action !== 'down');
+  const monsters = draft.monsters().filter(([, { y, action }]) => y === 0 && action !== 'ko');
+  villagers.forEach(([, villager], i) => {
+    for (const [, other] of villagers.slice(i + 1)) {
+      const away = push(villager, other, 0.8);
+      villager.x -= away.x / 2;
+      villager.z -= away.z / 2;
+      other.x += away.x / 2;
+      other.z += away.z / 2;
+    }
+    for (const [, monster] of monsters) {
+      const away = push(monster, villager, 0.9);
+      villager.x += away.x;
+      villager.z += away.z;
+    }
+    villager.z = clamp(villager.z, -LEVEL.halfDepth, LEVEL.halfDepth);
+  });
+}
+
+/** How far `to` has to move away from `from`, a bit per tick, to be `space` apart. */
+function push(from: Fighter, to: Fighter, space: number): { x: number; z: number } {
+  const dx = to.x - from.x || 0.01;
+  const dz = to.z - from.z;
+  const distance = Math.hypot(dx, dz);
+  const amount = Math.max(0, space - distance) * 0.3;
+  return { x: (dx / distance) * amount, z: (dz / distance) * amount };
+}
+
+const MAX_ITEM_AGE = 30 * TICK_RATE;
+
+export function moveItems(draft: Draft): void {
+  for (const [id, item] of draft.items()) {
+    if (item.y === 0) {
+      item.vx = item.vz = 0;
+      item.thrower = 0;
+    }
+    integrate(item);
+    if (++item.age > MAX_ITEM_AGE) draft.entities.delete(id);
+    if (item.thrower === 0 || item.weapon === 'none') continue;
+    for (const [, villager] of draft.villagers()) {
+      const near = Math.abs(villager.x - item.x) < 0.8 && Math.abs(villager.z - item.z) < 0.9;
+      if (!near || item.y > villager.y + 2) continue;
+      const { damage, push } = WEAPONS[item.weapon];
+      const blow = { damage, push: Math.sign(item.vx) * push, lift: 4, by: item.thrower };
+      if (!hurtVillager(draft, villager, { ...blow, ignites: item.weapon === 'torch' })) continue;
+      item.vx *= -0.2;
+      item.thrower = 0;
+      break;
+    }
+  }
+}

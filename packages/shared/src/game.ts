@@ -1,98 +1,84 @@
-import {
-  angle,
-  type EntityId,
-  type Game,
-  type Infer,
-  quantized,
-  string,
-  struct,
-  uint,
-} from '@peer/net';
+import { type Game, struct, uint } from '@peer/net';
+import { burn, resolveStrikes } from './combat.ts';
+import { Draft, STAGE } from './draft.ts';
+import { chatText, type Entity, entity, type Input, input, type World } from './entities.ts';
+import { carry, controlMonster } from './monster.ts';
+import { moveFighters, moveItems } from './physics.ts';
+import { createMonster, layOutWeapons, runStage } from './stage.ts';
+import { LEVEL, TICK_RATE } from './tuning.ts';
+import { controlVillager } from './villager.ts';
 
-export const PLAYER_SPEED = 6; // units per second
-export const ARENA_HALF_SIZE = 10;
-/** Fraction of the gap to the wanted speed that is closed each tick. */
-const ACCELERATION = 0.3;
-
-const axis = quantized({ min: -1, max: 1, step: 0.05 });
-const input = struct({ x: axis, z: axis });
-
-const position = quantized({ min: -ARENA_HALF_SIZE, max: ARENA_HALF_SIZE, step: 0.001 });
-const velocity = quantized({ min: -PLAYER_SPEED, max: PLAYER_SPEED, step: 0.01 });
-const player = struct({
-  x: position,
-  z: position,
-  vx: velocity,
-  vz: velocity,
-  facing: angle(8),
-  hue: uint(9),
-});
-
-const chatText = string(200);
-
-export type PlayerInput = Infer<typeof input>;
-export type PlayerState = Infer<typeof player>;
 export type ChatMessage = { from: number; text: string };
 
-/**
- * Moves a speed towards the wanted one. The end is exact on purpose: with rounded values, ever
- * smaller changes would round back to where they started, and never arrive.
- */
-function approach(speed: number, wanted: number): number {
-  const gap = wanted - speed;
-  return Math.abs(gap) < 0.05 ? wanted : speed + gap * ACCELERATION;
-}
+const neutralInput: Input = { x: 0, z: 0, attack: false, grab: false, jump: false };
 
-const clampToArena = (value: number) =>
-  Math.max(-ARENA_HALF_SIZE, Math.min(ARENA_HALF_SIZE, value));
-
-/** The rules, and how precisely each value travels. Pure: no I/O, timers or randomness. */
-export const game: Game<PlayerInput, PlayerState, string, ChatMessage> = {
-  tickRate: 30,
+/** Monsters against a village: a side-scrolling beat-'em-up for one to four players. */
+export const game: Game<Input, Entity, string, ChatMessage> = {
+  tickRate: TICK_RATE,
   snapshotInterval: 1,
   input,
-  neutralInput: { x: 0, z: 0 },
-  entity: player,
+  neutralInput,
+  entity,
   clientMessage: chatText,
   hostMessage: struct({ from: uint(16), text: chatText }),
 
-  join(entities, id) {
-    const x = (((id - 1) % 5) - 2) * 2;
-    const hue = ((id - 1) * 137) % 360;
-    return new Map(entities).set(id, { x, z: 0, vx: 0, vz: 0, facing: 0, hue });
+  join(world, id) {
+    const draft = open(world, 0);
+    if (!world.has(STAGE)) layOutWeapons(draft);
+    // Latecomers start next to the others.
+    const others = draft.monsters().map(([, { x }]) => x);
+    draft.entities.set(
+      id,
+      createMonster(id, others.length > 0 ? Math.max(...others) : LEVEL.start),
+    );
+    return draft.entities;
   },
 
-  leave: (entities, id) => new Map([...entities].filter(([other]) => other !== id)),
+  leave: (world, id) => new Map([...world].filter(([other]) => other !== id)),
 
-  step(entities, inputs) {
-    const next = new Map<EntityId, PlayerState>();
-    for (const [id, body] of entities) {
-      const { x, z } = inputs.get(id) ?? this.neutralInput;
-      // Normalise so that diagonal movement is not faster.
-      const speed = PLAYER_SPEED / Math.max(1, Math.hypot(x, z));
-      const vx = approach(body.vx, x * speed);
-      const vz = approach(body.vz, z * speed);
-      next.set(id, {
-        x: clampToArena(body.x + vx / this.tickRate),
-        z: clampToArena(body.z + vz / this.tickRate),
-        vx,
-        vz,
-        facing: x === 0 && z === 0 ? body.facing : Math.atan2(x, z),
-        hue: body.hue,
-      });
+  step(world, inputs, tick) {
+    if (!world.has(STAGE)) return world;
+    const draft = open(world, tick);
+    runStage(draft);
+    for (const [, fighter] of [...draft.monsters(), ...draft.villagers()]) {
+      fighter.actionTicks = Math.min(127, fighter.actionTicks + 1);
+      fighter.immune = Math.max(0, fighter.immune - 1);
+      burn(draft, fighter);
     }
-    return next;
+    for (const [id, monster] of draft.monsters()) {
+      controlMonster(draft, id, monster, inputs.get(id) ?? neutralInput);
+    }
+    for (const [id, villager] of draft.villagers()) controlVillager(draft, id, villager);
+    resolveStrikes(draft);
+    moveFighters(draft);
+    moveItems(draft);
+    for (const [id, monster] of draft.monsters()) carry(draft, id, monster);
+    return draft.entities;
   },
 
   interpolate(from, to, t) {
+    const nearest = t < 0.5 ? from : to;
+    if (from.kind === 'stage' || to.kind === 'stage' || from.kind !== to.kind) return nearest;
+    if (Math.abs(to.x - from.x) > 3) return nearest; // moved by the game, not on foot
     const mix = (a: number, b: number) => a + (b - a) * t;
-    // Turn the short way round.
-    const turn = Math.atan2(Math.sin(to.facing - from.facing), Math.cos(to.facing - from.facing));
-    return {
-      ...to,
-      x: mix(from.x, to.x),
-      z: mix(from.z, to.z),
-      facing: from.facing + turn * t,
-    };
+    const place = { x: mix(from.x, to.x), y: mix(from.y, to.y), z: mix(from.z, to.z) };
+    if (from.kind === 'item' || to.kind === 'item' || nearest.kind === 'item') {
+      return { ...nearest, ...place } as Entity;
+    }
+    const sameAction = from.action === to.action && to.actionTicks > from.actionTicks;
+    const actionTicks = sameAction
+      ? mix(from.actionTicks, to.actionTicks)
+      : (nearest as typeof from).actionTicks;
+    return { ...nearest, ...place, actionTicks } as Entity;
   },
+
+  /** A player's victims move with the player, not a moment later. */
+  isPredicted: (id, entity, playerId) =>
+    id === playerId || (entity.kind === 'villager' && entity.holder === playerId),
 };
+
+function open(world: World, tick: number): Draft {
+  const stage = world.get(STAGE);
+  const fresh = { phase: 'go', wave: 0, ticks: 0, toSpawn: 0, nextId: STAGE + 1 } as const;
+  return new Draft(world, stage?.kind === 'stage' ? stage : { kind: 'stage', ...fresh }, tick);
+}

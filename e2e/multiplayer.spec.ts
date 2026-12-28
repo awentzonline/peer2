@@ -17,6 +17,13 @@ const modes = [
 
 const status = (page: Page) => page.getByRole('status');
 const players = (page: Page) => page.locator('#players li');
+const player = (page: Page, name: string) => players(page).filter({ hasText: name });
+/** Where a page shows a player. The edges of the street are at x = 0 and z = ±2.6. */
+const expectAt = async (page: Page, name: string, place: { x?: string; z?: string }) => {
+  for (const [axis, value] of Object.entries(place)) {
+    await expect(player(page, name)).toHaveAttribute(`data-${axis}`, value);
+  }
+};
 // Tests run in parallel against one server, so each needs its own room.
 const newRoom = () => crypto.randomUUID();
 
@@ -38,12 +45,12 @@ for (const { mode, button, first, second } of modes) {
     await expect(players(one)).toHaveCount(2);
     await expect(players(two)).toHaveCount(2);
 
-    // Both directions: each player moves to the arena edge and the other one sees it.
-    await two.keyboard.down('KeyD');
-    await expect(one.getByText('Player 2: 10.0, 0.0')).toBeVisible();
-    await expect(two.getByText('You: 10.0, 0.0')).toBeVisible();
+    // Both directions: each player walks to an edge and the other one sees it.
+    await two.keyboard.down('KeyA');
+    await expectAt(one, 'Player 2', { x: '0.0', z: '1.2' });
+    await expectAt(two, 'You', { x: '0.0', z: '1.2' });
     await one.keyboard.down('ArrowUp');
-    await expect(two.getByText('Player 1: -4.0, -10.0')).toBeVisible();
+    await expectAt(two, 'Player 1', { x: '3.0', z: '-2.6' });
 
     await two.getByLabel('Message').fill('wasd ünïcode 👋');
     await two.keyboard.press('Enter');
@@ -63,15 +70,15 @@ for (const how of ['leaves', 'crashes'] as const) {
     const join = async () => {
       const page = await (await browser.newContext()).newPage();
       await page.goto(url);
-      await expect(page.getByText(/^You:/)).toBeVisible(); // so that ids follow the order
+      await expect(player(page, 'You')).toBeVisible(); // so that ids follow the order
       return page;
     };
     const host = await join();
     await expect(status(host)).toHaveText('Hosting (p2p)');
     const guests = [await join(), await join()] as const;
     for (const guest of guests) await expect(players(guest)).toHaveCount(3);
-    await guests[0].keyboard.press('KeyD', { delay: 3000 });
-    await expect(guests[1].getByText('Player 2: 10.0, 0.0')).toBeVisible();
+    await guests[0].keyboard.press('KeyA', { delay: 2000 });
+    await expectAt(guests[1], 'Player 2', { x: '0.0', z: '1.2' });
 
     if (how === 'leaves') await host.close();
     else host.goto('chrome://crash').catch(() => {});
@@ -81,15 +88,15 @@ for (const how of ['leaves', 'crashes'] as const) {
     await expect
       .poll(states, { timeout: how === 'leaves' ? 5000 : 20_000 })
       .toEqual(['Connected to host (p2p)', 'Hosting (p2p)']);
-    await expect(guests[0].getByText('You: 10.0, 0.0')).toBeVisible();
-    await expect(guests[1].getByText('Player 2: 10.0, 0.0')).toBeVisible();
+    await expectAt(guests[0], 'You', { x: '0.0', z: '1.2' });
+    await expectAt(guests[1], 'Player 2', { x: '0.0', z: '1.2' });
     if (how === 'leaves') for (const guest of guests) await expect(players(guest)).toHaveCount(2);
 
     // It is a working game: moves arrive, and new players can join.
     await guests[1].keyboard.press('KeyS', { delay: 3000 });
-    await expect(guests[0].getByText(/Player 3: .+, 10\.0/)).toBeVisible();
+    await expectAt(guests[0], 'Player 3', { z: '2.6' });
     const late = await join();
-    await expect(late.getByText('Player 2: 10.0, 0.0')).toBeVisible();
+    await expectAt(late, 'Player 2', { x: '0.0', z: '1.2' });
   });
 }
 
@@ -101,7 +108,7 @@ test('p2p: a host that hangs is replaced, and follows the others when it is back
   const join = async () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(url);
-    await expect(page.getByText(/^You:/)).toBeVisible();
+    await expect(player(page, 'You')).toBeVisible();
     return page;
   };
   const host = await join();
@@ -118,7 +125,7 @@ test('p2p: a host that hangs is replaced, and follows the others when it is back
 
   // They really are in the same game again.
   await host.keyboard.press('KeyS', { delay: 3000 });
-  await expect(guest.getByText(/Player \d: .+, 10\.0/)).toBeVisible();
+  await expectAt(guest, 'Player', { z: '2.6' });
 });
 
 test('server: a player whose connection breaks comes back as the same player', async ({ page }) => {
@@ -132,14 +139,14 @@ test('server: a player whose connection breaks comes back as the same player', a
     };
   });
   await page.goto(`/?mode=server&room=${newRoom()}`);
-  await page.keyboard.down('KeyD');
-  await expect(page.getByText('You: 10.0, 0.0')).toBeVisible();
-  await page.keyboard.up('KeyD');
+  await page.keyboard.down('KeyA');
+  await expectAt(page, 'You', { x: '0.0' });
+  await page.keyboard.up('KeyA');
 
   await cut();
   await expect(status(page)).toHaveText('Reconnecting…');
   await expect(status(page)).toHaveText('Connected to server');
-  await expect(page.getByText('You: 10.0, 0.0')).toBeVisible();
+  await expectAt(page, 'You', { x: '0.0' });
   await expect(players(page)).toHaveCount(1);
 });
 

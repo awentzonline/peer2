@@ -1,0 +1,110 @@
+import type { Action, Fighter, Weapon } from './entities.ts';
+
+/* The numbers to play with. Distances in metres, speeds per second, times in ticks. */
+
+export const TICK_RATE = 30;
+
+export const LEVEL = {
+  start: 3,
+  length: 84,
+  /** How far fighters can walk towards and away from the camera. */
+  halfDepth: 2.6,
+};
+
+/** Fights start when a monster gets close to `x`; nobody gets past until they are over. */
+export const WAVES: readonly { x: number; villagers: readonly Weapon[] }[] = [
+  { x: 15, villagers: ['none', 'club', 'none', 'pitchfork'] },
+  { x: 33, villagers: ['pitchfork', 'none', 'torch', 'club', 'none', 'torch'] },
+  {
+    x: 52,
+    villagers: ['club', 'torch', 'pitchfork', 'club', 'none', 'pitchfork', 'torch', 'none'],
+  },
+  {
+    x: 72,
+    villagers: [
+      ...(['torch', 'pitchfork', 'torch', 'club', 'pitchfork', 'torch'] as const),
+      ...(['club', 'pitchfork', 'torch', 'club', 'pitchfork', 'torch'] as const),
+    ],
+  },
+];
+/** Villagers per wave for each extra player, as a fraction. */
+export const EXTRA_PER_PLAYER = 0.6;
+export const ARENA_HALF_WIDTH = 9;
+
+export const MONSTER = {
+  health: 100,
+  speed: 3.8,
+  carrySpeed: 2.8,
+  jump: 9.5,
+  healPerWave: 40,
+  reviveTicks: 120,
+};
+export const VILLAGER = { health: 45, speed: 2.4, chargeSpeed: 3.4, panicSpeed: 4.6 };
+export const GRAVITY = 26;
+/** How many villagers may attack the same monster at once. The others wait their turn. */
+export const MAX_ATTACKERS = 2;
+
+export const FIRE = { ticks: 90, interval: 15, monsterDamage: 2, villagerDamage: 5 };
+
+export const WEAPONS: Record<
+  Exclude<Weapon, 'none'>,
+  { damage: number; reach: number; push: number; uses: number }
+> = {
+  club: { damage: 45, reach: 2.4, push: 9, uses: 8 },
+  pitchfork: { damage: 38, reach: 3.1, push: 6, uses: 7 },
+  torch: { damage: 20, reach: 2.4, push: 4, uses: 10 },
+};
+/** What the same weapons do in the hands of villagers. */
+export const VILLAGER_DAMAGE: Record<Weapon, number> = {
+  none: 6,
+  club: 10,
+  pitchfork: 11,
+  torch: 7,
+};
+
+interface Move {
+  ticks: number;
+  /** When it connects, at 40% of the animation. */
+  strikeAt?: number;
+  damage?: number;
+  reach?: number;
+  push?: number;
+  /** Throws the target off its feet, this fast upwards. */
+  lift?: number;
+}
+
+const strike = (ticks: number, move: Omit<Move, 'ticks' | 'strikeAt'> = {}): Move => ({
+  ticks,
+  strikeAt: Math.round(ticks * 0.4),
+  ...move,
+});
+
+const MONSTER_MOVES: Partial<Record<Action, Move>> = {
+  punch1: strike(11, { damage: 16, reach: 2, push: 3 }),
+  punch2: strike(11, { damage: 16, reach: 2, push: 3 }),
+  smash: strike(20, { damage: 36, reach: 2.4, push: 8, lift: 6 }),
+  swing: strike(15),
+  stab: strike(15),
+  throw: strike(14),
+  grab: { ticks: 9 },
+  land: { ticks: 14 },
+  hit: { ticks: 9 },
+};
+/** Slow enough to see coming. */
+const VILLAGER_MOVES: Partial<Record<Action, Move>> = {
+  punch1: strike(30, { reach: 1.4 }),
+  swing: strike(36, { reach: 1.9 }),
+  stab: strike(38, { reach: 2.4 }),
+  hit: { ticks: 12 },
+  down: { ticks: 42 },
+};
+
+export const moveOf = ({ kind, action }: Pick<Fighter, 'kind' | 'action'>): Move | undefined =>
+  (kind === 'monster' ? MONSTER_MOVES : VILLAGER_MOVES)[action];
+
+/** Landing on the ground with the fists first hits everybody around. */
+export const SLAM = { fallSpeed: 14, radius: 2.8, damage: 30, push: 6, lift: 6 };
+/** Being used as a projectile. */
+export const THROWN = { speed: 13, lift: 4.5, landingDamage: 26, damage: 24, push: 6, lift2: 5 };
+export const TOSS = { speed: 15, lift: 2.5 };
+export const HOLD_HEIGHT = 1.75;

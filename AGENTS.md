@@ -11,9 +11,10 @@ Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machi
 | ------------------ | ------------------------------------------------------------------------------------------------ |
 | `npm run dev`      | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`) |
 | `npm run check`    | Lint, typecheck and unit tests in parallel (seconds)                                             |
-| `npm run test:e2e` | Both architectures in real Chrome, on their own ports                                            |
+| `npm run test:e2e` | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project         |
 | `npm run fix`      | Format and apply safe lint fixes                                                                 |
 | `npm run build`    | Production client in `apps/client/dist`                                                          |
+| `npm run assets`   | Make all models, textures and sounds again with Blender (seconds); `assets/build.sh` has options |
 
 One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 
@@ -22,12 +23,20 @@ One test: `npx vitest run <file>` or `npx playwright test -g "<name>"`.
 - `packages/net`: the network layer, independent of this game and of any transport. Binary codecs,
   delta snapshots, prediction, interpolation, clock sync and reconnects. Read
   [its README](packages/net/README.md) before changing how anything travels.
-- `packages/shared`: the game itself (`game.ts`: rules, datatypes and their precision), the room
-  (`room.ts`), and the p2p introduction messages (`signaling.ts`).
-- Neither package has DOM or Node types on purpose: they run in both.
+- `packages/shared`: the game itself, a side-scrolling beat-'em-up, plus the room (`room.ts`) and
+  the p2p introduction messages (`signaling.ts`). `game.ts` puts these together: `entities.ts`
+  (everything that travels, and its precision), `tuning.ts` (all numbers worth playing with),
+  `monster.ts` (players), `villager.ts` (AI), `combat.ts`, `physics.ts`, `stage.ts` (waves).
+- `net` and `shared` have no DOM or Node types on purpose: they run in both.
+- `packages/engine`: what any three.js game needs, independent of this one: `loadAssets` (typed
+  manifest of models, textures, HDR environments, sounds and JSON), `LoadingView`, `Screen` (render
+  loop, one `View` at a time), `AnimatedModel`, `Particles`, `Sounds`.
+- `assets`: Blender and Python scripts that make every model, animation, texture and sound. Their
+  output in `apps/client/public/media` is committed, so only changing them needs Blender.
 - `apps/server`: Node WebSocket server. `game.ts` runs rooms for client-server mode;
   `signaling.ts` only introduces peers for p2p mode. Settings: `apps/server/.env.example`.
-- `apps/client`: Vite and three.js. `net/session.ts` joins a room; an architecture is a
+- `apps/client`: Vite and three.js. `manifest.ts` lists the assets, `view/` draws the game,
+  `hud.ts` the text on top. `net/session.ts` joins a room; an architecture is a
   `Connector` that opens transports (`websocket.ts`, `p2p.ts`). Rendering and input never know which one is in use.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
@@ -44,8 +53,13 @@ shows round trip, loss, interpolation delay and prediction corrections.
 
 ## Rules
 
-- Game logic goes in `packages/shared/src/game.ts`. `step` must be pure: clients run it again to
+- Game logic goes in `packages/shared`. `step` must be pure, and random only through
+  `Draft.random`: clients run it again to
   correct predictions. World states are immutable once created.
+- The rules never announce events: `view/game-view.ts` finds out what happened by comparing entities
+  with the frame before, and plays sounds and effects for it.
+- Attack animations are posed from `actionTicks`, not played. Every strike clip lands at 40% of its
+  length, which is where `strikeAt` in `tuning.ts` puts the hit.
 - Everything that travels has a codec with a deliberate precision; never send JSON in the game.
 - Treat everything received as untrusted. Codecs reject malformed data by throwing `DecodeError`;
   signaling messages are checked in `signaling.ts`.
@@ -70,5 +84,6 @@ shows round trip, loss, interpolation delay and prediction corrections.
   has been tried against real STUN or TURN servers yet.
 - p2p on a local network relies on mDNS. If peers stay on "Connecting…", check that the OS lets
   the browser access the local network. The e2e tests turn mDNS off.
+- The loader has no Draco or KTX2 support; models may use meshopt compression.
 - Every client gets the whole world (no interest management), and the host does not rewind for
   shots (no lag compensation).

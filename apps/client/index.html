@@ -3,25 +3,45 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>cl-peer2</title>
+    <title>Monsters vs. Mob</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="scene"></canvas>
-    <form id="lobby">
+
+    <div id="loading" class="center">
+      <p>Bringing it to life…</p>
+      <progress value="0" max="1" aria-label="Loading"></progress>
+      <button type="button" hidden>Try again</button>
+    </div>
+
+    <form id="lobby" class="center" hidden>
+      <h1>Monsters vs. Mob</h1>
+      <p>They have torches. You have fists. Up to four monsters per room.</p>
       <label>Room <input name="room" value="lobby" pattern="[A-Za-z0-9_\-]{1,64}" required /></label>
-      <button type="submit" name="mode" value="server">Client-server</button>
-      <button type="submit" name="mode" value="p2p">Peer-to-peer</button>
+      <div>
+        <button type="submit" name="mode" value="server">Client-server</button>
+        <button type="submit" name="mode" value="p2p">Peer-to-peer</button>
+      </div>
     </form>
-    <aside id="hud" hidden>
-      <p id="status" role="status"></p>
+
+    <div id="hud" hidden>
       <ul id="players"></ul>
-      <p>Move with WASD or the arrow keys</p>
-      <p id="stats"></p>
-      <ol id="chat" aria-label="Chat"></ol>
-      <form id="say"><input name="text" aria-label="Message" placeholder="Say something" maxlength="60" autocomplete="off" /></form>
-    </aside>
+      <p id="wave"></p>
+      <p id="banner" aria-live="polite"></p>
+      <div id="talk">
+        <ol id="chat" aria-label="Chat"></ol>
+        <form id="say">
+          <input name="text" aria-label="Message" placeholder="Enter to chat" maxlength="60" autocomplete="off" />
+        </form>
+      </div>
+      <p id="help">
+        <kbd>WASD</kbd> move <kbd>J</kbd> punch, throw <kbd>K</kbd> grab, pick up, throw weapon
+        <kbd>Space</kbd> jump, then <kbd>J</kbd> to slam
+      </p>
+      <p id="network"><span id="status" role="status"></span> <span id="stats"></span></p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import { createLoopback, type HostOptions, type Transport } from '@peer/net';
-import { createGameHost, type PlayerState } from '@peer/shared';
+import { createGameHost, type Entity } from '@peer/shared';
 import type { Connector } from './session.ts';
 import { joinSignaling, type Signaling } from './signaling.ts';
 import { now, startTicker } from './ticker.ts';
@@ -71,7 +71,7 @@ function startHosting(
   room: string,
   key: string,
   first: Signaling,
-  { resume, onReplaced }: Pick<HostOptions<string, PlayerState>, 'resume'> & { onReplaced(): void },
+  { resume, onReplaced }: Pick<HostOptions<string, Entity>, 'resume'> & { onReplaced(): void },
 ) {
   const host = createGameHost({
     now,

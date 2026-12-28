@@ -55,16 +55,21 @@ function play(room: string) {
   };
 }
 
+/** The players that a client sees; the world contains more than those. */
+const players = ({ client }: ReturnType<typeof play>) =>
+  new Map([...client.view()].filter(([, { kind }]) => kind === 'monster'));
+
 const eventually = <T>(read: () => T) => expect.poll(read, { interval: 5, timeout: 4000 });
 
 test('play: players in a room see each other and chat; other rooms are separate', async () => {
   const [a, b, other] = [play('one'), play('one'), play('two')];
-  await eventually(() => a.client.view().size).toBe(2);
-  await eventually(() => b.client.view().size).toBe(2);
-  await eventually(() => other.client.view().size).toBe(1);
+  await eventually(() => players(a).size).toBe(2);
+  await eventually(() => players(b).size).toBe(2);
+  await eventually(() => players(other).size).toBe(1);
 
-  a.client.input = { x: 0, z: 1 };
-  await eventually(() => b.client.view().get(a.client.playerId)?.z).toBeGreaterThan(0.5);
+  a.client.input = { ...game.neutralInput, x: 1 };
+  const seen = () => players(b).get(a.client.playerId) as { x: number } | undefined;
+  await eventually(() => seen()?.x).toBeGreaterThan(4);
   b.client.send('hello');
   b.client.send('   ');
   b.client.send('bye');
@@ -72,13 +77,13 @@ test('play: players in a room see each other and chat; other rooms are separate'
   expect(other.chat).toEqual([]);
 
   a.stop();
-  await eventually(() => b.client.view().size).toBe(1);
+  await eventually(() => players(b).size).toBe(1);
   for (const player of [b, other]) player.stop();
 });
 
 test('play: a broken connection resumes as the same player', async () => {
   const [a, b] = [play('resume'), play('resume')];
-  await eventually(() => b.client.view().size).toBe(2);
+  await eventually(() => players(b).size).toBe(2);
   const id = a.client.playerId;
   a.breakConnection();
   await eventually(() => a.client.status.state).toBe('reconnecting');

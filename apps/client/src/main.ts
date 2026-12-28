@@ -1,89 +1,75 @@
-import type { ClientStatus, NetworkConditions } from '@peer/net';
-import type { ChatMessage } from '@peer/shared';
-import { watchKeyboard } from './input.ts';
+import { AssetError, LoadingView, loadAssets, Screen, Sounds } from '@peer/engine';
+import type { NetworkConditions } from '@peer/net';
+import type { World } from '@peer/shared';
+import { element, Hud } from './hud.ts';
+import { Controls } from './input.ts';
+import { type GameAssets, manifest } from './manifest.ts';
 import { type GameClient, joinRoom, type Mode } from './net/session.ts';
-import { startScene } from './scene.ts';
-
-function element<T extends Element>(selector: string): T {
-  const found = document.querySelector<T>(selector);
-  if (!found) throw new Error(`Missing element: ${selector}`);
-  return found;
-}
-
-const lobby = element<HTMLFormElement>('#lobby');
-const hud = element<HTMLElement>('#hud');
-const statusLine = element<HTMLElement>('#status');
-const playerList = element<HTMLElement>('#players');
-const statsLine = element<HTMLElement>('#stats');
-const chatLog = element<HTMLElement>('#chat');
-const chatForm = element<HTMLFormElement>('#say');
+import { GameView, type SoundName } from './view/game-view.ts';
 
 const HUD_INTERVAL_MS = 100;
-const MAX_CHAT_LINES = 6;
 
+const lobby = element<HTMLFormElement>('#lobby');
 const params = new URLSearchParams(location.search);
+const screen = new Screen(element<HTMLCanvasElement>('#scene'));
+const hud = new Hud();
+const controls = new Controls();
+const emptyWorld: World = new Map();
 let client: GameClient | undefined;
-startScene(element<HTMLCanvasElement>('#scene'), () => client?.view() ?? new Map());
+
+/** Shows the loading scene until everything has arrived. */
+async function load(): Promise<GameAssets> {
+  const panel = element<HTMLElement>('#loading');
+  const bar = element<HTMLProgressElement>('#loading progress');
+  const label = element<HTMLElement>('#loading p');
+  const retry = element<HTMLButtonElement>('#loading button');
+  const view = new LoadingView();
+  screen.show(view);
+
+  for (;;) {
+    panel.hidden = false;
+    retry.hidden = true;
+    view.failed = false;
+    try {
+      const assets = await loadAssets(manifest, {
+        onProgress({ fraction, loaded, total }) {
+          view.progress = bar.value = fraction;
+          label.textContent = `Bringing it to life… ${loaded} of ${total}`;
+        },
+      });
+      panel.hidden = true;
+      return assets;
+    } catch (error) {
+      if (!(error instanceof AssetError)) throw error;
+      console.error(error.message, error.failures);
+      view.failed = true;
+      label.textContent = `${error.message}. Check your connection.`;
+      retry.hidden = false;
+      await new Promise((resolve) => retry.addEventListener('click', resolve, { once: true }));
+    }
+  }
+}
 
 function play(mode: Mode, room: string) {
   lobby.hidden = true;
-  hud.hidden = false;
-  statusLine.textContent = 'Connecting…';
-
+  hud.show();
   const session = joinRoom(
     mode,
     room,
     {
-      onStatus: (status) => {
-        statusLine.textContent = describeStatus(status, session.describe());
-      },
-      onChat: addChatLine,
+      onStatus: (status) => hud.setStatus(status, session.describe()),
+      onChat: (message) => hud.addChatLine(message, session.client.playerId),
     },
     readConditions(),
   );
   const joined = session.client;
   client = joined;
-  watchKeyboard((input) => {
-    joined.input = input;
+  hud.connect(joined);
+  setInterval(() => hud.update(joined), HUD_INTERVAL_MS);
+  // Drawing stops while the page is hidden, but the monster should not walk on.
+  document.addEventListener('visibilitychange', () => {
+    joined.input = controls.read();
   });
-  chatForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const field = element<HTMLInputElement>('#say input');
-    if (joined.send(field.value)) field.value = '';
-    field.blur(); // back to playing
-  });
-  setInterval(() => drawHud(joined), HUD_INTERVAL_MS);
-}
-
-function describeStatus(status: ClientStatus, connected: string): string {
-  if (status.state === 'connected') return connected;
-  if (status.state === 'ended') return `Disconnected: ${status.reason}`;
-  return status.state === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
-}
-
-function drawHud(client: GameClient) {
-  playerList.replaceChildren(
-    ...Array.from(client.view(), ([id, player]) => {
-      const item = document.createElement('li');
-      const name = id === client.playerId ? 'You' : `Player ${id}`;
-      item.textContent = `${name}: ${player.x.toFixed(1)}, ${player.z.toFixed(1)}`;
-      item.style.color = `hsl(${player.hue} 70% 65%)`;
-      return item;
-    }),
-  );
-  const stats = client.stats;
-  const lost = stats.snapshotsLost / Math.max(1, stats.snapshotsLost + stats.snapshotsReceived);
-  statsLine.textContent = [
-    `Round trip ${Math.round(stats.roundTripMs)} ms, ${(lost * 100).toFixed(1)}% lost`,
-    `Others ${Math.round(stats.interpolationMs)} ms behind, ${stats.corrections} corrections`,
-  ].join('\n');
-}
-
-function addChatLine({ from, text }: ChatMessage) {
-  const line = document.createElement('li');
-  line.textContent = `${from === client?.playerId ? 'You' : `Player ${from}`}: ${text}`;
-  chatLog.append(line);
-  while (chatLog.childElementCount > MAX_CHAT_LINES) chatLog.firstElementChild?.remove();
 }
 
 /** Imitates a bad network on this client, e.g. ?mode=p2p&lag=80&jitter=30&loss=5 (percent). */
@@ -98,6 +84,16 @@ function readConditions(): NetworkConditions | undefined {
   };
 }
 
+const assets = await load();
+const sounds = new Sounds<SoundName>(assets);
+const view = new GameView(assets, sounds, () => {
+  if (!client) return { world: emptyWorld, playerId: 0 };
+  client.input = controls.read();
+  return { world: client.view(), playerId: client.playerId };
+});
+await screen.warmUp(view);
+screen.show(view);
+
 lobby.addEventListener('submit', (event) => {
   event.preventDefault();
   const mode = (event.submitter as HTMLButtonElement).value as Mode;
@@ -111,3 +107,4 @@ lobby.addEventListener('submit', (event) => {
 // A shared link such as ?mode=p2p&room=lobby joins directly.
 const mode = params.get('mode');
 if (mode === 'server' || mode === 'p2p') play(mode, params.get('room') ?? 'lobby');
+else lobby.hidden = false;

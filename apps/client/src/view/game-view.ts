@@ -1,0 +1,260 @@
+import { Particles, type Sounds, type View } from '@peer/engine';
+import {
+  type Entity,
+  type Fighter,
+  type Item,
+  LEVEL,
+  STAGE,
+  type Stage,
+  WAVES,
+  type World,
+} from '@peer/shared';
+import * as THREE from 'three';
+import type { GameAssets } from '../manifest.ts';
+import { Actor, createWeapon } from './actor.ts';
+import { buildVillage, lampPositions } from './village.ts';
+
+export type SoundName = {
+  [K in keyof GameAssets]: GameAssets[K] extends AudioBuffer ? K : never;
+}[keyof GameAssets];
+
+/** Real lights are expensive, so a few of them move to wherever there is fire. */
+const FIRE_LIGHTS = 5;
+const CAMERA = { height: 4.2, distance: 14.5, target: 2.5 };
+const HEAVY_BLOW = 20;
+
+/**
+ * Draws the world and lets it be heard. What happened is worked out by comparing each entity
+ * with the frame before, so the rules do not have to announce anything.
+ */
+export class GameView implements View {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(36, 1, 0.5, 120);
+  readonly #assets: GameAssets;
+  readonly #sounds: Sounds<SoundName>;
+  readonly #getWorld: () => { world: World; playerId: number };
+  readonly #village: ReturnType<typeof buildVillage>;
+  readonly #particles = new Particles();
+  readonly #moon = new THREE.DirectionalLight('#a9bcff', 2.4);
+  readonly #fireLights: THREE.PointLight[] = [];
+  readonly #sky: THREE.Mesh;
+  readonly #actors = new Map<number, Actor>();
+  readonly #items = new Map<number, THREE.Object3D>();
+  #before: World = new Map();
+  #cameraX: number = LEVEL.start + 5;
+  #shake = 0;
+  #flameTimer = 0;
+
+  constructor(
+    assets: GameAssets,
+    sounds: Sounds<SoundName>,
+    getWorld: () => { world: World; playerId: number },
+  ) {
+    this.#assets = assets;
+    this.#sounds = sounds;
+    this.#getWorld = getWorld;
+    this.#village = buildVillage(assets);
+
+    this.scene.fog = new THREE.Fog('#2d2a40', 22, 60);
+    this.scene.add(new THREE.HemisphereLight('#7f8fd0', '#2a2430', 1.5));
+    this.#moon.castShadow = true;
+    this.#moon.shadow.mapSize.set(2048, 1024);
+    this.#moon.shadow.normalBias = 0.03;
+    Object.assign(this.#moon.shadow.camera, { left: -17, right: 17, top: 12, bottom: -8, far: 50 });
+    this.scene.add(this.#moon, this.#moon.target);
+    // From the camera's side, so that faces are never lost in the dark.
+    const front = new THREE.DirectionalLight('#ffe9c9', 1.1);
+    front.position.set(-3, 4, 10);
+    this.scene.add(front);
+    for (let i = 0; i < FIRE_LIGHTS; i++) {
+      const light = new THREE.PointLight('#ff8a35', 0, 9, 1.6);
+      this.#fireLights.push(light);
+      this.scene.add(light);
+    }
+    this.#sky = new THREE.Mesh(
+      new THREE.PlaneGeometry(120, 30),
+      new THREE.MeshBasicMaterial({ map: assets.sky, fog: false, toneMapped: false }),
+    );
+    this.scene.add(this.#sky, this.#village.object, this.#particles.object);
+  }
+
+  update(delta: number, time: number): void {
+    const { world, playerId } = this.#getWorld();
+    for (const [id, entity] of world) {
+      const before = this.#before.get(id);
+      if (entity.kind === 'monster' || entity.kind === 'villager') {
+        this.#showFighter(id, entity, before, delta);
+      } else if (entity.kind === 'item') {
+        this.#showItem(id, entity, before === undefined && this.#before.size > 0, time);
+      } else if (before?.kind === 'stage') {
+        this.#hearStage(entity, before);
+      }
+    }
+    for (const [id, actor] of this.#actors) {
+      if (world.has(id)) continue;
+      actor.model.dispose();
+      this.#actors.delete(id);
+    }
+    for (const [id, item] of this.#items) {
+      if (world.has(id)) continue;
+      item.removeFromParent();
+      this.#items.delete(id);
+    }
+    this.#before = world;
+
+    this.#moveCamera(world, playerId, delta);
+    this.#burn(world, delta, time);
+    this.#village.update(time);
+    this.#particles.update(delta);
+  }
+
+  // ---- Fighters and items ----
+
+  #showFighter(id: number, fighter: Fighter, before: Entity | undefined, delta: number): void {
+    let actor = this.#actors.get(id);
+    if (!actor) {
+      actor = new Actor(this.#assets, fighter, id);
+      this.#actors.set(id, actor);
+      this.scene.add(actor.model.object);
+    }
+    if (before?.kind === fighter.kind) this.#react(actor, fighter, before as Fighter);
+    actor.update(fighter, delta);
+  }
+
+  #showItem(id: number, item: Item, isNew: boolean, time: number): void {
+    if (item.weapon === 'none') return;
+    let object = this.#items.get(id);
+    if (!object) {
+      object = createWeapon(this.#assets, item.weapon);
+      this.#items.set(id, object);
+      this.scene.add(object);
+      if (isNew) this.#play('clatter', item.x, 0.5);
+    }
+    const flying = item.y > 0;
+    object.position.set(item.x, item.y + 0.08, item.z);
+    object.rotation.set(flying ? 0 : Math.PI / 2, 0, flying ? -time * 18 : 0.9);
+  }
+
+  /** Sound, sparks and shaking for whatever has just happened to a fighter. */
+  #react(actor: Actor, now: Fighter, before: Fighter): void {
+    const started = now.action !== before.action ? now.action : undefined;
+    const lost = before.health - now.health;
+    const villager = now.kind === 'villager';
+
+    if (started) {
+      if (['punch1', 'punch2', 'smash', 'swing', 'stab', 'throw'].includes(started)) {
+        this.#play('whoosh', now.x, villager ? 0.3 : 0.7);
+        if (villager && Math.random() < 0.4) this.#shout(now.x);
+        if (started === 'smash' || started === 'throw') this.#play('groan', now.x, 0.5);
+      } else if (started === 'land') {
+        this.#play('slam', now.x);
+        this.#shake = 0.35;
+        const dust = { color: '#6b6472', count: 36, size: 0.5, life: 0.6, speed: 5 };
+        this.#particles.burst({ ...dust, at: { x: now.x, y: 0.1, z: now.z }, gravity: 0 });
+      } else if (started === 'held' || (started === 'thrown' && villager)) {
+        this.#play('scream', now.x, 0.7);
+      } else if (started === 'ko') {
+        this.#play(villager ? 'scream' : 'roar', now.x, 0.8);
+      }
+    }
+    if (lost > 0 && now.burning > 0 && lost <= 5 && before.burning > now.burning) return; // just fire
+    if (lost > 0) {
+      actor.flash();
+      const heavy = lost >= HEAVY_BLOW;
+      this.#play('punch', now.x, heavy ? 1 : 0.7);
+      if (heavy) this.#shake = Math.max(this.#shake, 0.16);
+      if (villager && Math.random() < 0.5) this.#shout(now.x);
+      if (!villager) this.#play('groan', now.x, 0.35);
+      const at = { x: now.x, y: now.y + 1.3, z: now.z + 0.3 };
+      const color = villager ? '#ffd27a' : '#9dff70';
+      this.#particles.burst({
+        at,
+        color,
+        count: heavy ? 22 : 10,
+        speed: heavy ? 5 : 3,
+        size: 0.16,
+      });
+    }
+    if (now.burning > before.burning) this.#play('ignite', now.x, 0.8);
+    if (before.weapon === 'none' && now.weapon !== 'none') this.#play('pickup', now.x, 0.8);
+  }
+
+  #hearStage(now: Stage, before: Stage): void {
+    if (now.phase === before.phase) return;
+    if (now.phase === 'fight') this.#sounds.play('bell', { volume: 0.7, vary: 0 });
+    if (now.phase === 'won') this.#sounds.play('roar', { vary: 0 });
+  }
+
+  // ---- Surroundings ----
+
+  #moveCamera(world: World, playerId: number, delta: number): void {
+    const own = world.get(playerId);
+    const stage = world.get(STAGE);
+    let goal = own?.kind === 'monster' ? own.x : LEVEL.start + 5;
+    const wave = stage?.kind === 'stage' && stage.phase === 'fight' ? WAVES[stage.wave] : undefined;
+    // Show the whole fight, or look a little ahead.
+    if (wave && Math.abs(goal - wave.x) < 12) goal = THREE.MathUtils.lerp(wave.x, goal, 0.45);
+    else goal += 2;
+    goal = THREE.MathUtils.clamp(goal, 6, LEVEL.length - 4);
+    const jump = Math.abs(goal - this.#cameraX) > 25;
+    this.#cameraX += (goal - this.#cameraX) * (jump ? 1 : 1 - Math.exp(-delta * 3.5));
+
+    this.#shake *= Math.exp(-delta * 9);
+    const shake = () => (Math.random() - 0.5) * this.#shake;
+    // On narrow screens, step back so that there is still enough street to see.
+    const distance = CAMERA.distance * Math.max(1, 1.35 / this.camera.aspect);
+    this.camera.position.set(this.#cameraX + shake(), CAMERA.height + shake(), distance);
+    this.camera.lookAt(this.#cameraX, CAMERA.target, 0);
+    // Far away, so it hardly moves.
+    this.#sky.position.set(this.#cameraX * 0.93 + 3, 9, -48);
+    this.#moon.target.position.set(this.#cameraX, 0, 0);
+    this.#moon.position.set(this.#cameraX + 9, 17, 12);
+  }
+
+  /** Flames for torches and everybody who burns, and light for the closest of them. */
+  #burn(world: World, delta: number, time: number): void {
+    const fires: { at: THREE.Vector3; size: number }[] = [];
+    for (const [id, entity] of world) {
+      if (entity.kind === 'item' && entity.weapon === 'torch') {
+        fires.push({ at: new THREE.Vector3(entity.x, entity.y + 0.2, entity.z), size: 0.5 });
+      } else if (entity.kind === 'monster' || entity.kind === 'villager') {
+        const flame = this.#actors.get(id)?.flame;
+        if (flame) fires.push({ at: flame, size: 0.6 });
+        if (entity.burning === 0) continue;
+        fires.push({ at: new THREE.Vector3(entity.x, entity.y + 0.9, entity.z + 0.2), size: 1.2 });
+      }
+    }
+    this.#flameTimer += delta;
+    if (this.#flameTimer > 0.035) {
+      this.#flameTimer = 0;
+      for (const { at, size } of fires) {
+        this.#particles.burst({
+          ...{ at, count: Math.ceil(size * 2), size: 0.34 * size, life: 0.45, speed: 0.4 },
+          ...{ color: Math.random() < 0.5 ? '#ff7a1a' : '#ffb02e', spread: size * 0.22 },
+          ...{ gravity: -5, drift: { x: 0, y: 0.8, z: 0 } },
+        });
+      }
+    }
+
+    const distance = ({ at }: { at: THREE.Vector3 }) => Math.abs(at.x - this.#cameraX);
+    const lights = [...fires, ...lampPositions.map((at) => ({ at, size: 0.8 }))]
+      .filter((light) => distance(light) < 14)
+      .sort((a, b) => distance(a) - distance(b));
+    this.#fireLights.forEach((light, i) => {
+      const source = lights[i];
+      light.intensity = source ? 22 * source.size * (0.85 + 0.15 * Math.sin(time * 17 + i * 5)) : 0;
+      if (source) light.position.copy(source.at).add({ x: 0, y: 0.2, z: 0.4 } as THREE.Vector3);
+    });
+    const near = fires.filter((fire) => distance(fire) < 12).length;
+    this.#sounds.loop('fire', Math.min(0.5, near * 0.14));
+  }
+
+  #play(name: SoundName, x: number, volume = 1): void {
+    const away = (x - this.#cameraX) / 10;
+    if (Math.abs(away) < 2) this.#sounds.play(name, { volume, pan: away * 0.7 });
+  }
+
+  #shout(x: number): void {
+    this.#play(Math.random() < 0.5 ? 'shout1' : 'shout2', x, 0.45);
+  }
+}

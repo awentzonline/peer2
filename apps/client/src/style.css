@@ -1,8 +1,16 @@
+:root {
+  color-scheme: dark;
+  --panel: #14131cd9;
+  --text: #ece8dc;
+  --dim: #a9a5b8;
+  --accent: #8fd15f;
+}
+
 body {
   margin: 0;
   overflow: hidden;
-  background: #11151c;
-  color: #e8ecf1;
+  background: #07080d;
+  color: var(--text);
   font:
     14px / 1.5 system-ui,
     sans-serif;
@@ -14,31 +22,161 @@ canvas {
   height: 100vh;
 }
 
-#lobby,
-#hud {
-  position: fixed;
-  top: 16px;
-  left: 16px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: #1c232ee6;
+[hidden][hidden][hidden] {
+  display: none;
 }
 
-#hud p,
-#hud ul,
-#hud ol {
+p,
+ul,
+ol {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-#stats {
-  color: #9fb0c3;
-  white-space: pre-line;
-  font-variant-numeric: tabular-nums;
+.center {
+  position: fixed;
+  inset: auto 0 12vh;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  margin: auto;
+  text-align: center;
+}
+
+#lobby {
+  bottom: 50%;
+  translate: 0 50%;
+  padding: 20px 28px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+h1 {
+  margin: 0;
+  font:
+    700 34px / 1.1 Georgia,
+    serif;
+  color: var(--accent);
 }
 
 input,
 button {
+  padding: 6px 12px;
+  border: 1px solid #ffffff2e;
+  border-radius: 6px;
+  background: #ffffff14;
+  color: inherit;
   font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  background: #ffffff2e;
+}
+
+progress {
+  width: 240px;
+  accent-color: var(--accent);
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  padding: 14px 18px;
+  pointer-events: none;
+  text-shadow: 0 1px 3px #000;
+}
+
+meter {
+  width: 120px;
+}
+
+#players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+
+#players li {
+  display: grid;
+  font-weight: 600;
+}
+
+#players li:first-child meter {
+  width: 220px;
+  height: 18px;
+}
+
+#players small {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+#wave {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  font-weight: 600;
+}
+
+#banner {
+  position: absolute;
+  inset: 22vh 0 auto;
+  text-align: center;
+  font:
+    700 42px / 1.1 Georgia,
+    serif;
+}
+
+#banner[data-phase="go"] {
+  color: var(--accent);
+}
+
+#banner[data-phase="lost"] {
+  color: #ff7a5c;
+}
+
+#talk {
+  position: absolute;
+  bottom: 64px;
+  left: 18px;
+}
+
+#say input {
+  width: 180px;
+  opacity: 0.5;
+  pointer-events: auto;
+}
+
+#say input:focus {
+  opacity: 1;
+}
+
+#help {
+  position: absolute;
+  bottom: 34px;
+  left: 18px;
+}
+
+kbd {
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid #ffffff55;
+  border-radius: 4px;
+  font: inherit;
+}
+
+#network {
+  position: absolute;
+  bottom: 10px;
+  left: 18px;
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
