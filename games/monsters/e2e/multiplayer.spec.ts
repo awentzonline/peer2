@@ -103,7 +103,7 @@ for (const how of ['leaves', 'crashes'] as const) {
 test('p2p: a host that hangs is replaced, and follows the others when it is back', async ({
   browser,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const url = `/?mode=p2p&room=${newRoom()}`;
   const join = async () => {
     const page = await (await browser.newContext()).newPage();
@@ -116,9 +116,9 @@ test('p2p: a host that hangs is replaced, and follows the others when it is back
   await expect(players(host)).toHaveCount(2);
 
   const hang = host.evaluate(() => {
-    for (const end = Date.now() + 18_000; Date.now() < end; );
+    for (const end = Date.now() + 26_000; Date.now() < end; );
   });
-  await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 17_000 });
+  await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 25_000 });
   await hang;
   await expect(status(host)).toHaveText('Connected to host (p2p)', { timeout: 15_000 });
   await expect(players(guest)).toHaveCount(2);

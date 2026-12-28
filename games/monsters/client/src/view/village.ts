@@ -1,6 +1,7 @@
 import { getPart } from '@peer/engine';
+import { hash } from '@peer/net';
 import * as THREE from 'three';
-import { hash, LEVEL, WAVES } from '../../../rules/index.ts';
+import { LEVEL, WAVES } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
 
 /** Where things stand: [part, x, z, turn in degrees, scale]. */

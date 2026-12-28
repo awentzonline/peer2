@@ -7,12 +7,26 @@ export interface PlayOptions {
   vary?: number;
 }
 
+export interface LoopOptions {
+  /** 0 to 1. */
+  volume: number;
+  /** Speed and pitch; 1 is as recorded. */
+  rate?: number;
+  pan?: number;
+}
+
+interface Loop {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  panner: StereoPannerNode;
+}
+
 /** Plays loaded sounds. Browsers stay silent until the player first clicks or presses a key. */
 export class Sounds<Name extends string> {
   readonly #buffers: Record<Name, AudioBuffer>;
   readonly #context = new AudioContext();
   readonly #output = this.#context.createGain();
-  readonly #loops = new Map<Name, GainNode>();
+  readonly #loops = new Map<string, Loop>();
   /** When each sound last started: several at once would only be louder, not better. */
   readonly #playedAt = new Map<Name, number>();
 
@@ -49,20 +63,34 @@ export class Sounds<Name extends string> {
     source.start();
   }
 
-  /** Keeps a sound running in the background and changes its volume smoothly. */
-  loop(name: Name, volume: number): void {
-    let gain = this.#loops.get(name);
-    if (!gain) {
+  /**
+   * Keeps a sound running, and changes it smoothly. The same sound can run several times under
+   * different keys, such as one engine per car.
+   */
+  loop(name: Name, { volume, rate = 1, pan = 0 }: LoopOptions, key: string | number = ''): void {
+    const id = `${name}/${key}`;
+    let loop = this.#loops.get(id);
+    if (!loop) {
       if (volume === 0) return;
-      gain = this.#context.createGain();
-      gain.gain.value = 0;
-      const source = this.#context.createBufferSource();
-      source.buffer = this.#buffers[name];
-      source.loop = true;
-      source.connect(gain).connect(this.#output);
-      source.start();
-      this.#loops.set(name, gain);
+      loop = this.#startLoop(name, rate);
+      this.#loops.set(id, loop);
     }
-    gain.gain.setTargetAtTime(volume, this.#context.currentTime, 0.2);
+    const now = this.#context.currentTime;
+    loop.gain.gain.setTargetAtTime(volume, now, 0.1);
+    loop.source.playbackRate.setTargetAtTime(rate, now, 0.06);
+    loop.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.1);
+  }
+
+  #startLoop(name: Name, rate: number): Loop {
+    const gain = this.#context.createGain();
+    gain.gain.value = 0;
+    const panner = this.#context.createStereoPanner();
+    const source = this.#context.createBufferSource();
+    source.buffer = this.#buffers[name];
+    source.loop = true;
+    source.playbackRate.value = rate;
+    source.connect(gain).connect(panner).connect(this.#output);
+    source.start();
+    return { source, gain, panner };
   }
 }

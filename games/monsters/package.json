@@ -9,7 +9,7 @@
     "dev:client": "vite client",
     "start": "node server/main.ts",
     "build": "vite build client",
-    "assets": "assets/build.sh",
+    "assets": "../../tools/blender/build.sh .",
     "typecheck": "concurrently -g \"tsc -p rules\" \"tsc -p server\" \"tsc -p client\" \"tsc -p e2e\"",
     "test:e2e": "playwright test"
   },
@@ -18,6 +18,7 @@
     "@peer/net": "*",
     "@peer/rooms": "*",
     "@peer/server": "*",
+    "@peer/shell": "*",
     "three": "^0.188.0"
   }
 }

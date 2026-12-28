@@ -2,8 +2,7 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(__file__))
-from modeling import Model, animate, export, reset, rig  # noqa: E402
+from modeling import Model, animate, export, reset, rig
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 

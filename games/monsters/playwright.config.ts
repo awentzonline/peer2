@@ -9,6 +9,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   workers: 2,
+  expect: { timeout: 10_000 }, // a busy computer takes a while to load the game
   use: {
     // WebGL is rendered in software here: a small canvas keeps the CPU free for the test itself.
     viewport: { width: 320, height: 240 },

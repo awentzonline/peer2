@@ -1,4 +1,4 @@
-import { type EntityId, FIRST_WORLD_ENTITY } from '@peer/net';
+import { type EntityId, FIRST_WORLD_ENTITY, hash } from '@peer/net';
 import type { Action, Entity, Fighter, Item, Monster, Stage, Villager, World } from './entities.ts';
 
 export const STAGE: EntityId = FIRST_WORLD_ENTITY;
@@ -46,13 +46,6 @@ export class Draft {
   #all<T extends Entity>(kind: T['kind']): [EntityId, T][] {
     return [...this.entities].filter((entry): entry is [EntityId, T] => entry[1].kind === kind);
   }
-}
-
-export function hash(a: number, b: number, c: number): number {
-  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15) ^ (c * 0x27d4eb2f), 0x2c1b3c6d);
-  h = Math.imul(h ^ (h >>> 13), 0x297a2d39);
-  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
 }
 
 export function start(fighter: Fighter, action: Action): void {

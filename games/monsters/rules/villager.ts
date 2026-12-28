@@ -1,5 +1,5 @@
-import type { EntityId } from '@peer/net';
-import { approach, type Draft, hash, isStanding, start } from './draft.ts';
+import { type EntityId, hash } from '@peer/net';
+import { approach, type Draft, isStanding, start } from './draft.ts';
 import type { Monster, Villager } from './entities.ts';
 import { furthest } from './physics.ts';
 import { MAX_ATTACKERS, moveOf, VILLAGER } from './tuning.ts';

@@ -1,63 +1,14 @@
-import type { Screen } from '@peer/engine';
-import type { ClientStatus } from '@peer/net';
-import { type ChatMessage, MONSTER, STAGE, type Stage, WAVES } from '../../rules/index.ts';
+import { element } from '@peer/shell';
+import { MONSTER, STAGE, type Stage, WAVES } from '../../rules/index.ts';
 import type { GameClient } from './main.ts';
 
-export function element<T extends Element>(selector: string): T {
-  const found = document.querySelector<T>(selector);
-  if (!found) throw new Error(`Missing element: ${selector}`);
-  return found;
-}
-
-const MAX_CHAT_LINES = 5;
-
-/** The text and bars on top of the picture. */
+/** Health bars and announcements. */
 export class Hud {
-  readonly #root = element<HTMLElement>('#hud');
-  readonly #status = element<HTMLElement>('#status');
   readonly #players = element<HTMLElement>('#players');
-  readonly #stats = element<HTMLElement>('#stats');
   readonly #banner = element<HTMLElement>('#banner');
   readonly #wave = element<HTMLElement>('#wave');
-  readonly #chat = element<HTMLElement>('#chat');
-  readonly #say = element<HTMLFormElement>('#say');
 
-  show(): void {
-    this.#root.hidden = false;
-    this.#status.textContent = 'Connecting…';
-  }
-
-  /** Lets the player chat. Enter opens and sends; Escape cancels. */
-  connect(client: GameClient): void {
-    const field = element<HTMLInputElement>('#say input');
-    this.#say.addEventListener('submit', (event) => {
-      event.preventDefault();
-      if (field.value.trim() !== '') client.send(field.value);
-      field.value = '';
-      field.blur();
-    });
-    addEventListener('keydown', (event) => {
-      if (event.target === field) {
-        if (event.key === 'Escape') field.blur();
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        field.focus();
-      }
-    });
-  }
-
-  setStatus(status: ClientStatus, connected: string): void {
-    this.#status.textContent =
-      status.state === 'connected'
-        ? connected
-        : status.state === 'ended'
-          ? `Disconnected: ${status.reason}`
-          : status.state === 'reconnecting'
-            ? 'Reconnecting…'
-            : 'Connecting…';
-  }
-
-  update(client: GameClient, screen: Screen): void {
+  update(client: GameClient): void {
     const world = client.view();
     const rows: HTMLElement[] = [];
     for (const [id, entity] of world) {
@@ -82,22 +33,6 @@ export class Hud {
 
     const stage = world.get(STAGE);
     if (stage?.kind === 'stage') this.#showStage(stage);
-
-    const stats = client.stats;
-    const lost = stats.snapshotsLost / Math.max(1, stats.snapshotsLost + stats.snapshotsReceived);
-    this.#stats.textContent = [
-      `${Math.round(screen.framesPerSecond)} fps at ${Math.round(screen.resolution * 100)}%`,
-      `${Math.round(stats.roundTripMs)} ms`,
-      `${(lost * 100).toFixed(1)}% lost`,
-      `${stats.corrections} corrections`,
-    ].join(' · ');
-  }
-
-  addChatLine({ from, text }: ChatMessage, playerId: number): void {
-    const line = document.createElement('li');
-    line.textContent = `${from === playerId ? 'You' : `Player ${from}`}: ${text}`;
-    this.#chat.append(line);
-    while (this.#chat.childElementCount > MAX_CHAT_LINES) this.#chat.firstElementChild?.remove();
   }
 
   #showStage({ phase, wave, ticks }: Stage): void {

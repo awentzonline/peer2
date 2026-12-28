@@ -6,8 +6,7 @@ import sys
 
 import bpy
 
-sys.path.insert(0, os.path.dirname(__file__))
-from modeling import Model, export, reset  # noqa: E402
+from modeling import Model, export, reset
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 WOOD, DARK_WOOD, IRON, STONE = "#7a5632", "#4a3422", "#8b9299", "#77747c"

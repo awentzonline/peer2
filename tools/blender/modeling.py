@@ -181,3 +181,49 @@ def export(path):
         export_optimize_animation_size=True,
         export_apply=False,
     )
+
+
+def sheet(model, rows, color, closed=False):
+    """Adds a surface through a grid of points: a list of rows, all with the same length.
+
+    Unlike blocks it has points in between, so that the game can bend it. `closed` joins the last
+    point of each row to its first.
+    """
+    points = [[model.mesh.verts.new(p) for p in row] for row in rows]
+    shade = srgb(color)
+    count = len(points[0])
+    for lower, upper in zip(points, points[1:]):
+        for i in range(count if closed else count - 1):
+            corners = [lower[i], lower[(i + 1) % count], upper[(i + 1) % count], upper[i]]
+            if len({tuple(round(c, 5) for c in v.co) for v in corners}) < 3:
+                continue
+            face = model.mesh.faces.new(corners)
+            for loop in face.loops:
+                loop[model.color] = shade
+
+
+def slab(model, corners, thickness, color, across=4, along=4, bulge=0.0):
+    """A bendable plate between four corners (near left, near right, far right, far left)."""
+    a, b, c, d = (Vector(p) for p in corners)
+    normal = (b - a).cross(d - a).normalized()
+
+    def grid(offset, arch):
+        rows = []
+        for j in range(along + 1):
+            t = j / along
+            row = []
+            for i in range(across + 1):
+                s = i / across
+                p = a.lerp(b, s).lerp(d.lerp(c, s), t)
+                lift = arch * (1 - (2 * s - 1) ** 2) * (1 - (2 * t - 1) ** 4)
+                row.append(p + normal * (offset + lift))
+            rows.append(row)
+        return rows
+
+    top, bottom = grid(0, bulge), grid(-thickness, bulge * 0.7)
+    sheet(model, top, color)
+    sheet(model, bottom, color)
+    for near, far in ((top[0], bottom[0]), (top[-1], bottom[-1])):
+        sheet(model, [near, far], color)
+    for i in (0, -1):
+        sheet(model, [[row[i] for row in top], [row[i] for row in bottom]], color)

@@ -246,7 +246,7 @@ export class GameView implements View {
       if (source) light.position.copy(source.at).add({ x: 0, y: 0.2, z: 0.4 } as THREE.Vector3);
     });
     const near = fires.filter((fire) => distance(fire) < 12).length;
-    this.#sounds.loop('fire', Math.min(0.5, near * 0.14));
+    this.#sounds.loop('fire', { volume: Math.min(0.5, near * 0.14) });
   }
 
   #play(name: SoundName, x: number, volume = 1): void {

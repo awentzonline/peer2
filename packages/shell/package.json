@@ -1,0 +1,15 @@
+{
+  "name": "@peer/shell",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./shell.css": "./src/shell.css"
+  },
+  "dependencies": {
+    "@peer/engine": "*",
+    "@peer/net": "*",
+    "@peer/rooms": "*"
+  }
+}

@@ -1,4 +1,4 @@
-export { hash, STAGE } from './draft.ts';
+export { STAGE } from './draft.ts';
 export type * from './entities.ts';
 export * from './game.ts';
 export * from './room.ts';
