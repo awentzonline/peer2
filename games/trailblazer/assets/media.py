@@ -81,18 +81,8 @@ save_sound("plant", tone(190 * np.exp(-t * 16) + 60) * np.exp(-t * 18) + hiss(t,
 t = seconds(0.4)
 save_sound("cut", (hiss(t, 4200) - hiss(t, 1200)) * np.sin(np.pi * t / 0.4) ** 2, 0.5)
 
-# ---- Disgusting ones: cough, retch and burp are recordings, see SOUNDS.md ----
+# ---- Disgusting ones: cough, retch, squits and burp are recordings, see SOUNDS.md ----
 
-t = seconds(2.3)
-squits = np.zeros(t.size)
-for at, length, pitch in ((0.05, 0.42, 96), (0.62, 0.3, 128), (1.12, 0.55, 78), (1.62, 0.6, 104)):
-    since = np.maximum(t - at, 0)
-    on = (t >= at) * np.clip(1 - since / length, 0, 1) ** 0.5
-    flap = pitch * (1 - 0.35 * since / length) * (1 + 0.16 * np.sin(2 * np.pi * 13 * t))
-    buzz = np.sign(tone(flap) + 0.35) * 0.6 + tone(flap * 2) * 0.4
-    wet = (hiss(t, 1700) - hiss(t, 350)) * (0.4 + 0.6 * (np.sin(2 * np.pi * 21 * t) > 0)) * 1.8
-    squits += on * (filtered(buzz, 900) + wet)
-save_sound("squits", squits, 0.85)
 t = seconds(0.55)
 slap = hiss(t, 1900 * np.exp(-t * 7) + 250) * np.exp(-t * 13) * 2 + tone(120 * np.exp(-t * 9) + 45) * np.exp(-t * 15)
 save_sound("splat", slap + (hiss(t, 3000) - hiss(t, 900)) * np.exp(-np.maximum(t - 0.1, 0) * 11) * (np.sin(2 * np.pi * 26 * t) > 0) * 0.5, 0.8)
