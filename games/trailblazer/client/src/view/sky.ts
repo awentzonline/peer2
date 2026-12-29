@@ -47,6 +47,7 @@ export class Sky {
           void main() {
             way = normalize(position);
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            gl_Position.z = gl_Position.w; // behind everything, however far away
           }`,
         fragmentShader: `
           uniform vec3 top, low, sun, sunAt;
@@ -66,7 +67,8 @@ export class Sky {
           }`,
       }),
     );
-    this.#dome.renderOrder = -1;
+    // After all that hides it, or most of it would be painted for nothing.
+    this.#dome.renderOrder = 1;
     this.#dome.frustumCulled = false;
     this.object.add(this.#light, this.#light.target, this.#ambient, this.#dome);
   }
