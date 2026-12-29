@@ -95,6 +95,16 @@ heaves = sum(np.exp(-(((t - at) / 0.17) ** 2)) for at in (0.3, 0.85, 1.4)) + 0.2
 pitch = 105 + 45 * np.clip(heaves, 0, 1) - 14 * t
 gush = (hiss(t, 1500) - hiss(t, 300)) * np.clip(heaves - 0.1, 0, 1) * 2.2 * (0.7 + 0.3 * np.sin(2 * np.pi * 23 * t))
 save_sound("retch", gargle(t, pitch) * heaves + gush, 0.85)
+t = seconds(2.3)
+squits = np.zeros(t.size)
+for at, length, pitch in ((0.05, 0.42, 96), (0.62, 0.3, 128), (1.12, 0.55, 78), (1.62, 0.6, 104)):
+    since = np.maximum(t - at, 0)
+    on = (t >= at) * np.clip(1 - since / length, 0, 1) ** 0.5
+    flap = pitch * (1 - 0.35 * since / length) * (1 + 0.16 * np.sin(2 * np.pi * 13 * t))
+    buzz = np.sign(tone(flap) + 0.35) * 0.6 + tone(flap * 2) * 0.4
+    wet = (hiss(t, 1700) - hiss(t, 350)) * (0.4 + 0.6 * (np.sin(2 * np.pi * 21 * t) > 0)) * 1.8
+    squits += on * (filtered(buzz, 900) + wet)
+save_sound("squits", squits, 0.85)
 t = seconds(1.6)
 bark = np.zeros(t.size)
 for at, power in ((0.02, 1), (0.28, 0.7), (0.56, 1), (0.84, 0.9)):

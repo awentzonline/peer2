@@ -177,6 +177,7 @@ export class PioneerFigure extends Figure<Pioneer> {
     if (action === 'eat') return model.play('eat', EAT_TICKS / 100);
     if (action === 'drink') return model.play('drink');
     if (action === 'vomit') return model.pose('vomit', actionTicks / ILLNESS.vomit.ticks, 0.12);
+    if (action === 'squat') return model.pose('squat', actionTicks / ILLNESS.squat.ticks, 0.15);
     if (action === 'cough') return model.pose('cough', actionTicks / ILLNESS.cough.ticks, 0.1);
     if (action === 'swept' || action === 'towed') return model.play('swept');
     const stride = 1 + this.#phase;

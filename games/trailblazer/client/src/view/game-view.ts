@@ -138,7 +138,8 @@ export class GameView implements View {
     this.#shoulder.update(player, { yaw, pitch }, land, wagons, delta);
     this.camera.updateMatrixWorld();
     this.aim = aimAt(this.camera, player, world, land);
-    const { yaw: aimYaw, pitch: aimPitch, target } = this.aim;
+    const { pitch: aimPitch, target, flagYaw } = this.aim;
+    const aimYaw = input.unflag ? (flagYaw ?? this.aim.yaw) : this.aim.yaw;
     this.#stage.send({ ...input, yaw: aimYaw, pitch: aimPitch, target });
 
     // A lantern after dark.
@@ -314,6 +315,15 @@ export class GameView implements View {
       const flag = journey.flags.at(-1);
       if (flag) this.#play('plant', flag, 0.9);
     }
+    if (last?.kind === 'journey') {
+      // Those that the wagons have reached go quietly.
+      const lead = [...this.#before.values()].find((one) => one.kind === 'wagon' && one.slot === 0);
+      const left = new Set(journey.flags.map(({ x, z }) => `${x},${z}`));
+      for (const flag of last.flags) {
+        if (left.has(`${flag.x},${flag.z}`) || lead?.kind !== 'wagon') continue;
+        if (Math.hypot(lead.x - flag.x, lead.z - flag.z) > 6) this.#play('cut', flag, 0.7);
+      }
+    }
     land.ponds.forEach((pond, i) => {
       if (!hasTasted(journey, i)) return;
       const at = { x: pond.x - pond.radius - 1, z: pond.z };
@@ -408,13 +418,19 @@ export class GameView implements View {
 
   #reactToIllness(figure: PioneerFigure, now: Pioneer, last: Pioneer, delta: number): void {
     const { action, actionTicks } = now;
-    if (action !== 'vomit' && action !== 'cough') return;
+    if (action !== 'vomit' && action !== 'cough' && action !== 'squat') return;
     const { ticks } = ILLNESS[action];
     const started = action !== last.action;
-    if (started) this.#play(action === 'vomit' ? 'retch' : 'cough', now, 0.9);
+    const sounds = { vomit: 'retch', cough: 'cough', squat: 'squits' } as const;
+    if (started && action !== 'squat') this.#play(sounds[action], now, 0.9);
     const before = started ? 0 : last.actionTicks / ticks;
-    if (action === 'cough') this.#gore.cough(figure.model, before, actionTicks / ticks);
-    else this.#gore.vomit(figure.model, now, before, actionTicks / ticks, delta);
+    const fraction = actionTicks / ticks;
+    if (action === 'squat') {
+      // After the grimace.
+      if (before < 0.2 && fraction >= 0.2) this.#play(sounds.squat, now, 1);
+      this.#gore.relieve(figure.model, now, before, fraction, delta);
+    } else if (action === 'cough') this.#gore.cough(figure.model, before, fraction);
+    else this.#gore.vomit(figure.model, now, before, fraction, delta);
   }
 
   #reactAnimal(figure: AnyFigure, now: Animal, last: Animal, id: number): void {

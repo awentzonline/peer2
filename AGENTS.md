@@ -81,14 +81,14 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - `rules/scout.ts` plays through inputs only, like a player. The tests and `server/balance.ts` use it.
 - The dead stay in the world as entities, with their `cause`: for graves and the list at the end.
 - Its theme is comic grossness: when in doubt, more of it. The rules only know that the ill stop to
-  `vomit` and `cough` (`ILLNESS` in `tuning.ts`). Everything else is decoration in
+  `vomit`, `cough` and `squat` (`ILLNESS` in `tuning.ts`). Everything else is decoration in
   `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a
   `Human` (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a
   face, `motions.py` has the clips, which are shared through `retarget`, and `shrink.py` makes the
   files small. Who is who is in `assets/lib/cast.py`, in the order of the names in `names.ts`.
 - Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a
-  clip's timing changes, so must `HEAVES` and `BARKS` in `gore.ts`.
+  clip's timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
   `client/src/news.ts` finds out what to announce by comparing two worlds.

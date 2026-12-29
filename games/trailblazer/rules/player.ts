@@ -1,6 +1,6 @@
 import type { EntityId } from '@peer/net';
-import { approach, type Draft, keepInside, turn } from './draft.ts';
-import type { Input, Player } from './entities.ts';
+import { approach, type Draft, distance, keepInside, turn, yawTo } from './draft.ts';
+import type { Input, Journey, Player } from './entities.ts';
 import { clobber, shoot } from './harm.ts';
 import { groundHeight, waterDepth } from './land.ts';
 import { work } from './tasks.ts';
@@ -9,11 +9,15 @@ import { BUTT, PLAYER, RIFLE, TICK_RATE, TRAIN } from './tuning.ts';
 /** Turns a player's input into actions. */
 export function controlPlayer(draft: Draft, id: EntityId, player: Player, input: Input): void {
   const { held } = player;
-  const { fire, use, strike, flag, halt, jump } = input;
-  player.held = { fire, use, strike, flag, halt, jump };
+  const { fire, use, strike, flag, unflag, halt, jump } = input;
+  player.held = { fire, use, strike, flag, unflag, halt, jump };
   if (player.down > 0) return lieDown(draft, id, player);
 
   if (flag && !held.flag) plantFlag(draft, player);
+  if (unflag && !held.unflag) {
+    const removed = flagToRemove(draft.journey, player, input.yaw);
+    draft.journey.flags = draft.journey.flags.filter((_, i) => i !== removed);
+  }
   if (halt && !held.halt) draft.journey.flags = [];
 
   const depth = waterDepth(draft.land, player.x, player.z);
@@ -30,6 +34,27 @@ function plantFlag(draft: Draft, { x, z }: Player): void {
   if (journey.flags.length >= TRAIN.maxFlags) return;
   if (journey.phase !== 'muster' && journey.phase !== 'travel') return;
   journey.flags = [...journey.flags, { x, z }];
+}
+
+/**
+ * Which flag a player means, as an index: the one next to them, or else the one that they look at,
+ * or else the last one. -1 if there is none. The HUD asks as well.
+ */
+export function flagToRemove({ flags }: Journey, player: Player, yaw: number): number {
+  const best = (costs: number[], most: number) => {
+    const least = Math.min(...costs);
+    return least < most ? costs.indexOf(least) : -1;
+  };
+  const near = best(
+    flags.map((flag) => distance(player, flag)),
+    3,
+  );
+  if (near >= 0) return near;
+  const seen = best(
+    flags.map((flag) => Math.abs(turn(yaw, yawTo(player, flag)))),
+    0.07,
+  );
+  return seen >= 0 ? seen : flags.length - 1;
 }
 
 function handleRifle(
@@ -129,6 +154,9 @@ export function createPlayer(draft: Draft, id: EntityId): Player {
     ...{ vx: 0, vy: 0, vz: 0, yaw: Math.PI / 2, pitch: 0, aiming: false },
     ...{ health: PLAYER.health, down: 0, ammo: RIFLE.rounds, reload: 0, cooldown: 0, strike: 0 },
     ...{ task: 'none', taskTarget: 0, work: 0, carry: 0, hauled: 0 },
-    held: { fire: false, use: false, strike: false, flag: false, halt: false, jump: false },
+    held: {
+      ...{ fire: false, use: false, strike: false, jump: false },
+      ...{ flag: false, unflag: false, halt: false },
+    },
   };
 }

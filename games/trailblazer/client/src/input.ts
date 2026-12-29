@@ -5,7 +5,7 @@ import type { Input } from '../../rules/index.ts';
 type Control =
   | ('left' | 'right' | 'forward' | 'back' | 'sprint' | 'jump')
   | ('lookLeft' | 'lookRight' | 'lookUp' | 'lookDown')
-  | ('fire' | 'aim' | 'reload' | 'strike' | 'use' | 'flag' | 'halt');
+  | ('fire' | 'aim' | 'reload' | 'strike' | 'use' | 'flag' | 'unflag' | 'halt');
 
 const controls = new Controls<Control>({
   keys: {
@@ -14,11 +14,11 @@ const controls = new Controls<Control>({
     // For those without a mouse.
     ...{ ArrowLeft: 'lookLeft', ArrowRight: 'lookRight', ArrowUp: 'lookUp', ArrowDown: 'lookDown' },
     ...{ KeyJ: 'fire', KeyK: 'aim', KeyR: 'reload', KeyV: 'strike' },
-    ...{ KeyE: 'use', KeyF: 'flag', KeyH: 'halt' },
+    ...{ KeyE: 'use', KeyF: 'flag', KeyX: 'unflag', KeyH: 'halt' },
   },
   padButtons: {
     ...{ 0: 'jump', 1: 'strike', 2: 'use', 3: 'reload', 4: 'halt', 5: 'flag', 6: 'aim', 7: 'fire' },
-    10: 'sprint',
+    ...{ 8: 'unflag', 10: 'sprint' },
   },
   mouse: { surface: element<HTMLElement>('#scene'), buttons: { 0: 'fire', 2: 'aim' } },
 });
@@ -67,7 +67,8 @@ export function readIntent(): Intent {
       z: (ahead * cos + right * sin) / length,
       ...{ aim, sprint: active.has('sprint'), jump: active.has('jump') },
       ...{ fire: active.has('fire'), reload: active.has('reload'), strike: active.has('strike') },
-      ...{ use: active.has('use'), flag: active.has('flag'), halt: active.has('halt') },
+      ...{ use: active.has('use'), flag: active.has('flag') },
+      ...{ unflag: active.has('unflag'), halt: active.has('halt') },
     },
   };
 }

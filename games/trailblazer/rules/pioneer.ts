@@ -52,6 +52,8 @@ export function controlPioneer(draft: Draft, id: EntityId, pioneer: Pioneer): vo
       return drink(draft, id, pioneer);
     case 'vomit':
       return vomit(draft, id, pioneer);
+    case 'squat':
+      return squat(pioneer);
     case 'cough':
       return cough(draft, id, pioneer);
     case 'free':
@@ -156,9 +158,11 @@ function infect(draft: Draft, id: EntityId, pioneer: Pioneer): void {
 function heave(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   if (pioneer.action !== 'free' || pioneer.feral) return;
   if (waterDepth(draft.land, pioneer.x, pioneer.z) > 0.3) return;
-  const { vomit, cough } = ILLNESS;
+  const { vomit, cough, squat } = ILLNESS;
   const roll = draft.random(id, 3);
   if (pioneer.sick >= vomit.from && roll < vomit.chance) return begin(pioneer, 'vomit');
+  const urgent = draft.random(id, 4) < squat.chance[pioneer.ailment];
+  if (pioneer.sick >= squat.from && urgent) return begin(pioneer, 'squat');
   if (pioneer.sick < cough.from || pioneer.ailment === 'venom') return;
   if (roll > 1 - cough.chance) begin(pioneer, 'cough');
 }
@@ -173,7 +177,14 @@ function vomit(draft: Draft, id: EntityId, pioneer: Pioneer): void {
       begin(witness, 'vomit');
     }
   }
-  if (pioneer.actionTicks < ticks) return;
+  if (pioneer.actionTicks >= ticks) feelBetter(pioneer);
+}
+
+function squat(pioneer: Pioneer): void {
+  if (pioneer.actionTicks >= ILLNESS.squat.ticks) feelBetter(pioneer);
+}
+
+function feelBetter(pioneer: Pioneer): void {
   // The last bit of an illness needs rest or medicine.
   if (pioneer.sick > 0) pioneer.sick = Math.max(1, pioneer.sick - ILLNESS.relief);
   pioneer.thirst = Math.min(100, pioneer.thirst + ILLNESS.dries);

@@ -200,6 +200,24 @@ def add_illness(motions):
     again = merge(heave, {"spine": (46, 0, 0), "head": (-10, 0, 0), "jaw": 28, "goggle": 0.012})
     clip("vomit", 75, [(0, queasy), (0.18, gulp), (0.27, heave), (0.42, again), (0.5, heave), (0.62, again), (0.68, heave),
                        (0.8, again), (0.92, merge(queasy, {"head": (20, 0, 0), "jaw": 14})), (1, REST)])  # fmt: skip
+    # From 22% to 85%, in bursts: `BURSTS` in the game's gore.ts.
+    clutch = merge(REST, {
+        "move": (0, -0.03, 0), "spine": (24, 0, 0), "head": (-8, 0, 0), "jaw": 12, "goggle": 0.02, "lids": -16,
+        "arm_L": (-14, 0, -10), "arm_R": (-14, 0, 10), "fore_L": (-84, 0, -30), "fore_R": (-84, 0, 30),
+        "leg_L": (-14, 0, -5), "leg_R": (-14, 0, 5), "shin_L": (26, 0, 0), "shin_R": (26, 0, 0),
+        "foot_L": (-10, 0, 0), "foot_R": (-10, 0, 0),
+    })  # fmt: skip
+    down = merge(REST, {
+        "move": (0, -0.36, -0.2), "spine": (44, 0, 0), "head": (-30, 0, 0), "jaw": 8, "lids": 55,
+        "arm_L": (-56, 0, 4), "arm_R": (-56, 0, -4), "fore_L": (-30, 0, -14), "fore_R": (-30, 0, 14),
+        "leg_L": (-88, 0, 14), "leg_R": (-88, 0, -14), "shin_L": (110, 0, 0), "shin_R": (110, 0, 0),
+        "foot_L": (-22, 0, 0), "foot_R": (-22, 0, 0),
+    })  # fmt: skip
+    push = merge(down, {"move": (0, -0.3, -0.2), "head": (-38, 0, 6), "jaw": 36, "goggle": 0.03, "lids": -18})
+    bliss = merge(down, {"spine": (36, 0, 0), "head": (-34, 0, 0), "jaw": 18, "lids": 58})
+    clip("squat", 90, [(0, clutch), (0.08, merge(clutch, {"head": (-8, 20, 0)})), (0.18, down), (0.25, push), (0.35, down),
+                       (0.42, merge(push, {"head": (-38, 0, -8)})), (0.52, down), (0.6, push), (0.7, down), (0.76, push),
+                       (0.84, bliss), (0.95, bliss), (1, REST)])  # fmt: skip
     fist = {"arm_R": (-20, 45, 16), "fore_R": (-126, 0, 0)}
     draw = merge(REST, fist, {"spine": (-6, 0, 0), "head": (-12, 0, 0), "jaw": 14, "lids": 10})
     bark = merge(REST, fist, {"spine": (34, 0, 4), "head": (24, 0, 0), "jaw": 34, "goggle": 0.02, "lids": 40,

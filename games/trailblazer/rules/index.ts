@@ -2,6 +2,7 @@ export { Draft, distance, hasTasted, isCamp, isNight, JOURNEY, turn } from './dr
 export type * from './entities.ts';
 export * from './game.ts';
 export * from './land.ts';
+export { flagToRemove } from './player.ts';
 export * from './room.ts';
 export { type Job, jobFor } from './tasks.ts';
 export { fortAt } from './train.ts';

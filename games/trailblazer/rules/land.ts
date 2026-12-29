@@ -79,6 +79,8 @@ const RIVERS = [
   { title: 'Snake River', x: 1190, half: 11, deep: 2.2 },
 ];
 const FORD = { half: 9, slope: 8, depth: 0.55 };
+/** Next to the water there are no stones. */
+const SILT = { wide: 38, fades: 12 };
 /** Between the water and the top of the bank. */
 const BANK = 0.4;
 const POND_XS = [110, 175, 320, 420, 545, 610, 720, 780, 830, 1010, 1110, 1290, 1400];
@@ -120,9 +122,13 @@ export function trailZ(x: number): number {
 export function roughness(x: number, z: number): number {
   const away = Math.abs(z - trailZ(x)) - 8;
   if (away <= 0 || x < 60 || x > LENGTH - 60) return 0;
+  // Silt along the rivers: whoever looks for the ford has to leave the trail.
+  const bank = Math.min(...RIVERS.map((river) => Math.abs(x - riverX(river, z)) - river.half));
+  if (bank <= SILT.wide) return 0;
   const { from, to, t } = regionMix(x);
   const stones = from.stones + (to.stones - from.stones) * t;
-  return smooth(away / 10) * smooth((noise(x / 24, z / 24, 7) - 0.42) / 0.2) * stones;
+  const inland = smooth((bank - SILT.wide) / SILT.fades);
+  return inland * smooth(away / 10) * smooth((noise(x / 24, z / 24, 7) - 0.42) / 0.2) * stones;
 }
 
 /** Forts stand on level ground. */
@@ -175,7 +181,8 @@ export function landOf(seed: number): Land {
 }
 
 /** Rivers wind a little. */
-export const riverX = (river: River, z: number): number => river.x + 9 * Math.sin(z / 34 + river.x);
+export const riverX = (river: Pick<River, 'x'>, z: number): number =>
+  river.x + 9 * Math.sin(z / 34 + river.x);
 
 /** Depth of the water in the middle of the river. */
 function channel(river: River, z: number): number {

@@ -15,7 +15,7 @@ import type {
 } from './entities.ts';
 import { game } from './game.ts';
 import { bringTrouble } from './journey.ts';
-import { groundHeight, landOf, riverX, trailZ, waterDepth } from './land.ts';
+import { groundHeight, landOf, riverX, roughness, trailZ, waterDepth } from './land.ts';
 import { trailblazer } from './room.ts';
 import { scout } from './scout.ts';
 import {
@@ -152,6 +152,53 @@ describe('land', () => {
 });
 
 describe('wagons', () => {
+  test('get to every ford without breaking down on the way', () => {
+    for (const seed of [1, 2, 6, 8]) {
+      for (const river of landOf(seed).rivers) {
+        for (let x = river.x - 45; x <= river.x + 45; x += 3) {
+          expect(roughness(x, river.ford)).toBeLessThan(0.1);
+        }
+      }
+    }
+  });
+
+  test('do not break down in a river, and the first one does not wait in it', () => {
+    const scene = new Scene();
+    const [river] = scene.land.rivers;
+    if (!river) throw new Error('No river');
+    const [first, second] = scene.all<Wagon>('wagon').map(([id]) => id);
+    if (!first || !second) throw new Error('No wagons');
+    const middle = riverX(river, river.ford);
+    scene.edit(first, { x: middle, z: river.ford, yaw: Math.PI / 2, health: 0 });
+    scene.edit(second, { x: middle - 25, z: river.ford, broken: true });
+    scene.edit(JOURNEY, { flags: [{ x: river.x + 40, z: river.ford }] }).run(3 * TICK_RATE);
+    expect(scene.get<Wagon>(first)).toMatchObject({ broken: false });
+    expect(scene.get<Wagon>(first).x).toBeGreaterThan(middle + 3);
+    // On the other side it does, and stands on dry land.
+    scene.run(8 * TICK_RATE);
+    const { broken, x, z } = scene.get<Wagon>(first);
+    expect(broken).toBe(true);
+    expect(waterDepth(scene.land, x, z)).toBe(0);
+  });
+
+  test('forget single flags: the closest, the one looked at, or the last', () => {
+    const flags = [
+      { x: 60, z: 20 },
+      { x: 90, z: 60 },
+      { x: 60, z: 90 },
+    ];
+    const after = (at: { x: number; z: number }, yaw: number) => {
+      const scene = new Scene().alone().edit(1, at).edit(JOURNEY, { flags });
+      const left = scene.run(3, { unflag: true, yaw }).journey.flags;
+      return flags.findIndex((flag) => !left.some(({ x, z }) => x === flag.x && z === flag.z));
+    };
+    expect(after({ x: 61, z: 21 }, 0)).toBe(0);
+    expect(after({ x: 60, z: 60 }, Math.PI / 2)).toBe(1);
+    expect(after({ x: 60, z: 60 }, -Math.PI / 2)).toBe(2);
+    const none = new Scene().run(2, { unflag: true });
+    expect(none.journey.flags).toEqual([]);
+  });
+
   test('wait in Missouri until somebody plants a flag, then follow it', () => {
     const scene = new Scene().edit(JOURNEY, { phase: 'muster' }).run(60);
     expect(scene.journey).toMatchObject({ phase: 'muster', seed: 0, clock: 0 });
@@ -220,7 +267,7 @@ describe('wagons', () => {
     scene.edit(id, { broken: true, health: 0 }).run(TICK_RATE);
     expect(scene.all<Wagon>('wagon')[0]?.[1].x).toBeCloseTo(10, 1);
     scene.edit(1, { x: wagon.x, z: wagon.z + 2.5 }).run(110, { use: true });
-    expect(scene.get<Wagon>(id)).toMatchObject({ broken: false, health: 60 });
+    expect(scene.get<Wagon>(id)).toMatchObject({ broken: false, health: 100 });
     scene.run(2 * TICK_RATE);
     expect(scene.all<Wagon>('wagon')[0]?.[1].x).toBeGreaterThan(12);
   });
@@ -342,6 +389,24 @@ describe('dangers', () => {
     expect(scene.journey.medicine).toBe(0);
     scene.edit(id, { sick: 90, health: 10 }).run(12 * TICK_RATE);
     expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'dead', cause: 'cholera' });
+  });
+
+  test('dysentery goes both ways, a snakebite does not', () => {
+    const seen = (ailment: Pioneer['ailment']) => {
+      const scene = new Scene().alone();
+      const id = scene.one({ x: 61, z: 60, ailment });
+      let squats = 0;
+      for (let i = 0; i < 90 * TICK_RATE; i++) {
+        const { action, actionTicks } = scene
+          .edit(id, { sick: 40, health: 100, thirst: 0 })
+          .run(1)
+          .get<Pioneer>(id);
+        if (action === 'squat' && actionTicks === 1) squats++;
+      }
+      return squats;
+    };
+    expect(seen('dysentery')).toBeGreaterThan(0);
+    expect(seen('venom')).toBe(0);
   });
 
   test('the ill stop to throw up, which helps a little', () => {

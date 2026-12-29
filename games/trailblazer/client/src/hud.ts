@@ -2,6 +2,7 @@ import { element } from '@peer/shell';
 import {
   Draft,
   distance,
+  flagToRemove,
   isCamp,
   isNight,
   JOURNEY,
@@ -69,7 +70,7 @@ export class Hud {
     if (!player) return news;
     this.#showCompass(world, journey, player, yaw);
     this.#showOwn(player, aim);
-    this.#showPrompt(world, playerId, player);
+    this.#showPrompt(world, playerId, player, aim?.flagYaw ?? aim?.yaw ?? yaw);
     return news;
   }
 
@@ -194,7 +195,7 @@ export class Hud {
     Object.assign(this.#crosshair.dataset, { on: kind, aiming: player.aiming });
   }
 
-  #showPrompt(world: World, playerId: number, player: Player): void {
+  #showPrompt(world: World, playerId: number, player: Player, yaw: number): void {
     const draft = new Draft(world, 0);
     const job = player.down > 0 ? undefined : jobFor(draft, playerId, player);
     if (!job) {
@@ -205,7 +206,19 @@ export class Hud {
           : depth < 0.8
             ? 'Shallow: the wagons can cross here'
             : 'Too deep for the wagons';
-      this.#prompt.textContent = note;
+      const { flags } = draft.journey;
+      const index = flagToRemove(draft.journey, player, yaw);
+      const flag = flags[index];
+      // Only when it is clear which one is meant.
+      const close = flag && distance(player, flag) < 3;
+      const seen = flag && Math.abs(turn(yaw, Math.atan2(flag.x - player.x, flag.z - player.z)));
+      if (note || !flag || !(close || (seen ?? 1) < 0.07) || player.down > 0) {
+        this.#prompt.textContent = note;
+        return;
+      }
+      const key = document.createElement('kbd');
+      key.textContent = 'X';
+      this.#prompt.replaceChildren(key, ` Remove flag ${index + 1} of ${flags.length}`);
       return;
     }
     const pioneer = draft.pioneers.get(job.target);

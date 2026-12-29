@@ -82,6 +82,8 @@ export const PIONEER = {
 export const ILLNESS = {
   vomit: { ticks: seconds(2.5), from: 30, chance: 0.025 },
   cough: { ticks: seconds(1.6), from: 12, chance: 0.045 },
+  /** The other way out: mostly dysentery, which is known for it. */
+  squat: { ticks: seconds(3), from: 15, chance: { dysentery: 0.035, cholera: 0.015, venom: 0 } },
   /** Better out than in, but it makes thirsty. */
   ...{ relief: 10, dries: 4 },
   /** Those who have to watch from this close may lose their own meal. */

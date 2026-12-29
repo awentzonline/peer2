@@ -52,6 +52,7 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 | Right, left button | Aim, shoot (or K, J)                                                  |
 | R, V               | Reload; hit with the rifle butt, which stuns without killing          |
 | F                  | Plant a flag. The wagons go from flag to flag                         |
+| X                  | Remove one flag: next to you, in the cross hairs, or else the last    |
 | H                  | Take all flags away: the wagons halt, and make camp                   |
 | E (hold)           | Pull out of the river, cure, feed, butcher, store, repair, taste, ... |
 | Enter              | Chat                                                                  |
@@ -60,7 +61,7 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 - Wagons need a ford, where the river is pale. Rough ground breaks wheels.
 - Camp at night: the fire keeps wolves away, and people warm in the mountains. The sick recover.
 - Starving people turn on each other. Give them meat, or knock them out before they kill somebody.
-- The ill cough and throw up, which can spread. Cure them, or let them rest at a camp. Not for the squeamish.
+- The ill cough, throw up and have to squat. Some of it spreads. Cure them, or let them rest at a camp. Not for the squeamish.
 
 Gamepads work too.
 

@@ -33,7 +33,17 @@ const clipsOf = (name: string) => model(name).animations.map((clip) => clip.name
 test('everybody can do what the rules let them do', () => {
   const clips = [
     ...['idle', 'walk', 'run', 'weary', 'panic', 'stalk', 'stab', 'sit', 'drink', 'eat', 'work'],
-    ...['swept', 'dead', 'vomit', 'cough', 'rifle_idle', 'rifle_walk', 'rifle_run', 'aim_idle'],
+    ...[
+      'swept',
+      'dead',
+      'vomit',
+      'cough',
+      'squat',
+      'rifle_idle',
+      'rifle_walk',
+      'rifle_run',
+      'aim_idle',
+    ],
     ...['aim_walk', 'shoot', 'reload', 'strike'],
   ];
   expect(clipsOf('people/moves')).toEqual(expect.arrayContaining(clips));

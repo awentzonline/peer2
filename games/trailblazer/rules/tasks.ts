@@ -115,7 +115,7 @@ function finish(draft: Draft, id: EntityId, player: Player, { task, target }: Jo
     draft.crates.delete(target);
   } else if (task === 'repair' && wagon) {
     wagon.broken = false;
-    wagon.health = Math.min(100, wagon.health + 60);
+    wagon.health = 100;
   } else if (task === 'taste') {
     journey.tasted |= 1 << target;
     // Somebody has to find out.

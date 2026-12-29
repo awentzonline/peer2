@@ -22,7 +22,9 @@ import { LENGTH, TRAIN } from './tuning.ts';
 const axis = quantized({ min: -1, max: 1, step: 0.05 });
 const pitch = quantized({ min: -1.4, max: 1.4, step: 0.002 });
 /** Buttons are sent as held or not; the game itself detects the moment they go down. */
-const buttons = { fire: bool, use: bool, strike: bool, flag: bool, halt: bool, jump: bool };
+const buttons = {
+  ...{ fire: bool, use: bool, strike: bool, flag: bool, unflag: bool, halt: bool, jump: bool },
+};
 export const input = struct({
   /** Where to walk, in the directions of the world. */
   ...{ x: axis, z: axis, sprint: bool, aim: bool, reload: bool },
@@ -81,7 +83,7 @@ const pioneer = struct({
   slot: uint(5),
   action: oneOf(
     ...(['free', 'drink', 'stab', 'eat', 'swept', 'towed', 'stunned', 'dead'] as const),
-    ...(['vomit', 'cough'] as const),
+    ...(['vomit', 'cough', 'squat'] as const),
   ),
   actionTicks: uint(11),
   health: percent,

@@ -3,6 +3,7 @@ import {
   type Entity,
   groundHeight,
   type Input,
+  JOURNEY,
   type Land,
   type Player,
   RIFLE,
@@ -15,6 +16,8 @@ const MUZZLE_HEIGHT = 1.5;
 export interface Aim extends Pick<Input, 'yaw' | 'pitch' | 'target'> {
   /** What is in the cross hairs. */
   on: Entity | undefined;
+  /** Which way the flag in the cross hairs is from the player, if there is one. */
+  flagYaw: number | undefined;
 }
 
 /** Radius and height of what a bullet can hit. */
@@ -58,7 +61,25 @@ export function aimAt(camera: THREE.Camera, player: Player, world: World, land: 
   const x = point.x - player.x;
   const y = point.y - player.y - MUZZLE_HEIGHT;
   const z = point.z - player.z;
-  return { yaw: Math.atan2(x, z), pitch: Math.atan2(y, Math.hypot(x, z)), target, on };
+  const flagYaw = flagAlong(camera, player, world);
+  return { yaw: Math.atan2(x, z), pitch: Math.atan2(y, Math.hypot(x, z)), target, on, flagYaw };
+}
+
+/** However high or low the player looks: poles are thin enough as it is. */
+function flagAlong(camera: THREE.Camera, player: Player, world: World): number | undefined {
+  const journey = world.get(JOURNEY);
+  if (journey?.kind !== 'journey') return undefined;
+  const ray = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize();
+  let least = 0.05;
+  let yaw: number | undefined;
+  for (const { x, z } of journey.flags) {
+    const to = new THREE.Vector3(x - camera.position.x, 0, z - camera.position.z);
+    const off = to.angleTo(ray);
+    if (off >= least) continue;
+    least = off;
+    yaw = Math.atan2(x - player.x, z - player.z);
+  }
+  return yaw;
 }
 
 function groundAlong(from: THREE.Vector3, ray: THREE.Vector3, land: Land): number {

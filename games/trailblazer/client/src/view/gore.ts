@@ -17,12 +17,14 @@ const VOMIT: Record<Pioneer['ailment'] | 'cannibal', Colors> = {
   /** Somebody was in there. */
   cannibal: ['#b8321c', '#d05a3a', '#8f8a22'],
 };
+const RUNS: Colors = ['#5a3a14', '#6e4a1a', '#7d5a20', '#4a2f12'];
 const PHLEGM: Colors = ['#b7c94a', '#d3dc8a', '#8fa82c'];
 const VENOM_SWELLING = 0.9;
 
 /** When it comes out, and when a cough barks, as parts of the clips in tools/blender/motions.py. */
 const HEAVES = [0.29, 0.5, 0.68];
 const BARKS = [0.2, 0.36, 0.54, 0.7];
+const BURSTS = [0.25, 0.42, 0.6, 0.76];
 
 /** How thick a body is where its parts come off, in metres. */
 const THICKNESS: Record<string, number> = {
@@ -112,14 +114,23 @@ interface Fountain {
   power: number;
 }
 
+/** A place that people walk around. */
+interface Stink extends Place {
+  left: number;
+}
+const STINKS_FOR = 25;
+
 export class Gore {
   readonly object = new THREE.Group();
   readonly #assets: GameAssets;
+  readonly #heightAt: (x: number, z: number) => number;
   readonly #play: (sound: SoundName, at: Place, volume: number) => void;
   readonly #drops: Particles;
+  readonly #fumes = new Particles(300, 'smoke');
   readonly #debris: Debris;
   readonly #stains: Stains;
   #fountains: Fountain[] = [];
+  #stinks: Stink[] = [];
 
   constructor(
     assets: GameAssets,
@@ -145,10 +156,18 @@ export class Gore {
       },
     });
     this.object.add(this.#stains.object, this.#debris.object, this.#drops.object);
+    this.object.add(this.#fumes.object);
+    this.#heightAt = heightAt;
   }
 
   update(delta: number, darkness: number): void {
-    this.#drops.brightness = 1 - 0.75 * darkness;
+    this.#drops.brightness = this.#fumes.brightness = 1 - 0.75 * darkness;
+    this.#stinks = this.#stinks.filter((stink) => {
+      stink.left -= delta;
+      this.#reek(stink, delta);
+      return stink.left > 0;
+    });
+    this.#fumes.update(delta);
     this.#fountains = this.#fountains.filter((fountain) => {
       fountain.left -= delta;
       this.#spurt(fountain, delta);
@@ -162,6 +181,7 @@ export class Gore {
   /** Another journey starts on clean ground. */
   clear(): void {
     this.#fountains = [];
+    this.#stinks = [];
     this.#debris.clear();
     this.#stains.clear();
   }
@@ -379,6 +399,34 @@ export class Gore {
     }
   }
 
+  /** What dysentery is known for. */
+  relieve(model: AnimatedModel, { ailment }: Pioneer, before: number, now: number, delta: number) {
+    if (now < 0.22 || now > 0.86) return;
+    const hips = model.part('hips');
+    hips.updateWorldMatrix(true, false);
+    const at = hips.localToWorld(new THREE.Vector3(0, -0.04, -0.17));
+    const forward = new THREE.Vector3(0, -0.75, -1).transformDirection(hips.matrixWorld);
+    // Cholera is known for being mostly water.
+    const colors = ailment === 'cholera' ? VOMIT.cholera : RUNS;
+    const force = Math.max(0.05, ...BURSTS.map((at) => Math.exp(-(((now - at) / 0.05) ** 2))));
+    this.#pour({ at, forward }, colors, force, 460, delta);
+    BURSTS.forEach((burst, i) => {
+      if (before >= burst || now < burst) return;
+      const lands = at.clone().addScaledVector(forward, 0.35);
+      this.#puddle(lands, 0.45 + Math.random() * 0.35, any(colors), 1.2);
+      if (i === 0) this.#stinks.push({ x: lands.x, z: lands.z, left: STINKS_FOR });
+      this.#play('splat', at, 0.4);
+    });
+  }
+
+  #reek({ x, z, left }: Stink, delta: number): void {
+    const at = { x, y: this.#heightAt(x, z) + 0.15, z };
+    this.#fumes.burst({
+      ...{ at, color: '#a3b23a', count: amountIn(delta, (7 * left) / STINKS_FOR), size: 0.35 },
+      ...{ life: 2.2, speed: 0.12, gravity: -0.15, spread: 0.35, drift: { x: 0.1, y: 0.35, z: 0 } },
+    });
+  }
+
   cough(model: AnimatedModel, before: number, now: number): void {
     BARKS.forEach((bark, i) => {
       if (before >= bark || now < bark) return;
@@ -405,6 +453,7 @@ export class Gore {
     }
     this.#throw(['carrot', 'carrot', 'carrot', 'carrot', 'guts'], at, 3);
     this.#puddle(at, 2, any(colors), 5);
+    this.#stinks.push({ x: at.x, z: at.z, left: STINKS_FOR * 2 });
     this.#play('retch', at, 1);
     this.#play('splat', at, 1);
   }

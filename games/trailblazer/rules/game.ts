@@ -13,7 +13,15 @@ export type ChatMessage = { from: number; text: string };
 
 const neutralInput: Input = {
   ...{ x: 0, z: 0, sprint: false, aim: false, reload: false, yaw: 0, pitch: 0, target: 0 },
-  ...{ fire: false, use: false, strike: false, flag: false, halt: false, jump: false },
+  ...{
+    fire: false,
+    use: false,
+    strike: false,
+    flag: false,
+    unflag: false,
+    halt: false,
+    jump: false,
+  },
 };
 
 /** Players bring a party of pioneers from Missouri to Oregon, or as many of them as they can. */

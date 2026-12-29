@@ -14,7 +14,9 @@ export function moveTrain(draft: Draft): void {
     journey.flags = journey.flags.slice(1);
   }
   const [flag] = journey.flags;
-  const moving = flag !== undefined && !wagons.some(({ broken }) => broken);
+  // Nobody waits in the water for those who have broken down.
+  const wading = waterDepth(draft.land, lead.x, lead.z) > 0;
+  const moving = flag !== undefined && !lead.broken && (wading || !wagons.some((w) => w.broken));
   if (moving) {
     journey.halted = 0;
     drive(draft, lead, flag, TRAIN.speed);
@@ -48,7 +50,8 @@ function drive(draft: Draft, wagon: Wagon, goal: Place, speed: number): void {
 
 /** What bad ground and deep water do to a wagon in a second. */
 function wear(draft: Draft, wagon: Wagon, moving: boolean): void {
-  const flooded = waterDepth(draft.land, wagon.x, wagon.z) > TRAIN.fordDepth;
+  const depth = waterDepth(draft.land, wagon.x, wagon.z);
+  const flooded = depth > TRAIN.fordDepth;
   if (flooded) {
     // Supplies float away, whether it moves or not.
     draft.journey.food = Math.floor(draft.journey.food * 0.965);
@@ -57,8 +60,8 @@ function wear(draft: Draft, wagon: Wagon, moving: boolean): void {
     const damage = Math.round(roughness(wagon.x, wagon.z) * TRAIN.roughDamage);
     wagon.health = Math.max(0, wagon.health - damage);
   }
-  // A wagon does not break down in the middle of a river: nobody could repair it there.
-  if (wagon.health === 0 && !flooded) wagon.broken = true;
+  // A wagon does not break down in a river, where it would keep the others in the water.
+  if (wagon.health === 0 && depth === 0) wagon.broken = true;
 }
 
 function pitchCamp(draft: Draft, { x, z, yaw }: Wagon): void {

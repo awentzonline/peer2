@@ -35,6 +35,7 @@ const files = {
   splash: asset.sound(media('splash.wav')),
   plant: asset.sound(media('plant.wav')),
   retch: asset.sound(media('retch.wav')),
+  squits: asset.sound(media('squits.wav')),
   cough: asset.sound(media('cough.wav')),
   splat: asset.sound(media('splat.wav')),
   squelch: asset.sound(media('squelch.wav')),
