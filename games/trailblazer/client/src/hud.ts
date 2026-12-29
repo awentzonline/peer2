@@ -20,6 +20,7 @@ import {
   regionAt,
   TASK_TICKS,
   TICK_RATE,
+  TRAIN,
   turn,
   type World,
   waterDepth,
@@ -209,10 +210,9 @@ export class Hud {
       const { flags } = draft.journey;
       const index = flagToRemove(draft.journey, player, yaw);
       const flag = flags[index];
-      // Only when it is clear which one is meant.
-      const close = flag && distance(player, flag) < 3;
-      const seen = flag && Math.abs(turn(yaw, Math.atan2(flag.x - player.x, flag.z - player.z)));
-      if (note || !flag || !(close || (seen ?? 1) < 0.07) || player.down > 0) {
+      // Only up close, or it would be in the way whenever a flag is in sight.
+      const close = flag && distance(player, flag) < TRAIN.flagReach;
+      if (note || !close || player.down > 0) {
         this.#prompt.textContent = note;
         return;
       }

@@ -44,6 +44,8 @@ export const TRAIN = {
   /** How close is close enough to a flag. */
   arrive: 4,
   maxFlags: 8,
+  /** Whoever is this close to a flag means that one when removing one. */
+  flagReach: 4,
   /** Standing still for this long makes it a camp. */
   campTicks: seconds(3),
   /** Per second on the worst ground, and in deep water. */

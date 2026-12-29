@@ -85,13 +85,15 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a `Human`
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
-  `motions.py` has the clips, which are shared through `retarget`, and `shrink.py` makes the files
+  `motions.py` has the clips, which are shared through `retarget`: `stance.py` finds the angles that
+  put feet on the ground and hands on things. `Skin.weather` bakes soft shadows and dust into the
+  colours. `shrink.py` makes the files
   small. `beast.py` does the same for animals with four legs, described in `assets/animals.py`: its
   clips place the feet and find the angles of the joints. Both draw on `skin.py`. Who is who is in
   `assets/lib/cast.py`, in the order of the names in `names.ts`.
 - Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a clip's
-  timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when an animal's stride does,
-  so must `STRIDES` in `figure.ts`.
+  timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when a stride does,
+  so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
   `client/src/news.ts` finds out what to announce by comparing two worlds.

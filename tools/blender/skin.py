@@ -4,7 +4,8 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Vector, noise
+from mathutils.bvhtree import BVHTree
 from modeling import material, srgb
 
 
@@ -49,7 +50,8 @@ class Skin:
                 self.face(row, shade(j, 0), False)
 
     def loft(self, rings, color, sides=10, caps=(True, True), smooth=True, square=1.0):
-        """A skin over rings: (centre, half axis, other half axis, weights)."""
+        """A skin over rings: (centre, half axis, other half axis, weights). A list as `color` has one
+        for each ring, which blend into each other."""
         rows = []
         for centre, across, along, weights in rings:
             centre, across, along = Vector(centre), Vector(across), Vector(along)
@@ -60,6 +62,8 @@ class Skin:
                 c, s = math.copysign(abs(c) ** square, c), math.copysign(abs(s) ** square, s)
                 row.append(self.point(centre + across * c + along * s, weights))
             rows.append(row)
+        if isinstance(color, list):
+            color = {vert: tone for row, tone in zip(rows, color) for vert in row}
         self.grid(rows, color, caps=caps, smooth=smooth)
 
     def tube(self, path, radii, color, weights, sides=6, caps=(True, True), flat=1.0, smooth=True):
@@ -89,6 +93,35 @@ class Skin:
                 row.append(self.point(Vector(at) + Vector(offset), weights))
             rows.append(row)
         self.grid(rows, color, caps=(True, True), smooth=smooth)
+
+    def weather(self, dark=0.5, reach=0.11, dust="#8f7a5c", dusty=0.42):
+        """Paints soft shadows into folds, under chins and brims, uneven dye, and the dust of the road
+        up to the height `dusty`. For models before `build`."""
+        bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
+        self.mesh.normal_update()
+        tree = BVHTree.FromBMesh(self.mesh)
+        # Evenly spread over a sphere.
+        rays = []
+        for i in range(40):
+            z, a = 1 - (2 * i + 1) / 40, i * 2.39996
+            r = math.sqrt(1 - z * z)
+            rays.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+        soil = Vector(srgb(dust)[:3])
+        for vert in self.mesh.verts:
+            shut = total = 0.0
+            for ray in rays:
+                facing = ray.dot(vert.normal)
+                if facing > 0.15:
+                    total += facing
+                    _, _, _, far = tree.ray_cast(vert.co + vert.normal * 0.003, ray, reach)
+                    if far is not None:
+                        shut += facing * (1 - 0.6 * far / reach)
+            light = 1 - (1 - dark) * min(1, 1.25 * shut / max(total, 1e-6))
+            light *= 1 + 0.07 * noise.noise(vert.co * 14) + 0.035 * noise.noise(vert.co * 45)
+            dirt = max(0.0, 1 - vert.co.z / dusty) ** 1.3 * (0.42 + 0.35 * noise.noise(vert.co * 11))
+            for loop in vert.link_loops:
+                color = Vector(loop[self.color][:3]).lerp(soil, max(0.0, dirt)) * light
+                loop[self.color] = (*(min(1.0, c) for c in color), 1.0)
 
     def build(self, name, k):
         bmesh.ops.scale(self.mesh, vec=(k, k, k), verts=self.mesh.verts)
@@ -122,6 +155,24 @@ def shade(color, factor):
 def blend(a, b, t):
     pairs = ((int(a[i : i + 2], 16), int(b[i : i + 2], 16)) for i in (1, 3, 5))
     return "#" + "".join(f"{round(p + (q - p) * t):02x}" for p, q in pairs)
+
+
+def curve(rows, z):
+    """The other numbers of a row at `z`, on a smooth curve through rows of (z, numbers...)."""
+    if (rows[-1][0] - rows[0][0]) * (z - rows[0][0]) <= 0:
+        return rows[0][1:]
+    for i, (low, high) in enumerate(zip(rows, rows[1:])):
+        long = high[0] - low[0]
+        t = (z - low[0]) / long
+        if t > 1:
+            continue
+        before, after = rows[max(i - 1, 0)], rows[min(i + 2, len(rows) - 1)]
+        found = []
+        for a, b, c, d in zip(before[1:], low[1:], high[1:], after[1:]):
+            start, end = (c - a) / (high[0] - before[0]) * long, (d - b) / (after[0] - low[0]) * long
+            found.append((2 * t**3 - 3 * t**2 + 1) * b + (t**3 - 2 * t**2 + t) * start + (3 * t**2 - 2 * t**3) * c + (t**3 - t**2) * end)
+        return tuple(found)
+    return rows[-1][1:]
 
 
 def bump(distance, width):

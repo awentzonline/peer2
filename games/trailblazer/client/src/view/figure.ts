@@ -29,6 +29,7 @@ export interface Footing {
 /** One person or animal in the picture. How fast it walks follows from where it is drawn. */
 abstract class Figure<T extends { x: number; z: number; yaw: number }> {
   readonly model: AnimatedModel;
+  /** Negative when going backwards. */
   protected speed = 0;
   #yaw: number;
   #flash = 0;
@@ -45,9 +46,12 @@ abstract class Figure<T extends { x: number; z: number; yaw: number }> {
 
   update(entity: T, footing: Footing, delta: number): void {
     const { object } = this.model;
-    const moved = Math.hypot(entity.x - object.position.x, entity.z - object.position.z);
+    const [x, z] = [entity.x - object.position.x, entity.z - object.position.z];
+    const moved = Math.hypot(x, z);
     if (this.#seen && delta > 0 && moved < 3) {
-      this.speed += (moved / delta - this.speed) * Math.min(1, delta * 9);
+      const ahead = x * Math.sin(this.#yaw) + z * Math.cos(this.#yaw);
+      const speed = (ahead < moved * -0.4 ? -moved : moved) / delta;
+      this.speed += (speed - this.speed) * Math.min(1, delta * 9);
     }
     this.#seen = true;
     const turn = entity.yaw - this.#yaw;
@@ -70,6 +74,24 @@ abstract class Figure<T extends { x: number; z: number; yaw: number }> {
   }
 }
 
+/**
+ * How fast somebody of average size gets ahead in each of the clips, in metres per second: the length
+ * of a stride and of the clip, as in tools/blender/motions.py and assets/characters.py. At any other
+ * speed they play faster or slower, or the feet would slide.
+ */
+export const GAITS = {
+  walk: 1.65,
+  jog: (2 * 30) / 22,
+  run: (2.6 * 30) / 18,
+  weary: (1.45 * 30) / 36,
+  panic: (2.4 * 30) / 17,
+  stalk: (2.4 * 30) / 18,
+  rifle_walk: 1.65,
+  rifle_run: (2.6 * 30) / 18,
+  rifle_sprint: (3.8 * 30) / 14,
+  aim_walk: (1.35 * 30) / 28,
+} as const;
+
 type Person = ReturnType<typeof retarget>;
 const fitted = new WeakMap<GameAssets, Map<string, Person>>();
 
@@ -85,6 +107,21 @@ function createPerson(assets: GameAssets, who: `${'pioneer' | 'scout' | 'bandit'
     known.set(who, person);
   }
   return new AnimatedModel(person);
+}
+
+/** People, whose steps are as long as their legs. */
+abstract class PersonFigure<T extends { x: number; z: number; yaw: number }> extends Figure<T> {
+  readonly #size: number;
+
+  constructor(assets: GameAssets, model: AnimatedModel, entity: T) {
+    super(model, entity);
+    const average = assets.moves.scene.getObjectByName('hips')?.position.y ?? 1;
+    this.#size = model.part('hips').position.y / average;
+  }
+
+  protected go(gait: keyof typeof GAITS): void {
+    this.model.play(gait, this.speed / (GAITS[gait] * this.#size), 0.2);
+  }
 }
 
 /** Something from props.glb, ready to be put into a hand. */
@@ -105,13 +142,13 @@ function giveTo(model: AnimatedModel, prop: THREE.Object3D): void {
   model.part('hand_R').add(prop);
 }
 
-export class PlayerFigure extends Figure<Player> {
+export class PlayerFigure extends PersonFigure<Player> {
   readonly #meat: THREE.Object3D;
   readonly #rifle: THREE.Object3D;
 
   constructor(assets: GameAssets, player: Player, id: number) {
     const model = createPerson(assets, `scout_${(id - 1) % SCOUTS}`);
-    super(model, player);
+    super(assets, model, player);
     this.#rifle = createProp(assets, 'rifle');
     giveTo(model, this.#rifle);
     this.#meat = createProp(assets, 'meat');
@@ -134,15 +171,14 @@ export class PlayerFigure extends Figure<Player> {
     const since = RIFLE.cooldownTicks - player.cooldown;
     if (player.cooldown > 0 && since < 12) return model.pose('shoot', since / 12, 0.03);
     if (player.reload > 0) return model.pose('reload', 1 - player.reload / RIFLE.reloadTicks, 0.1);
-    if (player.aiming)
-      return speed > 0.4 ? model.play('aim_walk', speed / 2) : model.play('aim_idle');
-    if (speed < 0.4) return model.play('rifle_idle');
-    if (speed > 5.6) return model.play('rifle_run', speed / 6.4);
-    model.play('rifle_walk', speed / 1.9);
+    const pace = Math.abs(speed);
+    if (player.aiming) return pace > 0.4 ? this.go('aim_walk') : model.play('aim_idle');
+    if (pace < 0.4) return model.play('rifle_idle');
+    this.go(pace > 6 ? 'rifle_sprint' : pace > 2.6 ? 'rifle_run' : 'rifle_walk');
   }
 }
 
-export class PioneerFigure extends Figure<Pioneer> {
+export class PioneerFigure extends PersonFigure<Pioneer> {
   readonly #knife: THREE.Object3D;
   /** Somebody's. */
   readonly #snack: THREE.Object3D;
@@ -152,7 +188,7 @@ export class PioneerFigure extends Figure<Pioneer> {
 
   constructor(assets: GameAssets, pioneer: Pioneer) {
     const model = createPerson(assets, `pioneer_${pioneer.slot}`);
-    super(model, pioneer);
+    super(assets, model, pioneer);
     this.#knife = createProp(assets, 'knife');
     giveTo(model, this.#knife);
     this.#snack = getPart(assets.gore, 'bone').clone();
@@ -164,7 +200,8 @@ export class PioneerFigure extends Figure<Pioneer> {
   }
 
   protected animate(pioneer: Pioneer): void {
-    const { model, speed } = this;
+    const { model } = this;
+    const speed = Math.abs(this.speed);
     const { action, actionTicks, feral, sick, hunger, thirst } = pioneer;
     this.#knife.visible = (feral && action !== 'eat') || action === 'stab';
     this.#snack.visible = action === 'eat';
@@ -180,13 +217,11 @@ export class PioneerFigure extends Figure<Pioneer> {
     if (action === 'squat') return model.pose('squat', actionTicks / ILLNESS.squat.ticks, 0.15);
     if (action === 'cough') return model.pose('cough', actionTicks / ILLNESS.cough.ticks, 0.1);
     if (action === 'swept' || action === 'towed') return model.play('swept');
-    const stride = 1 + this.#phase;
-    if (speed < 0.35) return model.play(this.camping ? 'sit' : 'idle', stride);
-    if (speed > 3.55)
-      return feral ? model.play('stalk', speed / 4) : model.play('panic', speed / 4);
+    // Not all in step.
+    if (speed < 0.35) return model.play(this.camping ? 'sit' : 'idle', 0.85 + this.#phase);
+    if (speed > 3.55) return this.go(feral ? 'stalk' : 'panic');
     const weak = sick >= 40 || hunger >= 85 || thirst >= 85;
-    if (weak) return model.play('weary', (speed / 1.3) * stride);
-    model.play('walk', (speed / 1.7) * stride);
+    this.go(weak ? 'weary' : speed > 2.8 ? 'jog' : 'walk');
   }
 }
 
@@ -197,12 +232,12 @@ function complexionOf({ sick, tasted, cause }: Pioneer): string {
   return sick >= 60 ? '#bfe67a' : sick >= 30 ? '#d8efae' : '#ffffff';
 }
 
-export class BanditFigure extends Figure<Bandit> {
+export class BanditFigure extends PersonFigure<Bandit> {
   readonly #rifle: THREE.Object3D;
 
   constructor(assets: GameAssets, bandit: Bandit, id: number) {
     const model = createPerson(assets, `bandit_${id % BANDITS}`);
-    super(model, bandit);
+    super(assets, model, bandit);
     this.#rifle = createProp(assets, 'rifle');
     giveTo(model, this.#rifle);
   }
@@ -217,8 +252,7 @@ export class BanditFigure extends Figure<Bandit> {
     if (action === 'loot') return model.play('work');
     if (action === 'aim') return model.play('aim_idle');
     if (speed < 0.4) return model.play('rifle_idle');
-    if (speed > 4.4) return model.play('rifle_run', speed / 6.4);
-    model.play('rifle_walk', speed / 1.9);
+    this.go(speed > 2.6 ? 'rifle_run' : 'rifle_walk');
   }
 }
 

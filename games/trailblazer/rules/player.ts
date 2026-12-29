@@ -47,7 +47,7 @@ export function flagToRemove({ flags }: Journey, player: Player, yaw: number): n
   };
   const near = best(
     flags.map((flag) => distance(player, flag)),
-    3,
+    TRAIN.flagReach,
   );
   if (near >= 0) return near;
   const seen = best(

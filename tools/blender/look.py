@@ -16,9 +16,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument("out")
 parser.add_argument("files", nargs="+")
 parser.add_argument("--moves", help="file with the clips")
-parser.add_argument("--clip", action="append", default=[], help="name=fraction; each makes a row")
+parser.add_argument("--clip", action="append", default=[], help="name=fraction; each makes a row, or a cell if there is one file")
 parser.add_argument("--face", action="store_true", help="only the heads")
-parser.add_argument("--columns", type=int, default=6, help="only without clips")
+parser.add_argument("--columns", type=int, default=6, help="without clips, or with only one file")
 parser.add_argument("--turn", type=float, default=25)
 parser.add_argument("--cell", type=float, nargs=2, help="width and height of each, in metres")
 parser.add_argument("--middle", type=float, help="height of the middle of the picture")
@@ -46,6 +46,8 @@ if args.cell:
 places = [(i, j) for j in range(len(rows)) for i in range(len(args.files))]
 if not args.clip:
     places = [(i % args.columns, i // args.columns) for i in range(len(args.files))]
+if args.clip and len(args.files) == 1:
+    places = [(j % args.columns, j // args.columns) for j in range(len(rows))]
 if args.face:
     places = [(i, 0) for i in range(len(args.files))]
 columns, lines = max(i for i, _ in places) + 1, max(j for _, j in places) + 1

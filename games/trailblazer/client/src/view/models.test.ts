@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
-import { Box3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { PIONEERS } from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
+import { GAITS } from './figure.ts';
 
 // The scripts in /assets and the game have to agree on these names.
 const crowd = (kind: string, count: number) =>
@@ -32,19 +33,9 @@ const clipsOf = (name: string) => model(name).animations.map((clip) => clip.name
 
 test('everybody can do what the rules let them do', () => {
   const clips = [
-    ...['idle', 'walk', 'run', 'weary', 'panic', 'stalk', 'stab', 'sit', 'drink', 'eat', 'work'],
-    ...[
-      'swept',
-      'dead',
-      'vomit',
-      'cough',
-      'squat',
-      'rifle_idle',
-      'rifle_walk',
-      'rifle_run',
-      'aim_idle',
-    ],
-    ...['aim_walk', 'shoot', 'reload', 'strike'],
+    ...Object.keys(GAITS),
+    ...['idle', 'stab', 'sit', 'drink', 'eat', 'work', 'swept', 'dead', 'vomit', 'cough', 'squat'],
+    ...['rifle_idle', 'aim_idle', 'shoot', 'reload', 'strike'],
   ];
   expect(clipsOf('people/moves')).toEqual(expect.arrayContaining(clips));
   for (const name of BEASTS) {
@@ -63,7 +54,33 @@ test('there is somebody for every place in the party, whom all clips fit', () =>
     const own = model(name).scene.getObjectByName('hips')?.position.y ?? 0;
     figure.pose('idle', 0);
     figure.update(1);
-    expect(figure.part('hips').position.y).toBeCloseTo(own);
+    // A bit lower than at rest, with the weight on one leg.
+    expect(figure.part('hips').position.y).toBeGreaterThan(own * 0.95);
+    expect(figure.part('hips').position.y).toBeLessThan(own);
+  }
+});
+
+test('feet stay where they are put down', () => {
+  const person = retarget(model('people/scout_0'), model('people/moves'), 'hips');
+  const figure = new AnimatedModel(person);
+  const size =
+    figure.part('hips').position.y /
+    (model('people/moves').scene.getObjectByName('hips')?.position.y ?? 1);
+  for (const [gait, speed] of Object.entries(GAITS)) {
+    const clip = person.animations.find(({ name }) => name === gait);
+    if (!clip) throw new Error(`No clip "${gait}"`);
+    const ankleAt = (fraction: number) => {
+      figure.pose(gait, fraction, 0);
+      figure.update(1);
+      figure.object.updateMatrixWorld(true);
+      return figure.part('foot_L').getWorldPosition(new Vector3());
+    };
+    // While the whole sole is on the ground, the ground carries it backwards.
+    const [from, to] = [0.09, 0.13];
+    const slid = ankleAt(from).z - ankleAt(to).z;
+    const passed = speed * size * (to - from) * clip.duration;
+    expect(slid / passed, gait).toBeGreaterThan(0.85);
+    expect(slid / passed, gait).toBeLessThan(1.15);
   }
 });
 
