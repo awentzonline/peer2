@@ -6,6 +6,8 @@ const SAMPLE_MS = 500;
 const HICCUP_MS = 250;
 const FIRST_RETRY_MS = 5000;
 const LONGEST_RETRY_MS = 80_000;
+const FIRST_DOUBT_MS = 10_000;
+const LONGEST_DOUBT_MS = 320_000;
 
 /**
  * Chooses how many pixels to draw so that the game stays at 60 frames per second: fewer as soon
@@ -24,7 +26,12 @@ export class AdaptiveResolution {
   #fallback: number | undefined;
   /** The frame time at the highest resolution, to see whether fewer pixels help at all. */
   #msAtMax: number | undefined;
-  #useless = false;
+  /** Set while fewer pixels do not seem to help: the frame time that there was with the fewest. */
+  #msAtMin: number | undefined;
+  #compared = false;
+  /** How long to believe in that, or in the opposite, before trying again. */
+  #doubtMs = FIRST_DOUBT_MS;
+  #pixelsMatter = false;
 
   constructor(max: number, min = Math.min(1, max)) {
     this.#max = max;
@@ -34,7 +41,7 @@ export class AdaptiveResolution {
 
   /** Call for every frame with the time since the last one. Returns whether `ratio` changed. */
   frame(ms: number): boolean {
-    if (ms > HICCUP_MS || this.#useless) return false;
+    if (ms > HICCUP_MS) return false;
     this.#frames++;
     this.#elapsed += ms;
     if (this.#elapsed < SAMPLE_MS) return false;
@@ -42,7 +49,14 @@ export class AdaptiveResolution {
     this.#sinceChange += this.#elapsed;
     this.#frames = this.#elapsed = 0;
 
-    if (average > TARGET_MS * TOLERANCE) return this.#lower(average);
+    const slow = average > TARGET_MS * TOLERANCE;
+    if (this.#msAtMin !== undefined) {
+      if (slow && this.#isStillUseless(average, this.#msAtMin)) return false;
+      if (!slow) this.#doubtMs = FIRST_DOUBT_MS;
+      this.#msAtMin = undefined;
+      if (this.#pixelsMatter) return this.#set(this.#min);
+    }
+    if (slow) return this.#lower(average);
     if (this.#sinceChange < this.#retryMs) return false;
     if (this.#fallback !== undefined) {
       this.#fallback = undefined; // the last increase has proven itself
@@ -70,8 +84,24 @@ export class AdaptiveResolution {
     }
     // Something else is slow, or the browser limits the frame rate: then rather look sharp.
     if (this.#msAtMax === undefined || average < this.#msAtMax * 0.85) return false;
-    this.#useless = true;
+    if (this.#pixelsMatter && this.#sinceChange < this.#doubtMs) return false;
+    this.#msAtMin = average;
+    this.#compared = this.#pixelsMatter = false;
     return this.#set(this.#max);
+  }
+
+  /** Whatever was slow may have been over soon, and then all these pixels are what is slow. */
+  #isStillUseless(average: number, msAtMin: number): boolean {
+    if (!this.#compared) {
+      this.#compared = true;
+      this.#pixelsMatter = average > msAtMin * 1.15;
+      if (this.#pixelsMatter) this.#doubtMs = Math.min(LONGEST_DOUBT_MS, this.#doubtMs * 2);
+      return !this.#pixelsMatter;
+    }
+    if (average < msAtMin * 0.85) return false;
+    if (this.#sinceChange < this.#doubtMs) return true;
+    this.#doubtMs = Math.min(LONGEST_DOUBT_MS, this.#doubtMs * 2);
+    return false;
   }
 
   #set(ratio: number): boolean {

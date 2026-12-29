@@ -121,7 +121,8 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
   first when the order matters, as the derby does before it resolves crashes.
 - The rules never announce events: `view/game-view.ts` finds out what happened by comparing entities
   with the frame before, and plays sounds and effects for it.
-- Drawing pixels is what costs time, not JavaScript: a Retina screen has four times as many. Measure
+- Drawing pixels is what costs time, not JavaScript: a Retina screen has four times as many, which is
+  why Trailblazer gives `Screen` a `maxRatio`. Measure
   rendering changes in a big fight at `deviceScaleFactor: 2`, and keep materials matte (`makeMatte`).
 - Attack animations are posed from `actionTicks`, not played. Every strike clip lands at 40% of its
   length, which is where `strikeAt` in `tuning.ts` puts the hit.

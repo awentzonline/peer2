@@ -20,8 +20,7 @@ export class AnimatedModel {
     this.object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = true;
-      // The bounds are those of the rest pose, which animations leave.
-      child.frustumCulled = false;
+      if (child instanceof THREE.SkinnedMesh) child.boundingSphere = roomFor(child.geometry);
       const original: THREE.Material = child.material;
       const copy = copies.get(original) ?? original.clone();
       copies.set(original, copy);
@@ -118,6 +117,23 @@ export class AnimatedModel {
     this.#current = next;
     return next;
   }
+}
+
+const rooms = new WeakMap<THREE.BufferGeometry, THREE.Sphere>();
+
+/**
+ * Where a model can be in any pose, to skip those that nobody sees. By itself three.js would only
+ * use the pose that it finds at first.
+ */
+function roomFor(geometry: THREE.BufferGeometry): THREE.Sphere {
+  let room = rooms.get(geometry);
+  if (!room) {
+    geometry.computeBoundingSphere();
+    room = geometry.boundingSphere?.clone() ?? new THREE.Sphere(undefined, Infinity);
+    room.radius *= 2;
+    rooms.set(geometry, room);
+  }
+  return room;
 }
 
 /** A copy of the triangles that follow `bone` or its children, frozen in their pose. */

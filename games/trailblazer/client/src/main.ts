@@ -19,7 +19,7 @@ import { LoadingView } from './view/loading-view.ts';
 const HUD_INTERVAL_MS = 100;
 
 const params = new URLSearchParams(location.search);
-const screen = new Screen(element<HTMLCanvasElement>('#scene'));
+const screen = new Screen(element<HTMLCanvasElement>('#scene'), 1.5);
 const hud = new Hud();
 const overlay = new Overlay();
 const emptyWorld: World = new Map();

@@ -41,3 +41,39 @@ test('stays sharp when fewer pixels do not help', () => {
   run(resolution, 20, () => 33);
   expect(resolution.ratio).toBe(2);
 });
+
+test('recovers after something else was slow for a while', () => {
+  for (const [hiccup, seconds] of [
+    [30, 1],
+    [30, 3],
+    [45, 20],
+    [24, 8],
+  ] as const) {
+    const resolution = new AdaptiveResolution(2);
+    const cost = (ratio: number) => 4 + 4.5 * ratio ** 2;
+    run(resolution, 60, cost);
+    run(resolution, seconds, (ratio) => Math.max(hiccup, cost(ratio)));
+    run(resolution, 30, cost);
+    expect(cost(resolution.ratio), `${hiccup} ms for ${seconds} s`).toBeLessThan(19);
+  }
+});
+
+test('a GPU that is too slow for anything keeps the fewest pixels most of the time', () => {
+  const resolution = new AdaptiveResolution(2);
+  let sharp = 0;
+  for (let i = 0; i < 300; i++) {
+    run(resolution, 1, gpu(24));
+    if (resolution.ratio > 1.5) sharp++;
+  }
+  expect(sharp).toBeLessThan(10);
+});
+
+test('looks sharp nearly always when the browser allows only 30 frames per second', () => {
+  const resolution = new AdaptiveResolution(2);
+  let sharp = 0;
+  for (let i = 0; i < 600; i++) {
+    run(resolution, 1, () => 33);
+    if (resolution.ratio === 2) sharp++;
+  }
+  expect(sharp).toBeGreaterThan(570);
+});

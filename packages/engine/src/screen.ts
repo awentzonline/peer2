@@ -17,9 +17,14 @@ export class Screen {
   /** Smoothed over about a second. */
   framesPerSecond = 60;
   #view: View | undefined;
-  readonly #resolution = new AdaptiveResolution(Math.min(devicePixelRatio, 2));
+  readonly #resolution: AdaptiveResolution;
 
-  constructor(canvas: HTMLCanvasElement) {
+  /**
+   * `maxRatio` is the most pixels to draw per CSS pixel, in each direction. Drawing all that a
+   * Retina screen has is hardly sharper than 1.5, but heats up a laptop until it slows down.
+   */
+  constructor(canvas: HTMLCanvasElement, maxRatio = 2) {
+    this.#resolution = new AdaptiveResolution(Math.min(devicePixelRatio, maxRatio));
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       // Expensive, and hardly visible where pixels are this small.
