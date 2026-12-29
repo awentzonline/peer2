@@ -150,8 +150,9 @@ To feel a bad network, add `&lag=80&jitter=30&loss=5` (ms, ms, percent) to a roo
 shows round trip, loss and prediction corrections, and the frame rate and resolution.
 
 Laptops that get hot slow their CPU down after a few minutes, and then everything seems slow at once
-(`pmset -g therm` on a Mac shows the limit). `&fps=30` in a room link of Trailblazer draws fewer frames
-(`Screen.frameLimit`), which keeps them cool.
+(`pmset -g therm` on a Mac shows the limit). Drawing fewer frames keeps them cool, so Trailblazer goes down
+to 30 per second for good after ten slow seconds (`Screen.limitWhenSlow`). `&fps=30` in a room link does so
+from the start, and `&fps=60` never: use that to measure.
 
 ## Rules
 

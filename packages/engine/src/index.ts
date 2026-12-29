@@ -9,6 +9,7 @@ export * from './particles.ts';
 export * from './resolution.ts';
 export * from './retarget.ts';
 export * from './screen.ts';
+export * from './slowness.ts';
 export * from './sounds.ts';
 export * from './stains.ts';
 export * from './trails.ts';

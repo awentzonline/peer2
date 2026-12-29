@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AdaptiveResolution } from './resolution.ts';
+import { Slowness } from './slowness.ts';
 
 const EARLY_MS = 4;
 
@@ -23,6 +24,7 @@ export class Screen {
   #view: View | undefined;
   readonly #resolution: AdaptiveResolution;
   #frameLimit = Number.POSITIVE_INFINITY;
+  #whenSlow: { slowness: Slowness; framesPerSecond: number } | undefined;
 
   /**
    * `maxRatio` is the most pixels to draw per CSS pixel, in each direction. Drawing all that a
@@ -54,6 +56,9 @@ export class Screen {
         this.renderer.setPixelRatio(this.#resolution.ratio);
       }
       if (time > last) this.framesPerSecond += (1 / (time - last) - this.framesPerSecond) * 0.02;
+      if (this.#whenSlow?.slowness.frame((time - last) * 1000)) {
+        this.frameLimit = this.#whenSlow.framesPerSecond;
+      }
       last = time;
       if (!view) return;
       view.update(delta, time);
@@ -64,7 +69,16 @@ export class Screen {
   /** The most frames to draw per second, to keep a computer cool. No limit by default. */
   set frameLimit(framesPerSecond: number) {
     this.#frameLimit = framesPerSecond;
+    this.#whenSlow = undefined;
     this.#resolution.targetMs = 1000 / Math.min(60, framesPerSecond);
+  }
+
+  /**
+   * Sets `frameLimit` to this once the game stays slow. That is mostly a laptop that got too hot,
+   * and only drawing less cools it down. It stays that way, or it would soon be too hot again.
+   */
+  limitWhenSlow(framesPerSecond: number): void {
+    this.#whenSlow = { slowness: new Slowness(), framesPerSecond };
   }
 
   /** The part of the display's own resolution that is drawn, per direction, from 0 to 1. */
