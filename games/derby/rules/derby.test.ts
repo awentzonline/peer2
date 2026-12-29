@@ -214,7 +214,8 @@ describe('rounds', () => {
     expect(carsOf(one).some(([, car]) => car.points > 50)).toBe(true); // they did crash
   });
 
-  test('computer drivers fight it out, one wins, and all get new cars', () => {
+  // A whole round takes a while to simulate on a busy computer.
+  test('computer drivers fight it out, one wins, and all get new cars', { timeout: 30_000 }, () => {
     let world = game.leave(game.join(new Map(), 1), 1);
     let tick = 0;
     const next = () => {

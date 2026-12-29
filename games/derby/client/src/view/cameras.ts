@@ -3,8 +3,15 @@ import { ARENA, type Car, groundHeight } from '../../../rules/index.ts';
 
 /** Where the driver's eyes are, in the coordinates of the car. */
 const EYES = new THREE.Vector3(0.38, 0.68, -0.16);
-const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+/** Leaning over to look out of the rear window, past the roll cage. */
+const EYES_REAR = new THREE.Vector3(0.12, 0.68, -0.72);
+const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
+
+/** Backing off for a moment is no reason to look around; reversing for this long is. In seconds. */
+const REVERSE_AFTER = 0.7;
+/** Metres per second. */
+const REVERSE_SPEED = 2;
 
 export type ViewMode = 'chase' | 'driver';
 
@@ -18,6 +25,9 @@ export class CarCamera {
   readonly #sway = new THREE.Vector3();
   readonly #velocity = new THREE.Vector3();
   #following: number | undefined;
+  #reversingFor = 0;
+  /** 0 looks ahead, 1 to the rear. */
+  #rear = 0;
 
   /** 0 to 1; after a hit. */
   shake(strength: number): void {
@@ -31,7 +41,11 @@ export class CarCamera {
       this.#yaw = heading(body);
       this.#velocity.copy(velocity);
       this.#sway.set(0, 0, 0);
+      this.#reversingFor = this.#rear = 0;
     }
+    this.#watchReversing(car, body, delta);
+    // The key looks the other way, whichever that is.
+    const behind = (this.#rear + Number(lookBack)) * Math.PI;
     this.#shake *= Math.exp(-delta * 5);
     const speed = Math.hypot(car.vx, car.vz);
     const driver = this.mode === 'driver';
@@ -39,8 +53,8 @@ export class CarCamera {
     this.camera.fov += (fov - this.camera.fov) * Math.min(1, delta * 4);
     this.camera.updateProjectionMatrix();
 
-    if (driver) this.#sit(body, velocity, lookBack, delta);
-    else this.#chase(car, body, speed, lookBack, delta);
+    if (driver) this.#sit(body, velocity, behind, delta);
+    else this.#chase(car, body, speed, behind, delta);
 
     const wobble = (rate: number) => Math.sin(time * rate) * this.#shake;
     this.camera.position.y += wobble(71) * (driver ? 0.05 : 0.22);
@@ -48,25 +62,39 @@ export class CarCamera {
     this.camera.rotateX(wobble(61) * 0.03);
   }
 
-  #sit(body: THREE.Object3D, velocity: THREE.Vector3, lookBack: boolean, delta: number): void {
+  /** Turns to the rear when the driver keeps reversing, until they drive forwards or let go. */
+  #watchReversing(car: Car, body: THREE.Object3D, delta: number): void {
+    const forward = FORWARD.clone().applyQuaternion(body.quaternion);
+    const speed = forward.dot(new THREE.Vector3(car.vx, car.vy, car.vz));
+    const turned = this.#reversingFor >= REVERSE_AFTER;
+    // Once turned, hitting something is no reason to turn back.
+    const reversing = car.controls.throttle < 0 && (turned || speed < -REVERSE_SPEED);
+    this.#reversingFor = reversing ? this.#reversingFor + delta : 0;
+    const target = Number(this.#reversingFor >= REVERSE_AFTER);
+    this.#rear += (target - this.#rear) * (1 - Math.exp(-delta * 6));
+  }
+
+  #sit(body: THREE.Object3D, velocity: THREE.Vector3, behind: number, delta: number): void {
     const jolt = this.#velocity.clone().sub(velocity);
     this.#velocity.copy(velocity);
     jolt.applyQuaternion(body.quaternion.clone().invert());
     this.#sway.addScaledVector(jolt, 0.02).multiplyScalar(Math.exp(-delta * 9));
     this.#sway.clamp(new THREE.Vector3(-0.12, -0.07, -0.2), new THREE.Vector3(0.12, 0.06, 0.18));
-    this.camera.position.copy(body.localToWorld(this.#sway.clone().add(EYES)));
+    const eyes = EYES.clone().lerp(EYES_REAR, (1 - Math.cos(behind)) / 2);
+    this.camera.position.copy(body.localToWorld(eyes.add(this.#sway)));
     this.camera.quaternion.copy(body.quaternion);
-    if (!lookBack) this.camera.quaternion.multiply(HALF_TURN);
+    // Cars look towards +z, cameras towards -z.
+    this.camera.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.PI + behind));
   }
 
-  #chase(car: Car, body: THREE.Object3D, speed: number, lookBack: boolean, delta: number): void {
+  #chase(car: Car, body: THREE.Object3D, speed: number, behind: number, delta: number): void {
     // Looks where the car goes more than where it points, which makes slides visible.
     const facing = heading(body);
     const going = Math.atan2(car.vx, car.vz);
     const forwards = speed > 5 && Math.abs(turn(facing, going)) < 1.7;
     const wanted = forwards ? facing + turn(facing, going) * 0.5 : facing;
     this.#yaw += turn(this.#yaw, wanted) * (1 - Math.exp(-delta * 4.5));
-    const yaw = this.#yaw + (lookBack ? Math.PI : 0);
+    const yaw = this.#yaw + behind;
 
     const distance = 6.6;
     const { position } = this.camera;

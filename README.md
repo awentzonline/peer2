@@ -31,9 +31,11 @@ Open http://localhost:5173 in two windows, side by side, and pick the same mode 
 | WASD, arrows | Drive, brake, reverse                           |
 | Space        | Handbrake, to throw the tail around             |
 | C            | Switch between the chase view and driver's seat |
-| Q            | Look back                                       |
+| Q            | Look the other way                              |
 | H            | Horn                                            |
 | Enter        | Chat                                            |
+
+Keep reversing and the camera turns to the rear by itself.
 
 Protect your engine: it sits in front, so ram with the rear. Hits to the side and rear cost the
 other car more than you. Corners lose their wheels, and a smoking engine soon burns.
