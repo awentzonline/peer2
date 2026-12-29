@@ -115,6 +115,15 @@ function createPerson(assets: GameAssets, who: `${'pioneer' | 'scout' | 'bandit'
   return new AnimatedModel(person, { waist: 'spine' });
 }
 
+/**
+ * One of each person. Fitting the clips to somebody takes a moment, which should not be the one when
+ * bandits attack.
+ */
+export function createEverybody(assets: GameAssets): AnimatedModel[] {
+  const names = Object.keys(assets).filter((name) => /^(pioneer|scout|bandit)_\d+$/.test(name));
+  return names.map((name) => createPerson(assets, name as Parameters<typeof createPerson>[1]));
+}
+
 /** People, whose steps are as long as their legs. */
 abstract class PersonFigure<T extends { x: number; z: number; yaw: number }> extends Figure<T> {
   readonly #size: number;

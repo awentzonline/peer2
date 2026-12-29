@@ -30,6 +30,7 @@ import {
   AnimalFigure,
   BanditFigure,
   BURIED_AFTER,
+  createEverybody,
   createProp,
   type Footing,
   PioneerFigure,
@@ -50,6 +51,8 @@ export interface Stage {
 
 type AnyFigure = PlayerFigure | PioneerFigure | BanditFigure | AnimalFigure;
 const HEARING = 90;
+/** How much of each frame goes into the next country, while the last one is still in sight. */
+const BUILD_MS = 4;
 
 /**
  * Draws the world and lets it be heard. What happened is worked out by comparing each entity
@@ -78,6 +81,9 @@ export class GameView implements View {
   readonly #used = new Set<string>();
   readonly #gore: Gore;
   #landView: LandView;
+  /** The country of the journey that has just begun, until it is complete. */
+  #nextLand: LandView | undefined;
+  #lastLand: LandView | undefined;
   #before: World = new Map();
   #puff = 0;
 
@@ -86,6 +92,7 @@ export class GameView implements View {
     this.#sounds = sounds;
     this.#stage = stage;
     this.#landView = new LandView(assets, landOf(0));
+    this.#landView.build();
     this.#campfire = createProp(assets, 'campfire');
     this.#gore = new Gore(assets, this.#heightAt, (name, at, volume) =>
       this.#play(name, at, volume),
@@ -100,8 +107,10 @@ export class GameView implements View {
   rehearse(): THREE.Object3D {
     this.#markers.rehearse();
     const group = new THREE.Group();
+    for (const { object } of createEverybody(this.#assets)) group.add(object);
     for (const asset of Object.values(this.#assets)) {
-      if ('scene' in asset)
+      // The people are there already.
+      if ('scene' in asset && !asset.scene.getObjectByName('hips'))
         group.add(new AnimatedModel({ scene: asset.scene, animations: [] }).object);
     }
     const limb = new AnimatedModel(this.#assets.wolf).sever('head');
@@ -113,7 +122,7 @@ export class GameView implements View {
     const { world, playerId } = this.#stage.world();
     const state = world.get(JOURNEY);
     const journey = state?.kind === 'journey' ? state : undefined;
-    if (journey && journey.seed !== this.#landView.land.seed) this.#travelTo(journey.seed);
+    if (journey) this.#travelTo(journey);
 
     const own = world.get(playerId);
     const player = own?.kind === 'player' ? own : undefined;
@@ -166,11 +175,25 @@ export class GameView implements View {
     this.#lantern.intensity = this.#sky.darkness * 16;
   }
 
-  #travelTo(seed: number): void {
-    this.#landView.dispose();
-    this.#landView = new LandView(this.#assets, landOf(seed));
+  #travelTo({ seed }: Journey): void {
+    // Only now, when the new one has been drawn: what both use would have to be made again.
+    this.#lastLand?.dispose();
+    this.#lastLand = undefined;
+    if (seed !== (this.#nextLand ?? this.#landView).land.seed) {
+      this.#nextLand?.dispose();
+      this.#nextLand = new LandView(this.#assets, landOf(seed));
+      this.#gore.clear();
+    }
+    if (!this.#nextLand) return;
+    // Whoever sets out from Missouri has the first differences far ahead. All others see them.
+    const before = this.#before.get(JOURNEY);
+    const settingOut = this.#landView.land.seed === 0 && before?.kind === 'journey';
+    if (!this.#nextLand.build(settingOut ? BUILD_MS : undefined)) return;
+    this.#lastLand = this.#landView;
+    this.#lastLand.object.removeFromParent();
+    this.#landView = this.#nextLand;
+    this.#nextLand = undefined;
     this.scene.add(this.#landView.object);
-    this.#gore.clear();
   }
 
   readonly #heightAt = (x: number, z: number) => groundHeight(this.#landView.land, x, z);

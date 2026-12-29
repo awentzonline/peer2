@@ -125,7 +125,8 @@ dataclass, and turns up in the designer by itself.
   with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
 - Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
-  `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
+  `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: a few
+  milliseconds per frame when a party sets out, or the first flag would stop the game for half a second.
   `pond-view.ts` lays finer ground with a shore over it at each water hole.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
@@ -159,6 +160,7 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
   rendering changes in a big fight at `deviceScaleFactor: 2`, and keep materials matte (`makeMatte`).
 - Whatever first shows up during a game has to be in what the view's `rehearse` returns, or its shaders
   are compiled, and the game stutters, at that moment. `Screen.warmUp` draws it once while loading.
+  The same goes for slow preparations, such as fitting the clips to a person (`createEverybody`).
 - Attack animations are posed from `actionTicks`, not played. Every strike clip lands at 40% of its
   length, which is where `strikeAt` in `tuning.ts` puts the hit.
 - Everything that travels has a codec with a deliberate precision; never send JSON in the game.

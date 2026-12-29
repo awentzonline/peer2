@@ -63,7 +63,10 @@ const SCENERY: Record<Region['name'], Record<string, number>> = {
 };
 const TREES = ['oak', 'pine', 'snowpine', 'fir', 'deadtree', 'cactus'];
 
-/** Everything that stands still. It is built again for each journey, as the land changes. */
+/**
+ * Everything that stands still. It is built again for each journey, as the land changes. That takes
+ * about half a second, so `build` can do it bit by bit.
+ */
 export class LandView {
   readonly object = new THREE.Group();
   readonly land: Land;
@@ -73,16 +76,23 @@ export class LandView {
   readonly #ripples: THREE.Texture;
   /** Made here, and not shared with the next one. */
   readonly #own: { dispose(): void }[] = [];
+  readonly #work: Iterator<void>;
 
   constructor(assets: GameAssets, land: Land) {
     this.land = land;
     this.#ripples = assets.ripples.clone();
     this.#ripples.wrapS = this.#ripples.wrapT = THREE.RepeatWrapping;
     this.#own.push(this.#ripples);
-    this.#buildGround(assets.ground);
-    this.#buildRivers(assets.ripples);
-    this.#scatter(assets);
-    this.#buildLandmarks(assets);
+    this.#work = this.#buildAll(assets);
+  }
+
+  /** Goes on building for about `ms`, or to the end. Returns whether everything is there. */
+  build(ms = Number.POSITIVE_INFINITY): boolean {
+    const end = performance.now() + ms;
+    do {
+      if (this.#work.next().done) return true;
+    } while (performance.now() < end);
+    return false;
   }
 
   update(time: number, camera: THREE.Vector3): void {
@@ -101,7 +111,15 @@ export class LandView {
     });
   }
 
-  #buildGround(texture: THREE.Texture): void {
+  /** Pauses after every piece of work, each of which takes a few milliseconds at most. */
+  *#buildAll(assets: GameAssets): Generator<void> {
+    yield* this.#buildGround(assets.ground);
+    yield* this.#buildRivers(assets.ripples);
+    yield* this.#scatter(assets);
+    this.#buildLandmarks(assets);
+  }
+
+  *#buildGround(texture: THREE.Texture): Generator<void> {
     const columns = Math.round((TO - FROM) / COLUMN);
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -117,6 +135,7 @@ export class LandView {
         const { r, g, b } = this.#colorAt(x, z, y);
         colors.push(r, g, b);
       }
+      yield;
     }
     const attributes = new THREE.BufferGeometry();
     attributes.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -134,13 +153,16 @@ export class LandView {
       return index;
     };
     attributes.setIndex(indexOf(0, columns));
+    yield;
     attributes.computeVertexNormals();
+    yield;
     // Water holes have finer ground of their own, and this must not stick out of it.
     const sunk = new THREE.Float32BufferAttribute(positions, 3);
     for (let i = 0; i < sunk.count; i++) {
       sunk.setY(i, sunk.getY(i) - sinkAt(this.land, sunk.getX(i), sunk.getZ(i)));
     }
     attributes.setAttribute('position', sunk);
+    yield;
     const sample = this.#sampler(attributes);
 
     const map = texture.clone();
@@ -148,7 +170,7 @@ export class LandView {
     map.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({ map, vertexColors: true });
     this.#own.push(map, material);
-    this.#buildPonds(sample, material);
+    yield* this.#buildPonds(sample, material);
     for (let first = 0; first < columns; first += CHUNK) {
       const last = Math.min(columns, first + CHUNK);
       const geometry = new THREE.BufferGeometry();
@@ -162,6 +184,7 @@ export class LandView {
       mesh.receiveShadow = true;
       this.#own.push(geometry);
       this.#addChunk(mesh, x);
+      yield;
     }
   }
 
@@ -220,7 +243,7 @@ export class LandView {
     return result;
   }
 
-  #buildRivers(texture: THREE.Texture): void {
+  *#buildRivers(texture: THREE.Texture): Generator<void> {
     const waterOf = (repeatX: number, repeatZ: number) => {
       const map = texture.clone();
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -263,14 +286,15 @@ export class LandView {
       mesh.receiveShadow = true;
       this.#own.push(geometry);
       this.#addChunk(mesh, river.x);
+      yield;
     }
   }
 
-  #buildPonds(sample: (x: number, z: number) => Sample, ground: THREE.Material): void {
+  *#buildPonds(sample: (x: number, z: number) => Sample, ground: THREE.Material): Generator<void> {
     const ripples = this.#ripples;
     const water = pondMaterial(ripples, this.#time);
     this.#own.push(water);
-    this.land.ponds.forEach((pond, i) => {
+    for (const [i, pond] of this.land.ponds.entries()) {
       const shape = new PondShape(this.land, i, pond);
       for (const [geometry, material] of [
         [shape.buildBank(sample), ground],
@@ -280,11 +304,12 @@ export class LandView {
         mesh.receiveShadow = true;
         this.#own.push(geometry);
         this.#addChunk(mesh, pond.x);
+        yield;
       }
-    });
+    }
   }
 
-  #scatter(assets: GameAssets): void {
+  *#scatter(assets: GameAssets): Generator<void> {
     const up = new THREE.Vector3(0, 1, 0);
     for (let start = FROM; start < TO; start += 100) {
       const places = new Map<string, { at: THREE.Matrix4; tone: THREE.Color }[]>();
@@ -319,9 +344,11 @@ export class LandView {
             list.push({ at, tone });
             places.set(name, list);
           }
+          yield;
         }
       }
       this.#addStones(start, places);
+      yield;
       this.land.ponds.forEach((pond, i) => {
         if (pond.x < start || pond.x >= start + 100) return;
         for (const { name, at, tone } of lifeOf(this.land, i, pond)) {
@@ -341,6 +368,7 @@ export class LandView {
           mesh.receiveShadow = true;
         }
         this.#addChunk(copies, start + 50);
+        yield;
       }
     }
   }
