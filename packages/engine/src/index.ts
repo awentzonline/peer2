@@ -12,4 +12,5 @@ export * from './screen.ts';
 export * from './slowness.ts';
 export * from './sounds.ts';
 export * from './stains.ts';
+export * from './throttling.ts';
 export * from './trails.ts';
