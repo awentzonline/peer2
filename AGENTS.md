@@ -103,6 +103,9 @@ dataclass, and turns up in the designer by itself.
   `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a `Human`
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
+  Its `style` is a caricature, or `realistic`: then `portrait.py` makes the head, a sculpted surface with
+  a painted texture (which multiplies the colours of the points) and single hairs. Such a model is about
+  2 MB instead of a few hundred KB. The skeleton is the same, so clips, hats and `sever` work for both.
   `motions.py` has the clips, which are shared through `retarget`: `stance.py` finds the angles that
   put feet on the ground and hands on things. `Skin.weather` bakes soft shadows and dust into the
   colours. `shrink.py` makes the files

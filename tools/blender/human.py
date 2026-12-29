@@ -14,6 +14,7 @@ import math
 import random
 from dataclasses import dataclass, replace
 
+import portrait
 from mathutils import Vector
 from modeling import export, reset, rig
 from skin import Skin, blend, bump, curve, mix, shade
@@ -30,12 +31,16 @@ HAT_COLORS = ["#7a5c3a", "#4e4438", "#2a2628", "#8a7a5c"]
 EARTHS = ["#4b5a6e", "#54483a", "#6b5236", "#3a3a44", "#5d5140", "#46543f"]
 
 
-PATTERNS = ["plain", "stripes", "checks"]
+STYLES = ["cartoon", "realistic"]
+HAIRSTYLES = ["none", "fringe", "short", "swept", "curly", "long", "bun", "braids"]
+PATTERNS = ["plain", "stripes", "pinstripes", "checks"]
 HATS = ["none", "wide", "cap", "bonnet", "coonskin", "top"]
 
 
 @dataclass
 class Human:
+    style: str = choice("cartoon", "Style", STYLES, "Realistic has a finer head, painted skin and single hairs")
+
     # Without other limits: from 0 to 1, with 0.5 for nobody in particular.
     height: float = amount(1.75, "Body", "In metres", 1.4, 2.05)
     fat: float = amount(0.3, "Body")
@@ -44,26 +49,42 @@ class Human:
     skin: str = color("#d9a07a", "Body", SKINS)
 
     head: float = amount(1.18, "Face", "Size of the head. Above 1.1 is a caricature", 0.95, 1.4)
-    jaw: float = amount(0.5, "Face")
+    face_length: float = amount(0.5, "Face")
+    jaw: float = amount(0.5, "Face", "How wide it is")
+    jaw_corners: float = amount(0.5, "Face", "From round to square")
     chin: float = amount(0.4, "Face")
-    cheeks: float = amount(0.4, "Face")
-    brow: float = amount(0.5, "Face")
-    nose: float = amount(0.5, "Face")
+    cheeks: float = amount(0.4, "Face", "How full they are")
+    cheekbones: float = amount(0.5, "Face")
+    brow: float = amount(0.5, "Face", "How far it stands out")
+    brow_tilt: float = amount(0.5, "Face", "From worried to angry")
+    eyebrows: float = amount(0.5, "Face", "How bushy they are")
+    nose: float = amount(0.5, "Face", "How long it is")
     nose_width: float = amount(0.5, "Face")
+    nose_bridge: float = amount(0.5, "Face", "From a hollow to a hump")
+    nose_tip: float = amount(0.5, "Face", "From drooping to turned up")
     ears: float = amount(0.5, "Face")
     eyes: float = amount(0.5, "Face")
+    eye_spacing: float = amount(0.5, "Face")
+    squint: float = amount(0.0, "Face", "Narrows the eyes from below as well, as in the sun")
     iris: str = color("#5a7a8a", "Face", IRISES)
-    lids: float = amount(0.35, "Face", "How sleepy: 0 is wide awake, 1 is asleep")
-    mouth: float = amount(0.5, "Face")
+    lids: float = amount(0.35, "Face", "How sleepy: 0 is wide awake, 1 is nearly asleep")
+    mouth: float = amount(0.5, "Face", "How wide it is")
+    lips: float = amount(0.5, "Face", "How full they are")
+    smile: float = amount(0.5, "Face", "Below the middle it is a frown")
+    wrinkles: float = amount(0.0, "Face")
+    freckles: float = amount(0.0, "Face")
     missing_teeth: int = count(0, "Face", 9)
     warts: int = count(0, "Face", 12)
 
-    hair: str = choice("short", "Hair", ["none", "fringe", "short", "long", "bun", "braids"], "Fringe is a bald top")
+    hair: str = choice("short", "Hair", HAIRSTYLES, "Fringe is a bald top")
     hair_color: str = color("#4a2f1a", "Hair", HAIRS)
     beard: str = choice("none", "Hair", ["none", "stubble", "moustache", "full", "long"])
+    moustache: float = amount(0.5, "Hair", "How thick it is, also as part of a beard")
+    moustache_droop: float = amount(0.5, "Hair", "From turned up to hanging down")
 
     shirt: str = color("#c9b68c", "Clothes", CLOTHS)
     pattern: str = choice("plain", "Clothes", PATTERNS)
+    collar: str = choice("folded", "Clothes", ["folded", "band"], "Not visible under a scarf")
     rolled: bool = flag(False, "Clothes", "Sleeves up. Not with a skirt or fringes")
     trousers: str = color("#4b5a6e", "Clothes", EARTHS)
     boots: str = color("#33241a", "Clothes", ["#33241a", "#1f1a18", "#5a3d26"])
@@ -78,6 +99,7 @@ class Human:
     apron: str | None = color(None, "Extras", ["#e6dcc4", "#b9a98a"], "Only over a skirt")
     fringe: str | None = color(None, "Extras", ["#8f6535", "#6b4a2b"], "On shirt and trousers, as on buckskin")
     mask: str | None = color(None, "Extras", CLOTHS)
+    glasses: str | None = color(None, "Extras", ["#c9a24a", "#8c8880", "#2a2628"], "The colour of the wire")
 
     seed: int = count(1, "Quirks", 9999, "For everything not worth a number: crooked noses, tempers, where warts and patches are")
 
@@ -87,6 +109,7 @@ class Human:
         rng = random.Random(seed)
         woman = fixed.pop("woman", rng.random() < 0.45)
         old = fixed.pop("old", rng.random() < 0.25)
+        realistic = fixed.pop("realistic", random.Random(seed + 31).random() < 0.5)
         around = lambda middle, spread: min(1, max(0, rng.gauss(middle, spread)))  # noqa: E731
         hair = rng.choice(HAIRS[-2:] if old else HAIRS[:-2])
         person = Human(
@@ -130,12 +153,32 @@ class Human:
         taste = random.Random(seed + 7919)
         person.pattern = taste.choice(["plain", "stripes", "checks", "plain"])
         person.rolled = not woman and taste.random() < 0.4
+        face = random.Random(seed + 104729)
+        for trait in ("face_length", "jaw_corners", "cheekbones", "brow_tilt", "eyebrows", "nose_bridge", "nose_tip", "eye_spacing", "lips", "smile"):
+            setattr(person, trait, min(1, max(0, face.gauss(0.5, 0.13 if realistic else 0.22))))
+        person.eyebrows *= 0.7 if woman else 1.1
+        person.eyebrows = min(1, person.eyebrows)
+        person.wrinkles = face.uniform(0.5, 1) if old else face.choice([0, 0, 0.15, 0.3])
+        person.freckles = face.uniform(0.2, 0.9) if SKINS.index(skin) < 3 and face.random() < 0.3 else 0
+        person.moustache, person.moustache_droop = face.random(), face.random()
+        if person.hair == "short":
+            person.hair = face.choice(["short", "swept", "curly"])
+        person.collar = face.choice(["folded", "folded", "band"])
+        if face.random() < (0.35 if old else 0.08):
+            person.glasses = face.choice(["#c9a24a", "#8c8880", "#2a2628"])
+        if realistic:
+            # Caricatures exaggerate; people do not.
+            person.style, person.head = "realistic", 1.18
+            for trait in ("fat", "jaw", "chin", "cheeks", "brow", "nose", "nose_width", "ears", "eyes", "mouth", "lids"):
+                middle = 0.35 if trait == "lids" else 0.45
+                setattr(person, trait, middle + (getattr(person, trait) - middle) * 0.6)
+            person.warts, person.missing_teeth = person.warts // 3, person.missing_teeth // 3
         return replace(person, **fixed)
 
 
 # What the character designer asks a generator for; see casting.py.
 Design = Human
-LEANINGS = {"woman": ("Man", "Woman"), "old": ("Young", "Old")}
+LEANINGS = {"woman": ("Man", "Woman"), "old": ("Young", "Old"), "realistic": ("Cartoon", "Realistic")}
 ROOT, FACE = "hips", "eyes"
 
 # ---- Skeleton ----
@@ -168,19 +211,34 @@ def joints_of(human):
         if name[:3] in ("arm", "for", "han"):
             x = math.copysign(shoulder_of(human), x)
         elif name in ("jaw", "eyes", "lids"):
-            x, y, z = (p + (v - p) * human.head for v, p in zip((x, y, z), HEAD_PIVOT))
+            x, y, z = (p + (v - p) * head_size(human) for v, p in zip((x, y, z), HEAD_PIVOT))
+            z = HEAD_PIVOT[2] + (z - HEAD_PIVOT[2]) * stretch_of(human)
         found[name] = (parent, (x * k, y * k, z * k))
     return found
 
 
+def head_size(human):
+    """How much bigger than its model, which `head` measures. A realistic one is as big as in life."""
+    return human.head * (portrait.SIZE / 1.18 if human.style == "realistic" else 1)
+
+
+def stretch_of(human):
+    """How much longer the head is than usual."""
+    return 1 + (human.face_length - 0.5) * 0.3
+
+
 def shoulder_of(human):
     """Far enough out for the arms to hang next to the belly."""
+    if human.style == "realistic":
+        # Caricatures have big heads, and shoulders to carry them.
+        return max(0.158 - 0.012 * bool(human.skirt or human.bust) + 0.035 * human.muscle, belly_of(human)[0] + 0.01)
     return max(0.178 + 0.05 * human.muscle, belly_of(human)[0] + 0.012)
 
 
 def belly_of(human):
     """Half the width, and how far it hangs out in front."""
-    return 0.145 + 0.1 * human.fat, 0.1 + 0.24 * human.fat**1.5
+    slim = 0.014 if human.style == "realistic" else 0
+    return 0.145 - slim + 0.1 * human.fat, 0.1 + 0.24 * human.fat**1.5
 
 
 def flushed(skin, amount):
@@ -217,7 +275,7 @@ def trunk(h):
     """The surface of the body with a shirt on: a function of the height, the angle around it (0 in
     front, growing to its left) and how far above the surface."""
     wide, front = belly_of(h)
-    s, waist = 1 + 0.22 * h.muscle, 0.93 if h.skirt else 1
+    s, waist = (0.9 if h.style == "realistic" else 1) * (1 + 0.22 * h.muscle), 0.93 if h.skirt else 1
     broad = shoulder_of(h)
     # Height, half width, front, back.
     profile = [
@@ -289,6 +347,12 @@ def torso(skin, h, rng):
 
     skin.grid(rows, dyed, caps=(True, True))
 
+    if pattern == "pinstripes":
+        ends = heights[4 if not h.skirt else 0 : -3]
+        for i in range(18):
+            a = 2 * math.pi * (i + 0.5) / 18
+            strip(ends, between(a - 0.011, a + 0.011, 1), shade(h.shirt, 0.35), 0.0035)
+
     for _ in range(h.patches):
         z, a = rng.uniform(1.0, 1.24), rng.uniform(0.3, 1.1) * rng.choice([1, -1]) + rng.choice([0, math.pi])
         tone = rng.choice([blend(h.shirt, "#8a7a5c", 0.6), shade(h.shirt, 0.7), "#8d6f4a"])
@@ -354,7 +418,8 @@ def torso(skin, h, rng):
         for i in range(3):
             z = 1.27 + i * 0.03
             skin.tube([surface(z, -0.12, 0.007), surface(z + 0.018, 0.12, 0.007)], [0.003, 0.003], "#e0cfa4", shares(z), 4)
-    neck = 0.052 + 0.016 * h.muscle + 0.014 * h.fat
+    real = h.style == "realistic"
+    neck = 0.045 - 0.006 * bool(h.skirt or h.bust) + 0.014 * h.muscle + 0.013 * h.fat if real else 0.052 + 0.016 * h.muscle + 0.014 * h.fat
     if h.scarf:
         rings = [(1.375, 0.135), (1.4, 0.128), (1.425, 0.112), (1.45, 0.095), (1.47, neck + 0.018), (1.462, neck + 0.004)]
         rows = [[skin.point((math.sin(a) * r * (1 + 0.05 * math.sin(i * 2.1 + j)), 0.008 - math.cos(a) * r * 0.95, z), {"chest": 1})
@@ -369,7 +434,14 @@ def torso(skin, h, rng):
         white = "#ece4d0"
         tone = white if h.skirt else shade(h.shirt, 1.1)
         rows = []
-        for z, r, tip in ((1.44, neck + 0.012, 0), (1.482, neck + 0.01, 0), (1.486, neck + 0.017, 0), (1.45, neck + 0.034, 0.3), (1.418, neck + 0.05, 1)):
+        folded = ((1.44, neck + 0.012, 0), (1.482, neck + 0.01, 0), (1.486, neck + 0.017, 0), (1.45, neck + 0.034, 0.3), (1.418, neck + 0.05, 1))
+        band = ((1.415, neck + 0.022, 0), (1.44, neck + 0.014, 0), (1.468, neck + 0.011, 0), (1.471, neck + 0.007, 0), (1.45, neck + 0.004, 0))
+        if real:
+            # Smaller, but never so narrow that the shirt comes through.
+            least = (0, 0, 0, 0.082, 0.1)
+            folded = [(1.45 + (z - 1.45) * 0.7, max(low, neck + (r - neck) * 0.75), tip * 0.8) for (z, r, tip), low in zip(folded, least)]
+            band = ((1.432, neck + 0.034, 0), (1.445, neck + 0.02, 0), *band[2:])
+        for z, r, tip in folded if h.collar == "folded" else band:
             row = []
             for i in range(19):
                 a = 0.13 + (2 * math.pi - 0.26) * i / 18
@@ -380,13 +452,14 @@ def torso(skin, h, rng):
         skin.grid(rows, tone, closed=False)
         if h.skirt:
             skin.ball((0, -neck - 0.028, 1.435), (0.014, 0.008, 0.017), "#c9a24a", {"chest": 1}, 8, 4)
-    skin.loft([((0, 0.012 - 0.006 * (z > 1.5), z), (neck * f, 0, 0), (0, neck * f, 0), w) for z, f, w in (
+    # A real neck leans forwards, from below the back of the head.
+    skin.loft([((0, 0.012 + (0.012 if real else -0.006 * (z > 1.5)), z), (neck * f, 0, 0), (0, neck * f, 0), w) for z, f, w in (
         (1.39, 1.25, {"chest": 1}), (1.42, 1.1, {"chest": 0.6, "neck": 0.4}), (1.45, 1.0, {"neck": 1}), (1.48, 0.98, mix("neck", "head", 0.3)),
-        (1.51, 1.0, mix("neck", "head", 0.75)), (1.56, 1.05, {"head": 1}),
+        (1.51, 1.0, mix("neck", "head", 0.75)), (1.56, 0.9 if real else 1.05, {"head": 1}),
     )], h.skin, 14)  # fmt: skip
     if h.beard != "none" or h.fat < 0.4:
         # An Adam's apple. Only on those who are not too soft for one.
-        if not h.skirt and not h.bust:
+        if not h.skirt and not h.bust and h.style == "cartoon":
             skin.ball((0, 0.01 - neck * 0.97, 1.485), (0.012, 0.012, 0.014), h.skin, {"neck": 1}, 6, 4)
 
 
@@ -445,7 +518,7 @@ def skirt(skin, h):
 
 def arm(skin, h, side, x):
     far, out = math.copysign(shoulder_of(h), x), math.copysign(1, x)
-    thick = 0.05 + 0.02 * h.muscle + 0.022 * h.fat
+    thick = (0.044 if h.style == "realistic" else 0.05) + 0.02 * h.muscle + 0.022 * h.fat
     up, low, hand = f"arm_{side}", f"fore_{side}", f"hand_{side}"
     puff = 0.16 if h.skirt else 0
     rolled = h.rolled and not h.fringe and not h.skirt
@@ -482,6 +555,11 @@ def arm(skin, h, side, x):
         rows.append(ring(z, -0.006 if bare else crease * (1 if j % 2 else -1), 0 if bare else 0.0025 + crease * 0.5, j * 1.9))
     skin.grid(rows, lambda row, column: h.skin if rolled and heights[row] < cuff + 0.01 else cloth(h.shirt, "plain" if h.fringe else h.pattern, row, column),
               caps=(True, True))  # fmt: skip
+    if h.pattern == "pinstripes" and not h.fringe:
+        for i in range(8):
+            line = [rows[j][(i * 3 // 2) % 12].co for j, z in enumerate(heights) if (not rolled or z > cuff + 0.03) and j > 1]
+            away = [p + (p - Vector((far + curve(shape, z)[1] * out, 0, p.z))).normalized() * 0.0015 for p, z in zip(line, heights[2:])]
+            skin.tube(away, [0.0014] * len(away), shade(h.shirt, 0.35), [follows(z) for z in heights[2 : 2 + len(away)]], 3)
     tone = "#ece4d0" if h.skirt else shade(h.shirt, 0.86)
     if rolled:
         edge = [ring(z, grow) for z, grow in ((0.995, 0.004), (0.99, 0.013), (0.965, 0.015), (0.945, 0.013), (0.943, 0.002))]
@@ -595,18 +673,22 @@ def head_point(h, z, a, grow=0.0):
     lower = max(0.0, min(1.0, (1.6 - z) / 0.12))
     half = 0.112 * (1 - lower * (0.32 - 0.34 * h.jaw)) * (1 + 0.1 * h.fat * lower)
     deep = 0.122 if facing > 0 else 0.128 * (1 - 0.35 * lower)
+    if h.smile != 0.5 and facing > 0:
+        z += (h.smile - 0.5) * 0.045 * bump(z - MOUTH_Z, 0.02) * min(1, abs(a) / mouth_angle(h)) ** 2 * front**2
     out = 0.03 * h.chin * bump(z - 1.492, 0.022) * front**6
     out += 0.02 * h.brow * bump(z - 1.688, 0.014) * front**2
     out -= 0.018 * bump(z - 1.648, 0.022) * bump(abs(a) - 0.42, 0.25)
     out += 0.012 * bump(z - MOUTH_Z, 0.026) * front**5
     # Lips, and the hollow below them.
     lip = bump(a, mouth_angle(h) * 0.72)
-    out += (0.009 * bump(z - 1.539, 0.007) + 0.007 * bump(z - 1.557, 0.007) - 0.006 * bump(z - 1.52, 0.01)) * lip
+    out += (0.009 * bump(z - 1.539, 0.007) + 0.007 * bump(z - 1.557, 0.007) - 0.006 * bump(z - 1.52, 0.01)) * lip * (1 + (h.lips - 0.5) * 1.8)
     fleshy = (h.cheeks - 0.35) * 0.05 + h.fat * 0.016
     out += fleshy * bump(z - 1.578, 0.032) * bump(abs(a) - 0.78, 0.38)
     # Cheekbones, with hollows below on thin faces.
     out += 0.006 * bump(z - 1.612, 0.014) * bump(abs(a) - 0.85, 0.3)
     out -= 0.012 * max(0, 0.4 - h.fat) * bump(z - 1.572, 0.02) * bump(abs(a) - 0.95, 0.3)
+    out += (h.cheekbones - 0.5) * 0.03 * bump(z - 1.612, 0.016) * bump(abs(a) - 0.85, 0.3)
+    out += (h.jaw_corners - 0.5) * 0.05 * bump(z - 1.505, 0.026) * bump(abs(a) - 0.95, 0.35)
     x = math.sin(a) * (half * r + max(0, out) * 0.6 + grow)
     return Vector((x, -facing * (deep * r + grow) - out * front, z + grow * up * 0.8))
 
@@ -651,7 +733,9 @@ def head(skin, h, rng):
             tone = blend(h.skin, flush, bump(z - 1.59, 0.03) * bump(a - 0.72, 0.35))
             tone = blend(tone, shade(h.skin, 0.74), 0.55 * bump(z - 1.634, 0.014) * bump(a - 0.42, 0.25))
             # From the nose to the corners of the mouth.
-            tone = blend(tone, shade(h.skin, 0.72), 0.35 * bump(a - 0.4 - (1.6 - z) * 5, 0.1) * bump(z - 1.578, 0.018))
+            tone = blend(tone, shade(h.skin, 0.72), min(1, 0.35 + 0.5 * h.wrinkles) * bump(a - 0.4 - (1.6 - z) * 5, 0.1) * bump(z - 1.578, 0.018))
+            if h.wrinkles and z in (1.708, 1.746) and a < 0.8:
+                tone = blend(tone, shade(h.skin, 0.68), 0.7 * h.wrinkles)
             if h.beard == "stubble" and a < 1.7:
                 tone = blend(tone, stubble, min(1, max(0, (1.592 - z) / 0.02)))
             if abs(z - MOUTH_Z) < 0.0105 and a < span * (0.99 if z == MOUTH_Z else 0.72):
@@ -673,6 +757,11 @@ def head(skin, h, rng):
         skin.tube([p for p in rim], [0.004 * big, 0.006 * big, 0.007 * big, 0.0075 * big, 0.0075 * big, 0.007 * big, 0.007 * big, 0.007 * big],
                   h.skin, {"head": 1}, 5)  # fmt: skip
         skin.ball(at + Vector((x * 0.006 * big, -0.002, -0.031 * big)), (0.007 * big, 0.01 * big, 0.012 * big), red, {"head": 1}, 6, 4)
+    spots = random.Random(h.seed + 31)
+    for _ in range(round(h.freckles * 50)):
+        a, z = spots.gauss(0, 0.55), spots.gauss(1.605, 0.018)
+        size = spots.uniform(0.0016, 0.0034)
+        skin.ball(head_point(h, z, a, -0.0005), (size, size, size), shade(blend(h.skin, "#8a4a3a", 0.4), 0.9), weights(z, a), 5, 2)
     for _ in range(h.warts):
         a, z = rng.uniform(-1.3, 1.3), rng.uniform(1.5, 1.7)
         size = rng.uniform(0.006, 0.013)
@@ -700,11 +789,11 @@ def inside_mouth(skin, h, rng, span):
 
 
 def eyes(skin, h, rng):
-    temper = rng.uniform(-0.013, 0.009)  # from worried to angry
+    temper = rng.uniform(-0.013, 0.009) + (h.brow_tilt - 0.5) * 0.034  # from worried to angry
     size = 0.024 + 0.014 * h.eyes
     lash = blend(shade(h.hair_color, 0.5), "#1a1210", 0.6)
     for x in (1, -1):
-        at = Vector((x * (0.043 + size * 0.12), -0.085 - 0.004 * h.eyes, 1.65))
+        at = Vector((x * (0.043 + size * 0.12 + (h.eye_spacing - 0.5) * 0.016), -0.085 - 0.004 * h.eyes, 1.65))
         # The poles look forward: pupil, iris with a dark rim, and white are rings around them.
         opening = [0.0, 0.19, 0.4, 0.47, 0.85, 1.25, 1.7, 2.2]
         tones = ["#0c0a0a", h.iris, shade(h.iris, 0.45), "#f6f1e4", "#f1e8da", "#e8c8bc", "#d8a8a0"]
@@ -718,7 +807,7 @@ def eyes(skin, h, rng):
             glint = Vector((dx, -math.sqrt(1 - dx * dx - dz * dz), dz)) * size
             skin.ball(at + glint, (size * r, size * 0.06, size * r), "#ffffff", {"eyes": 1}, 6, 2, front=True)
         # Lids turn around the middle of the eye.
-        for top, start, end in ((True, -0.5, 1.15 - h.lids * 1.25), (False, 2.45, 1.75 + (1 - h.lids) * 0.25)):
+        for top, start, end in ((True, -0.5, 0.31 + 1.14 * h.lids + 0.3 * h.squint), (False, 2.45, 1.75 + (1 - h.lids) * 0.25 - 0.3 * h.squint)):
             shell, bone = [], {"lids": 1} if top else {"head": 1}
 
             def edge(t, b, r):
@@ -734,7 +823,7 @@ def eyes(skin, h, rng):
             long = (0.36 if h.skirt or h.bust else 0.1) if top else 0.03
             tips = [edge(end + 0.02 * top, b, 1.15 + long * max(0.12, math.cos(b)) * (1 + 0.5 * x * b)) for b in across]
             skin.grid([shell[-1], tips], lash if top else shade(flushed(h.skin, 0.5), 0.8), closed=False)
-        thick = 0.006 + 0.011 * h.brow
+        thick = (0.006 + 0.011 * h.brow) * (0.4 + 1.2 * h.eyebrows)
         path = [(x * 0.012, -0.124 - 0.02 * h.brow, 1.695 - temper), (x * 0.03, -0.129 - 0.02 * h.brow, 1.701 - temper * 0.5),
                 (x * 0.055, -0.121 - 0.016 * h.brow, 1.706), (x * 0.075, -0.104 - 0.012 * h.brow, 1.702 + temper * 0.4),
                 (x * 0.092, -0.082 - 0.008 * h.brow, 1.692 + temper * 0.6)]  # fmt: skip
@@ -756,12 +845,15 @@ def nose(skin, h, rng):
         (1.577, base - 0.7 * long, wide * 0.88, 0.017),
         (1.571, base - 0.25 * long, wide * 0.5, 0.01),
     ]
+    bridge, tip = (h.nose_bridge - 0.5) * 0.03, (h.nose_tip - 0.5) * 0.024
+    if bridge or tip:
+        shape = [(z + tip * max(0, i - 2) / 5, y - bridge * (0, 0.7, 1, 0.5, 0, 0, 0, 0)[i], w, d) for i, (z, y, w, d) in enumerate(shape)]
     tones = [h.skin, h.skin, blend(h.skin, red, 0.25), blend(h.skin, red, 0.7), red, red, red, shade(red, 0.85)]
     skin.loft([((crooked * min(1, i / 4), y, z), (w, 0, 0), (0, d, 0), {"head": 1})
                for i, (z, y, w, d) in enumerate(shape)], tones, 12)  # fmt: skip
     for x in (1, -1):
-        skin.ball((crooked + x * wide * 0.95, base - 0.5 * long, 1.586), (wide * 0.52, 0.015, 0.0125), red, {"head": 1}, 8, 5)
-        skin.ball((crooked + x * wide * 0.52, base - 0.66 * long, 1.5735), (wide * 0.27, 0.0075, 0.005), "#3a1512", {"head": 1}, 6, 3)
+        skin.ball((crooked + x * wide * 0.95, base - 0.5 * long, 1.586 + tip * 0.6), (wide * 0.52, 0.015, 0.0125), red, {"head": 1}, 8, 5)
+        skin.ball((crooked + x * wide * 0.52, base - 0.66 * long, 1.5735 + tip * 0.9), (wide * 0.27, 0.0075, 0.005), "#3a1512", {"head": 1}, 6, 3)
 
 
 def hair(skin, h, rng):
@@ -777,7 +869,7 @@ def hair(skin, h, rng):
 
     if h.hair != "none":
         bald = 1.703 if h.hair == "fringe" else 9
-        thick = 0.017 if h.hair == "short" else 0.013
+        thick = 0.017 if h.hair in ("short", "swept", "curly") else 0.013
         rows, inside = [], []
         for z in ROWS[4:]:
             row, grown = [], []
@@ -786,7 +878,12 @@ def hair(skin, h, rng):
                 # It ends under the skin, so that the edge is a line and not a staircase.
                 deep = min((z - line(a)) / 0.013, (bald - z) / 0.013)
                 cover = min(1, max(-0.6, deep))
-                row.append(skin.point(head_point(h, z, a, thick * cover + 0.009 * locks[i] * max(0, cover)), {"head": 1}))
+                more = 0.009 * locks[i]
+                if h.hair == "swept":
+                    more = 0.004 * (i % 2) + 0.03 * max(0, math.cos(a)) * bump(z - 1.765, 0.025)
+                elif h.hair == "curly":
+                    more = 0.016 + 0.014 * math.sin(i * 2.6 + z * 210) * math.cos(z * 170 + i)
+                row.append(skin.point(head_point(h, z, a, thick * cover + more * max(0, cover)), {"head": 1}))
                 grown.append(deep > -0.2)
             rows.append(row)
             inside.append(grown)
@@ -802,6 +899,12 @@ def hair(skin, h, rng):
                     skin.face([rows[j][i], rows[j][n], rows[j + 1][n], rows[j + 1][i]], tones[(i + j // 3) % COLUMNS])
         if bald == 9 and h.hat in OPEN:
             skin.face(rows[-1], h.hair_color)
+    hair_tail(skin, h, locks, tones)
+    beard(skin, h, locks, tones)
+
+
+def hair_tail(skin, h, locks, tones):
+    """What hangs down or is tied up."""
     if h.hair == "long":
         # Down to the shoulders, in strands that end in tips.
         rows = []
@@ -825,6 +928,8 @@ def hair(skin, h, rng):
             skin.tube(path, radii, lambda row, column: tones[(row // 2 * 5 + column) % COLUMNS], {"head": 1}, 8)
             skin.ball(path[8], (0.017, 0.017, 0.009), "#c23b3b", {"head": 1}, 8, 4)
 
+
+def beard(skin, h, locks, tones):
     if h.beard in ("full", "long"):
         rows = []
         length = 0.045 if h.beard == "full" else 0.19
@@ -849,7 +954,9 @@ def hair(skin, h, rng):
         for x in (1, -1):
             path = [(x * 0.003, -0.143, 1.57), (x * 0.018, -0.147, 1.569), (x * 0.036, -0.139, 1.564), (x * 0.055, -0.122, 1.553),
                     (x * 0.07, -0.106, 1.548), (x * 0.082, -0.094, 1.557)]  # fmt: skip
-            skin.tube(path, [0.011, 0.0155, 0.0155, 0.012, 0.007, 0.002], lambda _row, column: tones[column], {"head": 1}, 8)
+            big, hang = 0.4 + 1.2 * h.moustache, (h.moustache_droop - 0.5) * 0.09
+            path = [(px * (1 + 0.1 * (big - 1)), py - 0.007 * (big - 1), pz - hang * (i / 5) ** 1.6) for i, (px, py, pz) in enumerate(path)]
+            skin.tube(path, [r * big for r in (0.011, 0.0155, 0.0155, 0.012, 0.007, 0.002)], lambda _row, column: tones[column], {"head": 1}, 8)
 
 
 def hat(skin, h, rng):
@@ -927,6 +1034,19 @@ def hat(skin, h, rng):
             skin.tube([(0, -0.118, 1.456), (x * 0.032, -0.13, 1.47), (x * 0.052, -0.124, 1.452)], [0.006, 0.017, 0.008], h.hat_color, on, 6, flat=0.4)
 
 
+def glasses(skin, h, spread, big, front):
+    """Round ones, for eyes that are `spread` apart, reach as far as `front`, and need rims this `big`."""
+    wire, on = 0.0024, {"head": 1}
+    for x in (1, -1):
+        middle = Vector((x * spread, front, 1.647))
+        rim = [middle + Vector((math.cos(t) * big, 0.12 * abs(math.cos(t)) * big, math.sin(t) * big * 0.92)) for t in (2 * math.pi * i / 20 for i in range(21))]
+        skin.tube(rim, [wire] * 21, h.glasses, on, 5)
+        temple = [middle + Vector((x * big, 0.12 * big, 0.008)), (x * (0.112 + 0.02 * (h.style == "cartoon") * h.ears), -0.02, 1.657), (x * 0.115, 0.03, 1.65)]
+        skin.tube(temple, [wire] * 3, h.glasses, on, 5)
+    bridge = [Vector((x * (spread - big), front, 1.652 + up)) for x, up in ((-1, 0), (-0.4, 0.007), (0.4, 0.007), (1, 0))]
+    skin.tube(bridge, [wire] * 4, h.glasses, on, 5)
+
+
 def mask(skin, h):
     rows = []
     for j, z in enumerate((1.425, 1.45, 1.475, 1.5, 1.525, 1.55, 1.575, 1.6, 1.612)):
@@ -954,13 +1074,24 @@ def build(human, name="Human"):
     for side, x in (("L", 1), ("R", -1)):
         arm(skin, human, side, x)
         leg(skin, human, side, x, rng)
-    skin.about, skin.scale = Vector(HEAD_PIVOT), human.head
-    head(skin, human, rng)
-    hair(skin, human, rng)
+    skin.about, skin.scale, skin.stretch = Vector(HEAD_PIVOT), head_size(human), stretch_of(human)
+    if human.style == "realistic":
+        portrait.draw(skin, human, rng)
+        hair_tail(skin, human, [rng.random() for _ in range(COLUMNS)], [shade(human.hair_color, 0.82 + 0.36 * rng.random()) for _ in range(COLUMNS)])
+    else:
+        head(skin, human, rng)
+        hair(skin, human, rng)
     hat(skin, human, rng)
-    if human.mask:
+    if human.mask and human.style == "cartoon":
         mask(skin, human)
-    skin.scale = 1.0
+    if human.glasses:
+        size = 0.024 + 0.014 * human.eyes
+        spread = 0.043 + size * 0.12 + (human.eye_spacing - 0.5) * 0.016
+        big, front = min(size * 1.3, spread - 0.004), -0.1 - size
+        if human.style == "realistic":
+            spread, big, front = portrait.glasses_at(human)
+        glasses(skin, human, spread, big, front)
+    skin.scale = skin.stretch = 1.0
     skin.weather()
     return rig(skin.build(name, human.height / HEIGHT), joints_of(human))
 

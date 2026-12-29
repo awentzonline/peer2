@@ -1,9 +1,11 @@
 """Smooth skins that bend with their bones, and mixing colours. For `human.py` and `beast.py`."""
 
 import math
+import os
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector, noise
 from mathutils.bvhtree import BVHTree
 from modeling import material, srgb
@@ -19,14 +21,31 @@ class Skin:
         self.bones = list(bones)
         self.about = Vector((0, 0, 0))
         self.scale = 1.0
+        self.stretch = 1.0
+        """How much longer everything gets, upwards from `about`."""
+        self.fine = set()
+        """Points of single hairs, which are too many to look for the shadows of each."""
+        self.sheets = []
+        """Open surfaces and the way that their outer side looks, which cannot be found out by itself."""
+        self.pixels = self.plain = None
+        self.places = {}
+        self.normals = {}
+        """For points of surfaces that are known exactly: the way they look, and how much that counts."""
 
     def point(self, at, weights):
-        vert = self.mesh.verts.new(self.about + (Vector(at) - self.about) * self.scale)
+        away = (Vector(at) - self.about) * self.scale
+        away.z *= self.stretch
+        vert = self.mesh.verts.new(self.about + away)
         total = sum(weights.values())
         for bone, weight in weights.items():
             if weight > 0:
                 vert[self.weights][self.bones.index(bone)] = weight / total
         return vert
+
+    def paint(self, pixels, plain):
+        """Gives the model a texture, which multiplies its colours: rows of (red, green, blue) from 0 to
+        1, from the bottom up. Points are where `places` says, or else at `plain`, which is white."""
+        self.pixels, self.plain = pixels, plain
 
     def face(self, corners, color, smooth=True):
         """`color` is one for the face, or a dict from point to colour, which blends."""
@@ -94,10 +113,18 @@ class Skin:
             rows.append(row)
         self.grid(rows, color, caps=(True, True), smooth=smooth)
 
+    def orient(self):
+        """Lets all faces look outwards."""
+        bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
+        for verts, way in self.sheets:
+            faces = {face for vert in verts for face in vert.link_faces}
+            if sum((face.normal * face.calc_area()).dot(way) for face in faces) < 0:
+                bmesh.ops.reverse_faces(self.mesh, faces=list(faces))
+
     def weather(self, dark=0.5, reach=0.11, dust="#8f7a5c", dusty=0.42):
         """Paints soft shadows into folds, under chins and brims, uneven dye, and the dust of the road
         up to the height `dusty`. For models before `build`."""
-        bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
+        self.orient()
         self.mesh.normal_update()
         tree = BVHTree.FromBMesh(self.mesh)
         # Evenly spread over a sphere.
@@ -108,6 +135,8 @@ class Skin:
             rays.append(Vector((r * math.cos(a), r * math.sin(a), z)))
         soil = Vector(srgb(dust)[:3])
         for vert in self.mesh.verts:
+            if vert in self.fine:
+                continue
             shut = total = 0.0
             for ray in rays:
                 facing = ray.dot(vert.normal)
@@ -125,19 +154,58 @@ class Skin:
 
     def build(self, name, k):
         bmesh.ops.scale(self.mesh, vec=(k, k, k), verts=self.mesh.verts)
-        bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
+        self.orient()
+        if self.pixels is not None:
+            layer = self.mesh.loops.layers.uv.new("UVMap")
+            for face in self.mesh.faces:
+                for loop in face.loops:
+                    loop[layer].uv = self.places.get(loop.vert, self.plain)
         data = bpy.data.meshes.new(name)
+        normals = []
+        if self.normals:
+            self.mesh.normal_update()
+            none = (Vector((0, 0, 0)), 0)
+            for face in self.mesh.faces:
+                for vert in face.verts:
+                    way, share = self.normals.get(vert, none)
+                    # Zero stands for the usual normal.
+                    normals.append((vert.normal * (1 - share) + way * share).normalized() if share else none[0])
         self.mesh.to_mesh(data)
         self.mesh.free()
+        if normals:
+            data.normals_split_custom_set(normals)
         # Clothes are thin, and mouths are seen from inside.
         paint = material("Skin")
         paint.use_backface_culling = False
+        if self.pixels is not None:
+            textured(paint, self.pixels)
         data.materials.append(paint)
         obj = bpy.data.objects.new(name, data)
         for bone in self.bones:
             obj.vertex_groups.new(name=bone)
         bpy.context.collection.objects.link(obj)
         return obj
+
+
+def textured(paint, pixels):
+    """Multiplies the colours of a material by a picture."""
+    high, wide, _ = pixels.shape
+    image = bpy.data.images.new("Paint", wide, high)
+    image.pixels.foreach_set(np.dstack([pixels, np.ones((high, wide))]).astype(np.float32).ravel())
+    image.file_format = "JPEG"
+    image.filepath_raw = os.path.join(bpy.app.tempdir, "paint.jpg")
+    image.save()
+    image.pack()
+    nodes, links = paint.node_tree.nodes, paint.node_tree.links
+    texture, both = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeMix")
+    texture.image = image
+    both.data_type, both.blend_type = "RGBA", "MULTIPLY"
+    # By number, as a mix node has several inputs of the same name: factor, A, B and the result.
+    both.inputs[0].default_value = 1
+    base = nodes["Principled BSDF"].inputs["Base Color"]
+    links.new(base.links[0].from_socket, both.inputs[6])
+    links.new(texture.outputs["Color"], both.inputs[7])
+    links.new(both.outputs[2], base)
 
 
 def mix(a, b, t):

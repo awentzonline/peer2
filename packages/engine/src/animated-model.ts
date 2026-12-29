@@ -242,7 +242,7 @@ function roomFor(geometry: THREE.BufferGeometry): THREE.Sphere {
 }
 
 /** A copy of the triangles that follow `bone` or its children, frozen in their pose. */
-function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
+export function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const { geometry, skeleton } = skin;
   const taken = new Set<number>();
   bone.traverse((child) => {
@@ -252,6 +252,7 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const joints = geometry.getAttribute('skinIndex');
   const weights = geometry.getAttribute('skinWeight');
   const colors = geometry.getAttribute('color');
+  const places = geometry.getAttribute('uv');
   const follows = Array.from({ length: joints.count }, (_, vertex) => {
     let share = 0;
     for (let i = 0; i < 4; i++) {
@@ -263,6 +264,7 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const at = new THREE.Vector3();
   const positions: number[] = [];
   const shades: number[] = [];
+  const spots: number[] = [];
   const copies = new Map<number, number>();
   const index: number[] = [];
   const copy = (vertex: number) => {
@@ -271,6 +273,7 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
     skin.getVertexPosition(vertex, at).applyMatrix4(skin.matrixWorld).sub(origin);
     positions.push(at.x, at.y, at.z);
     if (colors) shades.push(colors.getX(vertex), colors.getY(vertex), colors.getZ(vertex));
+    if (places) spots.push(places.getX(vertex), places.getY(vertex));
     copies.set(vertex, copies.size);
     return copies.size - 1;
   };
@@ -285,6 +288,7 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const cut = new THREE.BufferGeometry();
   cut.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   if (colors) cut.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+  if (places) cut.setAttribute('uv', new THREE.Float32BufferAttribute(spots, 2));
   cut.setIndex(index);
   cut.computeVertexNormals();
   // Its own, as three.js looks for another shader whenever a material changes between meshes with
