@@ -18,6 +18,7 @@ import {
   waterDepth,
 } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
+import { lifeOf, PondShape, pondMaterial, type Sample, sinkAt } from './pond-view.ts';
 
 const COLUMN = 2.5;
 const FROM = -90;
@@ -68,20 +69,26 @@ export class LandView {
   readonly land: Land;
   readonly #chunks: { object: THREE.Object3D; x: number }[] = [];
   readonly #waters: THREE.Texture[] = [];
+  readonly #time = { value: 0 };
+  readonly #ripples: THREE.Texture;
   /** Made here, and not shared with the next one. */
   readonly #own: { dispose(): void }[] = [];
 
   constructor(assets: GameAssets, land: Land) {
     this.land = land;
+    this.#ripples = assets.ripples.clone();
+    this.#ripples.wrapS = this.#ripples.wrapT = THREE.RepeatWrapping;
+    this.#own.push(this.#ripples);
     this.#buildGround(assets.ground);
-    this.#buildWater(assets.ripples);
+    this.#buildRivers(assets.ripples);
     this.#scatter(assets);
     this.#buildLandmarks(assets);
   }
 
   update(time: number, camera: THREE.Vector3): void {
+    this.#time.value = time;
     this.#waters.forEach((water, i) => {
-      water.offset.set(Math.sin(time * 0.2 + i) * 0.02, -time * (i < 4 ? 0.11 : 0.01));
+      water.offset.set(Math.sin(time * 0.2 + i) * 0.02, -time * 0.11);
     });
     for (const { object, x } of this.#chunks) object.visible = Math.abs(x - camera.x) < 330;
   }
@@ -128,12 +135,20 @@ export class LandView {
     };
     attributes.setIndex(indexOf(0, columns));
     attributes.computeVertexNormals();
+    // Water holes have finer ground of their own, and this must not stick out of it.
+    const sunk = new THREE.Float32BufferAttribute(positions, 3);
+    for (let i = 0; i < sunk.count; i++) {
+      sunk.setY(i, sunk.getY(i) - sinkAt(this.land, sunk.getX(i), sunk.getZ(i)));
+    }
+    attributes.setAttribute('position', sunk);
+    const sample = this.#sampler(attributes);
 
     const map = texture.clone();
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({ map, vertexColors: true });
     this.#own.push(map, material);
+    this.#buildPonds(sample, material);
     for (let first = 0; first < columns; first += CHUNK) {
       const last = Math.min(columns, first + CHUNK);
       const geometry = new THREE.BufferGeometry();
@@ -148,6 +163,35 @@ export class LandView {
       this.#own.push(geometry);
       this.#addChunk(mesh, x);
     }
+  }
+
+  /** Finds height, colour and normal between the corners of the coarse ground. */
+  #sampler(ground: THREE.BufferGeometry): (x: number, z: number) => Sample {
+    const [position, normal, color] = ['position', 'normal', 'color'].map((name) =>
+      ground.getAttribute(name),
+    ) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
+    return (x, z) => {
+      const column = Math.floor((x - FROM) / COLUMN);
+      const u = (x - FROM) / COLUMN - column;
+      const [here, next] = [FROM + column * COLUMN, FROM + (column + 1) * COLUMN];
+      const off = z - (trailZ(here) * (1 - u) + trailZ(next) * u);
+      const row = Math.max(0, ROWS.findIndex((edge) => edge > off) - 1);
+      const [low = 0, high = 1] = [ROWS[row], ROWS[row + 1]];
+      const v = (off - low) / (high - low);
+      const a = column * ROWS.length + row;
+      const c = a + ROWS.length + 1;
+      // The same two triangles that are drawn.
+      const [b, wa, wb, wc] = v >= u ? [a + 1, 1 - v, v - u, u] : [c - 1, 1 - u, u - v, v];
+      const mix = (from: THREE.BufferAttribute, part: 0 | 1 | 2) =>
+        from.getComponent(a, part) * wa +
+        from.getComponent(b, part) * wb +
+        from.getComponent(c, part) * wc;
+      return {
+        height: mix(position, 1),
+        color: new THREE.Color(mix(color, 0), mix(color, 1), mix(color, 2)),
+        normal: new THREE.Vector3(mix(normal, 0), mix(normal, 1), mix(normal, 2)),
+      };
+    };
   }
 
   #colorAt(x: number, z: number, y: number): THREE.Color {
@@ -173,16 +217,10 @@ export class LandView {
       const across = Math.abs(x - riverX(river, z)) - river.half;
       result.lerp(SAND, 1 - smooth(across / 5));
     }
-    for (const pond of this.land.ponds) {
-      const away = Math.hypot(x - pond.x, z - pond.z) - pond.radius;
-      // Bad water leaves a pale crust, if one looks closely.
-      if (away < 3.5)
-        result.lerp(pond.bad ? new THREE.Color('#d9d3bd') : SAND, 1 - smooth(away / 3.5));
-    }
     return result;
   }
 
-  #buildWater(texture: THREE.Texture): void {
+  #buildRivers(texture: THREE.Texture): void {
     const waterOf = (repeatX: number, repeatZ: number) => {
       const map = texture.clone();
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -226,18 +264,23 @@ export class LandView {
       this.#own.push(geometry);
       this.#addChunk(mesh, river.x);
     }
+  }
+
+  #buildPonds(sample: (x: number, z: number) => Sample, ground: THREE.Material): void {
+    const ripples = this.#ripples;
+    const water = pondMaterial(ripples, this.#time);
+    this.#own.push(water);
     this.land.ponds.forEach((pond, i) => {
-      const geometry = new THREE.CircleGeometry(pond.radius + 0.5, 28).rotateX(-Math.PI / 2);
-      const murk = (pond.bad ? 0.5 : 0) + hash(this.land.seed, i, 30) * 0.5;
-      const tone = new THREE.Color('#5fa0ae').lerp(new THREE.Color('#8c9a5c'), murk);
-      const count = geometry.getAttribute('position').count;
-      const colors = Array.from({ length: count }, () => [tone.r, tone.g, tone.b]).flat();
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      const mesh = new THREE.Mesh(geometry, waterOf(1, 1));
-      mesh.position.set(pond.x, pond.level + 0.06, pond.z);
-      mesh.receiveShadow = true;
-      this.#own.push(geometry);
-      this.#addChunk(mesh, pond.x);
+      const shape = new PondShape(this.land, i, pond);
+      for (const [geometry, material] of [
+        [shape.buildBank(sample), ground],
+        [shape.buildWater(), water],
+      ] as const) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.receiveShadow = true;
+        this.#own.push(geometry);
+        this.#addChunk(mesh, pond.x);
+      }
     });
   }
 
@@ -279,6 +322,14 @@ export class LandView {
         }
       }
       this.#addStones(start, places);
+      this.land.ponds.forEach((pond, i) => {
+        if (pond.x < start || pond.x >= start + 100) return;
+        for (const { name, at, tone } of lifeOf(this.land, i, pond)) {
+          const list = places.get(name) ?? [];
+          list.push({ at, tone });
+          places.set(name, list);
+        }
+      });
       for (const [name, list] of places) {
         const copies = createInstances(
           getPart(assets.scenery, name),

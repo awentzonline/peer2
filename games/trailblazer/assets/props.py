@@ -195,6 +195,45 @@ def scenery():
         grass.box((0.055, 0.012, random.uniform(0.35, 0.62)), (r * math.cos(a), r * math.sin(a), 0.2), "#ffffff",
                   turn=(random.uniform(-24, 24), random.uniform(-24, 24), math.degrees(a)), taper=0.1, bevel=0)  # fmt: skip
     grass.build()
+    cattail = Model("cattail")
+    reeds = random.Random(7)  # of its own, or everything after this would change
+    for i in range(5):
+        a = i * 2.4
+        r = 0.04 + 0.05 * i
+        x, y, height, lean = r * math.cos(a), r * math.sin(a), 1.15 + 0.13 * ((i * 3) % 5), 3 + i * 2
+        turn = (0, lean, math.degrees(a))
+        up = lambda z: (x + math.sin(math.radians(lean)) * z * math.cos(a), y + math.sin(math.radians(lean)) * z * math.sin(a), z)
+        cattail.tube(0.013, height, up(height / 2), "#6f8a3c", turn=turn, sides=4)
+        if i < 3:
+            cattail.tube(0.042, 0.26, up(height - 0.08), "#5a3820", turn=turn, sides=7, taper=0.85)
+    for i in range(9):  # leaves
+        a = i * 2.4 + 0.7
+        r = 0.05 + 0.02 * i
+        cattail.box((0.05, 0.012, reeds.uniform(0.75, 1.2)), (r * math.cos(a), r * math.sin(a), 0.45), ("#64853a", "#789a48")[i % 2],
+                    turn=(reeds.uniform(-15, 15), reeds.uniform(-15, 15), math.degrees(a)), taper=0.12, bevel=0)  # fmt: skip
+    cattail.build()
+    lily = Model("lily")
+    for i, (x, y, r) in enumerate(((0, 0, 0.3), (0.5, 0.18, 0.22), (0.1, 0.52, 0.25), (-0.42, 0.28, 0.17))):
+        lily.tube(r, 0.025, (x, y, 0.012), ("#4f8038", "#5d9142", "#477533")[i % 3], sides=11, taper=0.94)
+        a = i * 1.9  # the notch: a dark wedge, as deep as the leaf
+        at = (x + math.cos(a) * r * 0.62, y + math.sin(a) * r * 0.62, 0.02)
+        lily.box((r * 0.8, r * 0.16, 0.014), at, "#2c4f2a", turn=(0, 0, math.degrees(a)), bevel=0)
+    for ring, (count, tilt, color) in enumerate(((7, 62, "#f3d3e0"), (5, 32, "#fbeef3"))):
+        for i in range(count):
+            a = i / count * 2 * math.pi + ring * 0.4
+            reach = 0.075 - ring * 0.03
+            lily.ball((0.06, 0.035, 0.15), (reach * math.cos(a), reach * math.sin(a), 0.08 + ring * 0.03), color, turn=(0, tilt, math.degrees(a)))
+    lily.ball((0.05, 0.05, 0.05), (0, 0, 0.11), "#e8b83a")
+    lily.build()
+    fish = Model("deadfish")  # belly up, one eye popped
+    fish.ball((0.15, 0.46, 0.15), (0, 0, 0.0), "#7f8c86", detail=2)
+    fish.ball((0.125, 0.4, 0.1), (0, -0.01, 0.045), "#e9e4d2", detail=2)
+    fish.box((0.035, 0.17, 0.2), (0, 0.28, 0.01), "#6d7a75", turn=(0, 74, 0), bevel=0)
+    for x in (1, -1):
+        fish.box((0.12, 0.07, 0.015), (x * 0.1, -0.05, 0.04), "#94a09a", turn=(0, x * -24, 0), bevel=0)
+        fish.ball((0.055, 0.055, 0.055), (x * 0.065, -0.165, 0.02), "#f4f1e6")
+        fish.ball((0.026, 0.026, 0.026), (x * 0.09, -0.175, 0.03), "#1c1a18")
+    fish.build()
     cactus = Model("cactus")
     cactus.tube(0.2, 1.9, (0, 0, 0.95), "#5f7d4a", sides=8, taper=0.85)
     for x, z in ((1, 1.0), (-1, 0.75)):

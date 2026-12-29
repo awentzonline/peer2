@@ -96,11 +96,11 @@ class Model:
         )
         self._add(part, color, bone, at, turn, max(taper, 0.001), 0, glow)
 
-    def ball(self, size, at, color, bone=None, detail=1, glow=False):
+    def ball(self, size, at, color, bone=None, detail=1, glow=False, turn=(0, 0, 0)):
         part = bmesh.new()
         bmesh.ops.create_icosphere(part, subdivisions=detail, radius=0.5)
         bmesh.ops.scale(part, vec=size, verts=part.verts)
-        self._add(part, color, bone, at, (0, 0, 0), 1.0, 0, glow)
+        self._add(part, color, bone, at, turn, 1.0, 0, glow)
 
     def build(self):
         bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
