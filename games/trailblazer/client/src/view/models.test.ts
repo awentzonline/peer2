@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
-import { Box3, Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { PIONEERS } from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
@@ -84,6 +84,52 @@ test('feet stay where they are put down', () => {
   }
 });
 
+test('the upper body can aim while the legs run, in any direction', () => {
+  const person = retarget(model('people/scout_0'), model('people/moves'), 'hips');
+  const [whole, layered] = [
+    new AnimatedModel(person),
+    new AnimatedModel(person, { waist: 'spine' }),
+  ];
+  const show = (figure: AnimatedModel) => {
+    figure.update(1);
+    figure.object.updateMatrixWorld(true);
+  };
+  const turnOf = (figure: AnimatedModel, bone: string) =>
+    figure.part(bone).getWorldQuaternion(new Quaternion());
+
+  // Two halves of the same clip are that clip.
+  for (const fraction of [0.1, 0.45, 0.8]) {
+    for (const figure of [whole, layered]) {
+      figure.pose('rifle_run', fraction, 0);
+      show(figure);
+    }
+    for (const bone of ['head', 'hand_R', 'hand_L', 'foot_L']) {
+      const apart = turnOf(whole, bone).angleTo(turnOf(layered, bone));
+      expect(apart, `${bone} at ${fraction}`).toBeLessThan(0.03);
+    }
+  }
+
+  whole.pose('aim_idle', 0, 0);
+  show(whole);
+  const aim = turnOf(whole, 'hand_R');
+  layered.pose('aim_idle', 0, 0, 'upper');
+  for (const twist of [0, 1, -1]) {
+    layered.twist = twist;
+    for (const fraction of [0, 0.25, 0.5, 0.75]) {
+      layered.pose('rifle_run', fraction, 0, 'lower');
+      show(layered);
+      expect(turnOf(layered, 'hand_R').angleTo(aim)).toBeLessThan(0.03);
+    }
+  }
+  const shin = turnOf(layered, 'shin_L');
+  layered.tilt = 0.5;
+  show(layered);
+  expect(turnOf(layered, 'hand_R').angleTo(aim)).toBeCloseTo(0.5);
+  const barrel = (turn: Quaternion) => new Vector3(0, 0, 1).applyQuaternion(turn).y;
+  expect(barrel(turnOf(layered, 'hand_R'))).toBeGreaterThan(barrel(aim) + 0.4);
+  expect(turnOf(layered, 'shin_L').angleTo(shin)).toBeLessThan(0.01);
+});
+
 test('limbs come off once, whole, and with nothing else on them', () => {
   const person = retarget(model('people/pioneer_0'), model('people/moves'), 'hips');
   const figure = new AnimatedModel(person);
@@ -113,9 +159,20 @@ test('the props and the scenery are complete', () => {
   const props = ['wagon', 'wheel_front', 'wheel_rear', 'campfire', 'flag', 'sign_good', 'sign_bad'];
   const small = ['crate', 'medicine', 'grave', 'remains', 'rifle', 'knife', 'meat'];
   for (const name of [...props, ...small]) getPart(model('props'), name);
-  const plants = ['oak', 'pine', 'snowpine', 'fir', 'deadtree', 'sage', 'grass', 'cactus'];
+  const plants = [
+    'oak',
+    'pine',
+    'snowpine',
+    'fir',
+    'deadtree',
+    'sage',
+    'grass',
+    'cactus',
+    'cattail',
+    'lily',
+  ];
   const stones = ['rock_grey', 'rock_red', 'bones', 'chimney_rock', 'mesa', 'peak'];
-  for (const name of [...plants, ...stones, 'house', 'fort', 'arch']) {
+  for (const name of [...plants, ...stones, 'deadfish', 'house', 'fort', 'arch']) {
     getPart(model('scenery'), name);
   }
 });

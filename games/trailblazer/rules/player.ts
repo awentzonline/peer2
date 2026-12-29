@@ -97,7 +97,9 @@ function walk(
   working: boolean,
 ): void {
   const { aiming, carry } = player;
-  const pace = aiming ? PLAYER.aimWalk : input.sprint ? PLAYER.sprint : PLAYER.walk;
+  // Whoever hurries can aim as well, only not at full speed.
+  const [slow, fast] = aiming ? [PLAYER.aimWalk, PLAYER.walk] : [PLAYER.walk, PLAYER.sprint];
+  const pace = input.sprint ? fast : slow;
   const load = 1 - PLAYER.loadSlows * (carry / PLAYER.carry);
   const wading = 1 - Math.min(0.6, depth * 0.45);
   const speed = working ? 0 : pace * load * wading;

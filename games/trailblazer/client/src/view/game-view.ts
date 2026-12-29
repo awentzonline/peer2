@@ -275,7 +275,7 @@ export class GameView implements View {
     if (dead) return;
     if (swimming) this.#mark('drowning', pioneer);
     else if (pioneer.feral) this.#mark('desperate', pioneer);
-    else if (pioneer.sick >= 30) this.#mark('ill', pioneer);
+    else if (pioneer.sick >= ILLNESS.shows) this.#mark('ill', pioneer);
     else if (pioneer.hunger >= 75 || pioneer.thirst >= 75) this.#mark('hungry', pioneer);
   }
 

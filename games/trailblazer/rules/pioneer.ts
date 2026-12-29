@@ -173,6 +173,7 @@ function vomit(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   if (pioneer.actionTicks === Math.round(ticks / 2)) {
     for (const [other, witness] of draft.living()) {
       if (other === id || witness.action !== 'free' || witness.feral) continue;
+      if (witness.sick < ILLNESS.shows) continue;
       if (distance(witness, pioneer) > reach || draft.random(other, id + 50) > chance) continue;
       begin(witness, 'vomit');
     }
@@ -285,16 +286,35 @@ function beTowed(draft: Draft, pioneer: Pioneer, depth: number): void {
 
 /** Runs from whatever is about to kill it, towards the players. */
 function flee(draft: Draft, id: EntityId, pioneer: Pioneer): boolean {
-  const hunting = nearest(pioneer, draft.animals, 9, ({ mood, species }) => {
+  // From all of them at once, or the way out would change whenever another one is the closest.
+  let [x, z] = [0, 0];
+  const fear = (all: Iterable<[EntityId, Place]>, reach: number, beyond = reach) => {
+    for (const [, danger] of all) {
+      const far = distance(danger, pioneer);
+      // Those who are on the run already only stop when there is some way between them.
+      const fleeing = Math.abs(turn(pioneer.yaw, yawTo(danger, pioneer))) < 1;
+      if (far > (fleeing ? beyond : reach)) continue;
+      const weight = 1 / Math.max(0.5, far) ** 3;
+      x += (pioneer.x - danger.x) * weight;
+      z += (pioneer.z - danger.z) * weight;
+    }
+  };
+  const hunting = [...draft.animals].filter(([, { mood, species }]) => {
     return mood === 'hunt' || (mood === 'flee' && species === 'bison');
   });
-  const bandit = nearest(pioneer, draft.bandits, 12, ({ action }) => action !== 'dead');
-  const feral = nearest(pioneer, draft.pioneers, 7, (other, who) => other.feral && who !== id);
-  const danger = [hunting, bandit, feral]
-    .flatMap((found) => (found ? [found[1] as Place] : []))
-    .sort((a, b) => distance(a, pioneer) - distance(b, pioneer))[0];
-  if (!danger) return false;
-  const away = yawTo(danger, pioneer);
+  fear(hunting, 9, 12);
+  fear(
+    [...draft.bandits].filter(([, { action }]) => action !== 'dead'),
+    12,
+    16,
+  );
+  // Not from a neighbour, whom nobody suspects for long.
+  fear(
+    draft.living().filter(([who, other]) => other.feral && who !== id),
+    7,
+  );
+  if (x === 0 && z === 0) return false;
+  const away = Math.atan2(x, z);
   const savior = nearest(pioneer, draft.players, 50, ({ down }) => down === 0)?.[1];
   const towards = savior ? turn(away, yawTo(pioneer, savior)) : 0;
   // Never straight into the arms of the danger.
@@ -361,7 +381,10 @@ function hunt(draft: Draft, id: EntityId, pioneer: Pioneer): void {
 
 function stab(draft: Draft, pioneer: Pioneer): void {
   const prey = draft.pioneers.get(pioneer.target);
-  if (prey) pioneer.yaw += turn(pioneer.yaw, yawTo(pioneer, prey)) * 0.3;
+  if (prey && pioneer.actionTicks <= KNIFE.strikeAt && distance(prey, pioneer) > 0.8) {
+    // Lunges after them, or whoever runs would always be gone by the time the knife comes down.
+    advanceAlong(pioneer, yawTo(pioneer, prey), KNIFE.lunge);
+  } else if (prey) pioneer.yaw += turn(pioneer.yaw, yawTo(pioneer, prey)) * 0.3;
   if (pioneer.actionTicks === KNIFE.strikeAt && prey && distance(prey, pioneer) < KNIFE.reach) {
     hurtPioneer(prey, KNIFE.damage, 'neighbour');
   }

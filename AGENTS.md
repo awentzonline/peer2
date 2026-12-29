@@ -43,7 +43,8 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   that keeps 60 fps), `AnimatedModel`, `Particles` (glow or smoke), `Sounds` (one-shots and pitched
   loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts),
   `Stains` (puddles on uneven ground), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
-  model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh.
+  model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh,
+  and with a `waist` it plays one clip above it and another below, such as aiming while running.
 - `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
   and their style sheet. A game's `index.html` has to contain the elements that it looks up.
 
@@ -93,9 +94,12 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   `assets/lib/cast.py`, in the order of the names in `names.ts`.
 - Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a clip's
   timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when a stride does,
-  so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide.
+  so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide. All gaits of people start
+  with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
+- Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
+  `pond-view.ts` lays finer ground with a shore over it at each water hole.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a

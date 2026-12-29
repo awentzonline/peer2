@@ -1,4 +1,4 @@
-import { type Draft, distance, turn, walkTo, yawTo } from './draft.ts';
+import { advanceAlong, type Draft, distance, turn, yawTo } from './draft.ts';
 import type { Place, Wagon } from './entities.ts';
 import { FORT_ASIDE, FORTS, riverAt, riverX, roughness, trailZ, waterDepth } from './land.ts';
 import { STORES, TICK_RATE, TRAIN } from './tuning.ts';
@@ -102,7 +102,7 @@ export function walkWith(
   slot: number,
   narrow: boolean,
   speed: number,
-): boolean {
+): void {
   const side = slot % 2 === 0 ? 1 : -1;
   const row = Math.floor(slot / 6);
   const out = side * (narrow ? 1.9 + row * 0.35 : 2.4 + row * 1.1);
@@ -112,5 +112,11 @@ export function walkWith(
     x: wagon.x + sin(wagon.yaw) * back + cos(wagon.yaw) * out,
     z: wagon.z + cos(wagon.yaw) * back - sin(wagon.yaw) * out,
   };
-  return walkTo(person, goal, speed, 0.5);
+  const left = distance(person, goal);
+  if (left < 0.3) {
+    person.yaw += turn(person.yaw, wagon.yaw) * 0.1;
+    return;
+  }
+  // The further behind, the faster: so everybody ends up as fast as the wagon, and does not stop and go.
+  advanceAlong(person, yawTo(person, goal), Math.min(speed, 0.5 + (left - 0.3) * 2));
 }

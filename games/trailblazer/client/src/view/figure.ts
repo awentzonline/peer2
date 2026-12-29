@@ -29,8 +29,11 @@ export interface Footing {
 /** One person or animal in the picture. How fast it walks follows from where it is drawn. */
 abstract class Figure<T extends { x: number; z: number; yaw: number }> {
   readonly model: AnimatedModel;
-  /** Negative when going backwards. */
   protected speed = 0;
+  /** Where it goes, as an angle to the left of where it looks. */
+  protected way = 0;
+  protected delta = 0;
+  readonly #velocity = new THREE.Vector2();
   #yaw: number;
   #flash = 0;
   #seen = false;
@@ -49,13 +52,16 @@ abstract class Figure<T extends { x: number; z: number; yaw: number }> {
     const [x, z] = [entity.x - object.position.x, entity.z - object.position.z];
     const moved = Math.hypot(x, z);
     if (this.#seen && delta > 0 && moved < 3) {
-      const ahead = x * Math.sin(this.#yaw) + z * Math.cos(this.#yaw);
-      const speed = (ahead < moved * -0.4 ? -moved : moved) / delta;
-      this.speed += (speed - this.speed) * Math.min(1, delta * 9);
+      const now = new THREE.Vector2(x, z).divideScalar(delta);
+      this.#velocity.lerp(now, Math.min(1, delta * 9));
+      this.speed = this.#velocity.length();
     }
+    this.delta = delta;
     this.#seen = true;
     const turn = entity.yaw - this.#yaw;
     this.#yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 14));
+    const way = Math.atan2(this.#velocity.x, this.#velocity.y) - this.#yaw;
+    this.way = Math.atan2(Math.sin(way), Math.cos(way));
     object.position.set(entity.x, footing.y, entity.z);
     object.rotation.set(0, this.#yaw, 0);
     this.animate(entity, footing);
@@ -106,7 +112,7 @@ function createPerson(assets: GameAssets, who: `${'pioneer' | 'scout' | 'bandit'
     person = retarget(model, assets.moves, 'hips');
     known.set(who, person);
   }
-  return new AnimatedModel(person);
+  return new AnimatedModel(person, { waist: 'spine' });
 }
 
 /** People, whose steps are as long as their legs. */
@@ -119,8 +125,9 @@ abstract class PersonFigure<T extends { x: number; z: number; yaw: number }> ext
     this.#size = model.part('hips').position.y / average;
   }
 
-  protected go(gait: keyof typeof GAITS): void {
-    this.model.play(gait, this.speed / (GAITS[gait] * this.#size), 0.2);
+  protected go(gait: keyof typeof GAITS, half?: 'lower', direction = 1): void {
+    const rate = (direction * this.speed) / (GAITS[gait] * this.#size);
+    this.model.play(gait, rate, 0.2, { half, inStep: true });
   }
 }
 
@@ -145,6 +152,7 @@ function giveTo(model: AnimatedModel, prop: THREE.Object3D): void {
 export class PlayerFigure extends PersonFigure<Player> {
   readonly #meat: THREE.Object3D;
   readonly #rifle: THREE.Object3D;
+  #back = false;
 
   constructor(assets: GameAssets, player: Player, id: number) {
     const model = createPerson(assets, `scout_${(id - 1) % SCOUTS}`);
@@ -161,20 +169,58 @@ export class PlayerFigure extends PersonFigure<Player> {
   }
 
   protected animate(player: Player, { depth }: Footing): void {
-    const { model, speed } = this;
+    const { model } = this;
     this.#meat.visible = player.carry > 0;
     this.#meat.scale.setScalar(0.5 + player.carry / 160);
-    if (player.down > 0) return model.pose('dead', player.down / 26);
-    if (depth > PLAYER.swimDepth) return model.play('swept', 0.7);
-    if (player.strike > 0) return model.pose('strike', player.strike / BUTT.ticks);
-    if (player.task !== 'none' && player.work > 1) return model.play('work');
+    const busy = player.task !== 'none' && player.work > 1;
+    if (player.down > 0 || depth > PLAYER.swimDepth || busy) {
+      this.#face(0, 0, 1);
+      if (player.down > 0) return model.pose('dead', player.down / 26);
+      return busy ? model.play('work') : model.play('swept', 0.7);
+    }
+    const aims = player.aiming || player.cooldown > 0;
+    const legs = this.#walk(player.aiming, aims && player.strike === 0 ? player.pitch : 0);
+
+    // What the arms do, whatever the legs do.
     const since = RIFLE.cooldownTicks - player.cooldown;
-    if (player.cooldown > 0 && since < 12) return model.pose('shoot', since / 12, 0.03);
-    if (player.reload > 0) return model.pose('reload', 1 - player.reload / RIFLE.reloadTicks, 0.1);
-    const pace = Math.abs(speed);
-    if (player.aiming) return pace > 0.4 ? this.go('aim_walk') : model.play('aim_idle');
-    if (pace < 0.4) return model.play('rifle_idle');
-    this.go(pace > 6 ? 'rifle_sprint' : pace > 2.6 ? 'rifle_run' : 'rifle_walk');
+    if (player.strike > 0) {
+      const half = legs === 'rifle_idle' ? undefined : 'upper';
+      return model.pose('strike', player.strike / BUTT.ticks, 0.06, half);
+    }
+    if (player.cooldown > 0 && since < 12) return model.pose('shoot', since / 12, 0.03, 'upper');
+    if (player.reload > 0)
+      return model.pose('reload', 1 - player.reload / RIFLE.reloadTicks, 0.1, 'upper');
+    if (aims) return model.play('aim_idle', 1, 0.12, { half: 'upper' });
+    if (legs === 'rifle_idle') model.play(legs, 1, 0.25);
+    else this.go(legs);
+  }
+
+  /** Lets the legs go where the player goes, also sideways and backwards, and tells how. */
+  #walk(
+    aiming: boolean,
+    pitch: number,
+  ): 'rifle_idle' | 'rifle_walk' | 'rifle_run' | 'rifle_sprint' {
+    const { model, speed, way } = this;
+    if (speed < 0.4) {
+      this.#back = false;
+      this.#face(0, pitch, this.delta * 10);
+      model.play(aiming ? 'aim_idle' : 'rifle_idle', 1, 0.2, { half: 'lower' });
+      return 'rifle_idle';
+    }
+    // Backwards rather than with the hips turned all the way round.
+    this.#back = Math.abs(way) > (this.#back ? 1.4 : 1.8);
+    const turned = this.#back ? way - Math.sign(way) * Math.PI : way;
+    this.#face(THREE.MathUtils.clamp(turned, -1.2, 1.2), pitch, this.delta * 10);
+    const gait = speed > 6 ? 'rifle_sprint' : speed > 2.6 ? 'rifle_run' : 'rifle_walk';
+    const slow = aiming && gait === 'rifle_walk';
+    this.go(slow ? 'aim_walk' : gait, 'lower', this.#back ? -1 : 1);
+    return gait;
+  }
+
+  #face(twist: number, tilt: number, share: number): void {
+    const { model } = this;
+    model.twist += (twist - model.twist) * Math.min(1, share);
+    model.tilt += (tilt - model.tilt) * Math.min(1, share);
   }
 }
 
@@ -183,6 +229,8 @@ export class PioneerFigure extends PersonFigure<Pioneer> {
   /** Somebody's. */
   readonly #snack: THREE.Object3D;
   readonly #phase = Math.random() * 0.3;
+  #hurries = false;
+  #flees = false;
   /** Around the fire people sit down. */
   camping = false;
 
@@ -200,8 +248,7 @@ export class PioneerFigure extends PersonFigure<Pioneer> {
   }
 
   protected animate(pioneer: Pioneer): void {
-    const { model } = this;
-    const speed = Math.abs(this.speed);
+    const { model, speed } = this;
     const { action, actionTicks, feral, sick, hunger, thirst } = pioneer;
     this.#knife.visible = (feral && action !== 'eat') || action === 'stab';
     this.#snack.visible = action === 'eat';
@@ -210,7 +257,10 @@ export class PioneerFigure extends PersonFigure<Pioneer> {
     // Unless it is gone.
     if (head.scale.x > 0.01) head.scale.setScalar(swellingOf(pioneer));
     if (action === 'dead' || action === 'stunned') return model.pose('dead', actionTicks / 24);
-    if (action === 'stab') return model.pose('stab', actionTicks / KNIFE.ticks);
+    if (action === 'stab') {
+      if (speed > 0.6) this.go('stalk', 'lower');
+      return model.pose('stab', actionTicks / KNIFE.ticks, 0.06, speed > 0.6 ? 'upper' : undefined);
+    }
     if (action === 'eat') return model.play('eat', EAT_TICKS / 100);
     if (action === 'drink') return model.play('drink');
     if (action === 'vomit') return model.pose('vomit', actionTicks / ILLNESS.vomit.ticks, 0.12);
@@ -219,9 +269,12 @@ export class PioneerFigure extends PersonFigure<Pioneer> {
     if (action === 'swept' || action === 'towed') return model.play('swept');
     // Not all in step.
     if (speed < 0.35) return model.play(this.camping ? 'sit' : 'idle', 0.85 + this.#phase);
-    if (speed > 3.55) return this.go(feral ? 'stalk' : 'panic');
+    // Not back and forth between two ways to go at the speed where one ends and the other begins.
+    this.#flees = speed > (this.#flees ? 3.5 : 3.75);
+    if (this.#flees) return this.go(feral ? 'stalk' : 'panic');
     const weak = sick >= 40 || hunger >= 85 || thirst >= 85;
-    this.go(weak ? 'weary' : speed > 2.8 ? 'jog' : 'walk');
+    this.#hurries = speed > (this.#hurries ? 2.4 : 3);
+    this.go(weak ? 'weary' : this.#hurries ? 'jog' : 'walk');
   }
 }
 
@@ -229,7 +282,13 @@ export class PioneerFigure extends PersonFigure<Pioneer> {
 function complexionOf({ sick, tasted, cause }: Pioneer): string {
   if (cause === 'cold') return '#9cc4ff';
   if (tasted) return '#ffb3a4';
-  return sick >= 60 ? '#bfe67a' : sick >= 30 ? '#d8efae' : '#ffffff';
+  return sick >= 60
+    ? '#bfe67a'
+    : sick >= 30
+      ? '#d8efae'
+      : sick >= ILLNESS.shows
+        ? '#ecf6d4'
+        : '#ffffff';
 }
 
 export class BanditFigure extends PersonFigure<Bandit> {

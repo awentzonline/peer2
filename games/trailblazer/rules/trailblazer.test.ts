@@ -437,6 +437,45 @@ describe('dangers', () => {
     );
   });
 
+  test('whoever is well again stops at once, and nobody well joins in', () => {
+    const scene = new Scene().alone();
+    const id = scene.one({ x: 61, z: 60, sick: 50, ailment: 'dysentery', action: 'free' });
+    scene.edit(JOURNEY, { medicine: 1 }).run(24, { use: true });
+    scene.edit(id, { action: 'squat', actionTicks: 0 }).run(11, { use: true });
+    expect(scene.get<Pioneer>(id)).toMatchObject({ sick: 0, action: 'free' });
+
+    const crowd = new Scene();
+    const [ill = 0] = [...crowd.world].flatMap(([one, { kind }]) =>
+      kind === 'pioneer' ? one : [],
+    );
+    for (let i = 0; i < 40; i++) {
+      crowd.edit(ill, { sick: 50, health: 100, action: 'vomit', actionTicks: 30 }).run(20);
+      for (const [other, entity] of crowd.world) {
+        if (entity.kind !== 'pioneer' || other === ill || entity.sick >= ILLNESS.shows) continue;
+        expect(entity.action).not.toMatch(/vomit|squat|cough/);
+      }
+    }
+  });
+
+  test('people keep up with their wagon at an even pace', () => {
+    const scene = new Scene().edit(1, { x: 60, z: 4 }).run(2, { flag: true });
+    scene.edit(1, { x: 20, z: -30 }).run(14 * TICK_RATE);
+    const speeds = new Map<EntityId, number[]>();
+    for (let i = 0; i < 60; i++) {
+      const last = scene.world;
+      scene.run(1);
+      for (const [id, now] of scene.pioneers) {
+        if (now.action !== 'free') continue;
+        const speed = distance(now, last.get(id) as Pioneer) * TICK_RATE;
+        speeds.set(id, [...(speeds.get(id) ?? []), speed]);
+      }
+    }
+    for (const list of speeds.values()) {
+      expect(Math.min(...list)).toBeGreaterThan(2);
+      expect(Math.max(...list) - Math.min(...list)).toBeLessThan(0.7);
+    }
+  });
+
   test('a player who is down wakes up at the wagons', () => {
     const scene = new Scene().alone();
     const bear = scene.animal('bear', 62, 60);
@@ -459,7 +498,7 @@ describe('hunger', () => {
     const eaten = scene.pioneers.filter(([, { eaten }]) => eaten);
     expect(eaten.length).toBeGreaterThan(0);
     expect(scene.pioneers.some(([, { cause }]) => cause === 'neighbour')).toBe(true);
-    expect(scene.living.some(([, { tasted }]) => tasted)).toBe(true);
+    expect(scene.pioneers.some(([, { tasted }]) => tasted)).toBe(true);
   });
 
   test('with food, they do not', () => {

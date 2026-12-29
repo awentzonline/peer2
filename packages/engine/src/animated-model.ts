@@ -2,19 +2,36 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
+export interface MoveOptions {
+  /** With a waist, the two halves of the body can do different things. Without this, both do it. */
+  half?: Half | undefined;
+  /** For ways to walk that all start with the same foot: goes on from the same moment of the step. */
+  inStep?: boolean;
+}
+type Half = 'upper' | 'lower';
+
 /**
  * One character on the stage: a copy of a loaded model with its own pose and materials.
  * Clips either `play` by themselves, or follow the game's own clock through `pose`, which keeps
  * what is seen in step with what the rules say.
+ *
+ * With a `waist`, the bone where the upper body begins, legs can run while the arms aim. The upper
+ * body then faces where its own clip wants it to, however the hips turn below it.
  */
 export class AnimatedModel {
   readonly object: THREE.Object3D;
   readonly #mixer: THREE.AnimationMixer;
   readonly #actions = new Map<string, THREE.AnimationAction>();
   readonly #materials: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
-  #current: THREE.AnimationAction | undefined;
+  readonly #current: Partial<Record<Half, THREE.AnimationAction>> = {};
+  #stepping = false;
+  readonly #waist: Waist | undefined;
+  /** Turns the legs to the left, by this angle, below an upper body that stays as it is. */
+  twist = 0;
+  /** Lets the upper body look up, by this angle. */
+  tilt = 0;
 
-  constructor(model: Pick<GLTF, 'scene' | 'animations'>) {
+  constructor(model: Pick<GLTF, 'scene' | 'animations'>, { waist }: { waist?: string } = {}) {
     this.object = clone(model.scene);
     const copies = new Map<THREE.Material, THREE.Material>();
     this.object.traverse((child) => {
@@ -31,28 +48,34 @@ export class AnimatedModel {
       if (standard || copy instanceof THREE.MeshLambertMaterial) this.#materials.push(copy);
     }
     this.#mixer = new THREE.AnimationMixer(this.object);
+    if (waist) this.#waist = new Waist(this.object, this.part(waist));
     for (const clip of model.animations) {
-      this.#actions.set(clip.name, this.#mixer.clipAction(clip));
+      const { lower, upper } = this.#waist ? halvesOf(clip, this.#waist) : { lower: clip };
+      this.#actions.set(`lower ${clip.name}`, this.#mixer.clipAction(lower));
+      if (upper) this.#actions.set(`upper ${clip.name}`, this.#mixer.clipAction(upper));
     }
   }
 
   /** Repeats a clip, `speed` times as fast as it was made. */
-  play(clip: string, speed = 1, fadeSeconds = 0.15): void {
-    const action = this.#switchTo(clip, fadeSeconds);
-    action.paused = false;
-    action.timeScale = speed;
+  play(clip: string, speed = 1, fadeSeconds = 0.15, options: MoveOptions = {}): void {
+    for (const action of this.#switchTo(clip, fadeSeconds, options)) {
+      action.paused = false;
+      action.timeScale = speed;
+    }
   }
 
   /** Shows one moment of a clip; `fraction` is from 0 to 1. */
-  pose(clip: string, fraction: number, fadeSeconds = 0.06): void {
-    const action = this.#switchTo(clip, fadeSeconds);
-    action.paused = true;
-    // The very end of a repeating clip would show its start.
-    action.time = THREE.MathUtils.clamp(fraction, 0, 0.999) * action.getClip().duration;
+  pose(clip: string, fraction: number, fadeSeconds = 0.06, half?: Half): void {
+    for (const action of this.#switchTo(clip, fadeSeconds, { half })) {
+      action.paused = true;
+      // The very end of a repeating clip would show its start.
+      action.time = THREE.MathUtils.clamp(fraction, 0, 0.999) * action.getClip().duration;
+    }
   }
 
   update(delta: number): void {
     this.#mixer.update(delta);
+    this.#waist?.turn(this.twist, this.tilt);
   }
 
   /** Lets the whole model glow, for example for a moment when it is hit. */
@@ -103,20 +126,102 @@ export class AnimatedModel {
     });
   }
 
-  #switchTo(clip: string, fadeSeconds: number): THREE.AnimationAction {
-    const next = this.#actions.get(clip);
-    if (!next) {
-      throw new Error(`No clip "${clip}", only: ${[...this.#actions.keys()].join(', ')}`);
-    }
-    if (next === this.#current) return next;
-    next.reset().play();
-    if (this.#current) {
-      next.setEffectiveWeight(1);
-      this.#current.crossFadeTo(next, fadeSeconds, false);
-    }
-    this.#current = next;
-    return next;
+  #switchTo(clip: string, fadeSeconds: number, options: MoveOptions): THREE.AnimationAction[] {
+    const { half, inStep = false } = options;
+    const halves: Half[] = this.#waist ? (half ? [half] : ['lower', 'upper']) : ['lower'];
+    return halves.map((one) => {
+      const next = this.#actions.get(`${one} ${clip}`);
+      if (!next) {
+        const known = [...this.#actions.keys()].filter((name) => name.startsWith(one));
+        throw new Error(`No clip "${clip}", only: ${known.join(', ')}`);
+      }
+      const current = this.#current[one];
+      const legs = this.#current.lower;
+      const moment = inStep && this.#stepping && legs ? legs.time / legs.getClip().duration : 0;
+      if (one === 'lower') this.#stepping = inStep;
+      if (next === current) return next;
+      next.reset().play();
+      next.time = moment * next.getClip().duration;
+      if (current) {
+        next.setEffectiveWeight(1);
+        current.crossFadeTo(next, fadeSeconds, false);
+      }
+      this.#current[one] = next;
+      return next;
+    });
   }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
+
+/** Where the upper body meets the lower one. */
+class Waist {
+  readonly bone: THREE.Object3D;
+  /** The bones from the first one down to the waist, which belong to the lower body. */
+  readonly above: THREE.Object3D[] = [];
+  /** Clips turn this in place of the waist: how that is turned in the end, whatever the hips do. */
+  readonly wish = new THREE.Object3D();
+  readonly #ground: THREE.Object3D;
+  readonly #rest: THREE.Quaternion;
+  readonly #turn = new THREE.Quaternion();
+  readonly #lift = new THREE.Quaternion();
+
+  constructor(object: THREE.Object3D, bone: THREE.Object3D) {
+    this.bone = bone;
+    let ground = bone.parent;
+    for (; ground instanceof THREE.Bone; ground = ground.parent) this.above.unshift(ground);
+    this.#ground = ground ?? object;
+    this.#rest = this.#ground.quaternion.clone();
+    this.wish.name = `${bone.name}_wish`;
+    object.add(this.wish);
+  }
+
+  turn(twist: number, tilt: number): void {
+    this.#turn.setFromAxisAngle(UP, twist);
+    this.#ground.quaternion.copy(this.#rest).multiply(this.#turn);
+    for (const bone of this.above) this.#turn.multiply(bone.quaternion);
+    this.#lift.setFromAxisAngle(ACROSS, -tilt);
+    this.bone.quaternion
+      .copy(this.#turn)
+      .invert()
+      .multiply(this.#lift)
+      .multiply(this.wish.quaternion);
+  }
+}
+
+const split = new WeakMap<THREE.AnimationClip, Record<Half, THREE.AnimationClip>>();
+
+/** One clip for the legs and one for what is above the waist. All models of a kind share them. */
+function halvesOf(clip: THREE.AnimationClip, waist: Waist): Record<Half, THREE.AnimationClip> {
+  const known = split.get(clip);
+  if (known) return known;
+  const names = new Set<string>();
+  waist.bone.traverse(({ name }) => void names.add(name));
+  const isUpper = ({ name }: THREE.KeyframeTrack) => names.has(name.split('.')[0] ?? '');
+  const own = `${waist.bone.name}.quaternion`;
+  const chain = [...waist.above, waist.bone].map((bone) => {
+    const track = clip.tracks.find(({ name }) => name === `${bone.name}.quaternion`);
+    if (!track) return { times: [0], at: () => bone.quaternion };
+    const curve = new THREE.QuaternionLinearInterpolant(track.times, track.values, 4);
+    const at = (time: number) => new THREE.Quaternion().fromArray(curve.evaluate(time));
+    return { times: [...track.times], at };
+  });
+  const times = [...new Set(chain.flatMap((bone) => bone.times))].sort((a, b) => a - b);
+  const turns = times.flatMap((time) => {
+    const total = new THREE.Quaternion();
+    for (const bone of chain) total.multiply(bone.at(time));
+    return total.toArray();
+  });
+  const wish = new THREE.QuaternionKeyframeTrack(`${waist.wish.name}.quaternion`, times, turns);
+  const make = (tracks: THREE.KeyframeTrack[]) =>
+    new THREE.AnimationClip(clip.name, clip.duration, tracks);
+  const halves = {
+    lower: make(clip.tracks.filter((track) => !isUpper(track))),
+    upper: make([...clip.tracks.filter((track) => isUpper(track) && track.name !== own), wish]),
+  };
+  split.set(clip, halves);
+  return halves;
 }
 
 const rooms = new WeakMap<THREE.BufferGeometry, THREE.Sphere>();

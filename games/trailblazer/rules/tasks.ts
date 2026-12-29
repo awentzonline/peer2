@@ -1,7 +1,8 @@
 import type { EntityId } from '@peer/net';
 import { type Draft, distance, hasTasted, nearest } from './draft.ts';
 import type { Pioneer, Player, Task } from './entities.ts';
-import { PIONEER, PLAYER, SPECIES, STORES, TASK_TICKS } from './tuning.ts';
+import { begin } from './pioneer.ts';
+import { ILLNESS, PIONEER, PLAYER, SPECIES, STORES, TASK_TICKS } from './tuning.ts';
 
 export interface Job {
   task: Exclude<Task, 'none'>;
@@ -33,7 +34,9 @@ export function jobFor(draft: Draft, id: EntityId, player: Player): Job | undefi
     [
       'cure',
       () =>
-        journey.medicine > 0 ? person(2.4, ({ sick, feral }) => sick >= 15 && !feral) : undefined,
+        journey.medicine > 0
+          ? person(2.4, ({ sick, feral }) => sick >= ILLNESS.shows && !feral)
+          : undefined,
     ],
     ['store', () => (player.carry > 0 ? nearest(player, draft.wagons, 4.5)?.[0] : undefined)],
     [
@@ -97,6 +100,8 @@ function finish(draft: Draft, id: EntityId, player: Player, { task, target }: Jo
   } else if (task === 'cure' && pioneer) {
     journey.medicine--;
     pioneer.sick = 0;
+    // It helps at once, also those who are in the middle of something.
+    if (['vomit', 'squat', 'cough'].includes(pioneer.action)) begin(pioneer, 'free');
   } else if (task === 'store') {
     journey.food = Math.min(STORES.food.most, journey.food + player.carry);
     player.hauled += player.carry;

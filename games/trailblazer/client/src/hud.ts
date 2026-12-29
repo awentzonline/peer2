@@ -3,6 +3,7 @@ import {
   Draft,
   distance,
   flagToRemove,
+  ILLNESS,
   isCamp,
   isNight,
   JOURNEY,
@@ -93,7 +94,7 @@ export class Hud {
     };
     this.#troubles.textContent = [
       ...count(({ feral }) => feral, 'desperate'),
-      ...count(({ sick }) => sick > 0, 'ill'),
+      ...count(({ sick }) => sick >= ILLNESS.shows, 'ill'),
       ...count(({ hunger }) => hunger >= 60, 'hungry'),
       ...count(({ thirst }) => thirst >= 60, 'thirsty'),
     ].join(' · ');

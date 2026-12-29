@@ -82,19 +82,21 @@ export const PIONEER = {
 
 /** What the ill do besides falling behind. Chances are per second. */
 export const ILLNESS = {
+  /** From here on it shows, and medicine helps. Below, nobody would know that they are not well yet. */
+  shows: 15,
   vomit: { ticks: seconds(2.5), from: 30, chance: 0.025 },
-  cough: { ticks: seconds(1.6), from: 12, chance: 0.045 },
+  cough: { ticks: seconds(1.6), from: 15, chance: 0.045 },
   /** The other way out: mostly dysentery, which is known for it. */
   squat: { ticks: seconds(3), from: 15, chance: { dysentery: 0.035, cholera: 0.015, venom: 0 } },
   /** Better out than in, but it makes thirsty. */
   ...{ relief: 10, dries: 4 },
-  /** Those who have to watch from this close may lose their own meal. */
+  /** The ill who have to watch from this close may lose their own meal. */
   disgust: { reach: 3, chance: 0.14 },
   /** How far a cough carries, and how often it makes somebody ill. */
   spray: { reach: 3, chance: 0.01 },
 } as const;
 
-export const KNIFE = { ticks: 30, strikeAt: 12, damage: 24, reach: 1.5 } as const;
+export const KNIFE = { ticks: 30, strikeAt: 12, damage: 24, reach: 1.5, lunge: 1.2 } as const;
 export const EAT_TICKS = seconds(3.5);
 export const DRINK_TICKS = seconds(2.5);
 
