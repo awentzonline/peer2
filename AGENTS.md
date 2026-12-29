@@ -95,7 +95,7 @@ dataclass, and turns up in the designer by itself.
 `games/trailblazer` is Trailblazer, a co-op trek along the Oregon Trail in third person:
 
 - `rules`: x runs west along the trail, z north. `land.ts` is the country: a function of the place
-  and the journey's `seed`, so only the seed travels. `journey.ts` has phases and trouble, `train.ts`
+  and the journey's `seed`, so only the seed travels. `setOut` picks it, before anybody can scout ahead. `journey.ts` has phases and trouble, `train.ts`
   the wagons, `pioneer.ts` the needs and despair of the 24 NPCs, `harm.ts` everything that hurts,
   `tasks.ts` what holding E does; the HUD asks the same `jobFor` for its prompt.
 - `rules/solid.ts` makes wagons and forts solid, also for bullets (`bulletReach`). Whoever walks somewhere uses `walkTo` or `wayAlong`,
@@ -125,8 +125,9 @@ dataclass, and turns up in the designer by itself.
   with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
 - Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
-  `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: a few
-  milliseconds per frame when a party sets out, or the first flag would stop the game for half a second.
+  `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: at
+  once for whoever enters a room, which takes half a second, and a few milliseconds per frame when another
+  party gathers in Missouri after a journey.
   `pond-view.ts` lays finer ground with a shore over it at each water hole.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
@@ -150,7 +151,8 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 
 - Whatever a second game could use goes in `packages`, the rest in the game's own folder.
 - Game logic goes in the game's `rules`. `step` must be pure, and random only through
-  `Draft.random`: clients run it again to correct predictions. World states are immutable once created.
+  `Draft.random`: clients run it again to correct predictions. Only `join`, which runs once and on
+  the host, may use `Math.random`, as Trailblazer does for its first country. World states are immutable once created.
 - `step` must not depend on the order of the entities: hosts and clients store them differently. Sort
   first when the order matters, as the derby does before it resolves crashes.
 - The rules never announce events: `view/game-view.ts` finds out what happened by comparing entities

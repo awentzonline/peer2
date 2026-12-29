@@ -1,7 +1,8 @@
 import { advance } from '@peer/net';
-import { Draft } from '../rules/draft.ts';
+import { Draft, JOURNEY } from '../rules/draft.ts';
 import type { Input, World } from '../rules/entities.ts';
 import { game } from '../rules/game.ts';
+import { setOut } from '../rules/journey.ts';
 import { scout } from '../rules/scout.ts';
 import { TICK_RATE } from '../rules/tuning.ts';
 
@@ -13,6 +14,10 @@ const [players = 1, run = 1, minutes = 22] = process.argv.slice(2).map(Number);
 
 let world: World = new Map();
 for (let id = 1; id <= players; id++) world = game.join(world, id);
+// The same run always leads through the same country.
+const start = new Draft(world, run * 1000);
+setOut(start, start.random(JOURNEY));
+world = start.finish();
 const started = performance.now();
 const marks: string[] = [];
 let draft = new Draft(world, 0);

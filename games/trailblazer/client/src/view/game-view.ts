@@ -175,7 +175,7 @@ export class GameView implements View {
     this.#lantern.intensity = this.#sky.darkness * 16;
   }
 
-  #travelTo({ seed }: Journey): void {
+  #travelTo({ seed, phase }: Journey): void {
     // Only now, when the new one has been drawn: what both use would have to be made again.
     this.#lastLand?.dispose();
     this.#lastLand = undefined;
@@ -185,10 +185,10 @@ export class GameView implements View {
       this.#gore.clear();
     }
     if (!this.#nextLand) return;
-    // Whoever sets out from Missouri has the first differences far ahead. All others see them.
-    const before = this.#before.get(JOURNEY);
-    const settingOut = this.#landView.land.seed === 0 && before?.kind === 'journey';
-    if (!this.#nextLand.build(settingOut ? BUILD_MS : undefined)) return;
+    // A party that is back in Missouri after a journey has the first differences far ahead. Whoever
+    // has just come into the room could be anywhere, and waits for the country.
+    const isBack = phase === 'muster' && this.#before.has(JOURNEY);
+    if (!this.#nextLand.build(isBack ? BUILD_MS : undefined)) return;
     this.#lastLand = this.#landView;
     this.#lastLand.object.removeFromParent();
     this.#landView = this.#nextLand;

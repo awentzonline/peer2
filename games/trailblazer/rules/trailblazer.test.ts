@@ -48,7 +48,7 @@ class Scene {
 
   constructor(players = 1) {
     for (let id = 1; id <= players; id++) this.world = game.join(this.world, id);
-    this.edit(JOURNEY, { phase: 'travel', quiet: 4000 });
+    this.edit(JOURNEY, { phase: 'travel', seed: 0, quiet: 4000 });
   }
 
   run(ticks: number, input: Partial<Input> = {}): this {
@@ -210,13 +210,14 @@ describe('wagons', () => {
   });
 
   test('wait in Missouri until somebody plants a flag, then follow it', () => {
-    const scene = new Scene().edit(JOURNEY, { phase: 'muster' }).run(60);
-    expect(scene.journey).toMatchObject({ phase: 'muster', seed: 0, clock: 0 });
+    const scene = new Scene().edit(JOURNEY, { phase: 'muster', seed: 7 }).run(60);
+    expect(scene.journey).toMatchObject({ phase: 'muster', clock: 0 });
     scene.edit(1, { x: 45, z: 4 }).run(2, { flag: true });
     expect(scene.journey.flags).toHaveLength(1);
     scene.run(1);
     expect(scene.journey.phase).toBe('travel');
-    expect(scene.journey.seed).toBeGreaterThan(0);
+    // The country is still the one that they have seen.
+    expect(scene.journey.seed).toBe(7);
     scene.edit(JOURNEY, { quiet: 4000 }).run(18 * TICK_RATE);
     const [lead] = scene.all<Wagon>('wagon');
     expect(lead && distance(lead[1], { x: 45, z: 4 })).toBeLessThan(5);
@@ -652,6 +653,13 @@ describe('hunger', () => {
 });
 
 describe('journey', () => {
+  test('every new room gets a country of its own, which later players share', () => {
+    const seedOf = (world: World) => (world.get(JOURNEY) as Journey).seed;
+    const rooms = Array.from({ length: 20 }, () => game.join(new Map(), 1));
+    expect(new Set(rooms.map(seedOf)).size).toBeGreaterThan(10);
+    for (const room of rooms) expect(seedOf(game.join(room, 2))).toBe(seedOf(room));
+  });
+
   test('ends in Oregon, or when nobody is left, and another party sets out', () => {
     const scene = new Scene();
     const [[lead]] = scene.all<Wagon>('wagon') as [[EntityId, Wagon]];
@@ -659,6 +667,7 @@ describe('journey', () => {
     expect(scene.journey.phase).toBe('arrived');
     scene.run(30 * TICK_RATE);
     expect(scene.journey).toMatchObject({ phase: 'muster', day: 1 });
+    expect(scene.journey.seed).toBeGreaterThan(0);
     expect(scene.living).toHaveLength(PIONEERS);
 
     scene.edit(JOURNEY, { phase: 'travel' }).editAll('pioneer', { action: 'dead', cause: 'cold' });

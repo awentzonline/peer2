@@ -49,13 +49,12 @@ export function runJourney(draft: Draft): void {
   const { journey, lead } = draft;
   journey.ticks = Math.min(1023, journey.ticks + 1);
   if (journey.phase === 'arrived' || journey.phase === 'lost') {
-    if (journey.ticks >= EPILOGUE_TICKS) setOut(draft);
+    // The moment that a journey ends is as random as it gets.
+    if (journey.ticks >= EPILOGUE_TICKS) setOut(draft, draft.random(JOURNEY));
     return;
   }
   if (journey.phase === 'muster') {
     if (journey.flags.length === 0) return;
-    // The moment somebody decides to go is as random as it gets.
-    journey.seed = 1 + Math.floor(draft.random(JOURNEY) * 65_534);
     journey.phase = 'travel';
     journey.ticks = 0;
     journey.quiet = seconds(25);
@@ -233,15 +232,19 @@ function forget(draft: Draft): void {
   for (const [id, crate] of draft.crates) if (isLost(crate)) draft.crates.delete(id);
 }
 
-/** Puts a new party on the road: at the very start, and after each journey. */
-export function setOut(draft: Draft): void {
+/**
+ * Puts a new party on the road: at the very start, and after each journey. `chance`, from 0 to 1,
+ * decides on the country right away, as scouts may look around before they plant the first flag.
+ */
+export function setOut(draft: Draft, chance: number): void {
   const { journey } = draft;
   const everything: Map<EntityId, unknown>[] = [
     ...[draft.pioneers, draft.wagons, draft.animals, draft.bandits, draft.crates],
   ];
   for (const kind of everything) kind.clear();
   Object.assign(journey, {
-    ...{ phase: 'muster', ticks: 0, seed: 0, clock: 0, day: 1, flags: [], halted: 0 },
+    ...{ phase: 'muster', ticks: 0, clock: 0, day: 1, flags: [], halted: 0 },
+    seed: 1 + Math.floor(chance * 65_534),
     ...{ food: STORES.food.start, water: STORES.water.start, medicine: STORES.medicine.start },
     ...{ fire: { x: 2, z: 7 }, tasted: 0, visited: 0, quiet: 0 },
   });

@@ -46,7 +46,9 @@ export const game: Game<Input, Entity, string, ChatMessage> = {
 
   join(world, id) {
     const draft = new Draft(world, 0);
-    if (!world.has(JOURNEY)) setOut(draft);
+    // Only the host lets players in, and just once, so this may be truly random. It has to be: the
+    // ticks of every new room start at 0.
+    if (!world.has(JOURNEY)) setOut(draft, Math.random());
     draft.players.set(id, createPlayer(draft, id));
     return draft.finish();
   },
