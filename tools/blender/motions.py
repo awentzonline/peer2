@@ -195,14 +195,18 @@ def add_common(motions):
                             sway=0.045, tilt=6, toes=12, out=0.09), loop=True)  # fmt: skip
 
     def terrified(t, pose):
+        # Each hand draws ovals in the air on its own side, beside the head and above it.
         spin = lambda shift: wave(t, shift, 2)  # noqa: E731
-        return merge(pose, {
-            "arm_L": (-148 + 22 * spin(0), 0, 24 + 16 * spin(0.12)), "arm_R": (-148 + 22 * spin(0.25), 0, -24 - 16 * spin(0.37)),
-            "fore_L": (-42 + 26 * spin(0.1), 0, 0), "fore_R": (-42 + 26 * spin(0.35), 0, 0),
-            "hand_L": (24 * spin(0.2), 0, 0), "hand_R": (24 * spin(0.45), 0, 0),
+        pose = merge(pose, {
+            "arm_L": (-15, 0, 140), "arm_R": (-15, 0, -140), "fore_L": (-45, 0, 0), "fore_R": (-45, 0, 0),
+            "hand_L": (22 * spin(0.2), 0, 14 * spin(0.05)), "hand_R": (22 * spin(0.38), 0, -14 * spin(0.23)),
             "spine": (2, pose["spine"][1], 6 * wave(t, 0.1)), "head": (-12, 12 * wave(t, 0.2), 6 * wave(t, 0.05)),
             "jaw": 34 + 6 * spin(0), "goggle": 0.014, "lids": -14,
         })  # fmt: skip
+        for side, out, late in (("L", 1, 0), ("R", -1, 0.18)):
+            goal = (out * (0.4 + 0.1 * spin(late)), 0.7 + 0.15 * spin(late + 0.125), 0.04 + 0.08 * spin(late + 0.06))
+            pose = grasp(pose, side, goal, "chest")
+        return pose
 
     clip("panic", 17, going(RUN, 17, terrified, stride=2.4, lift=0.24, out=0.09, toes=16), loop=True)
 

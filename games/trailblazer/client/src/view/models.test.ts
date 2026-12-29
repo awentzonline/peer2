@@ -92,6 +92,25 @@ test('feet stay where they are put down', () => {
   }
 });
 
+test('whoever runs in terror waves both arms beside and above the head, not in the face', () => {
+  for (const name of PEOPLE) {
+    const figure = new AnimatedModel(retarget(model(name), model('people/moves'), 'hips'));
+    const at = (part: string) => {
+      const place = figure.part(part).getWorldPosition(new Vector3());
+      return figure.part('chest').worldToLocal(place);
+    };
+    for (let i = 0; i < 17; i++) {
+      figure.pose('panic', i / 17, 0);
+      figure.update(1);
+      figure.object.updateMatrixWorld(true);
+      const [left, right, head] = [at('hand_L'), at('hand_R'), at('head')];
+      expect(left.x - head.x, `${name} at ${i}`).toBeGreaterThan(0.18);
+      expect(head.x - right.x, `${name} at ${i}`).toBeGreaterThan(0.18);
+      expect(Math.min(left.y, right.y), `${name} at ${i}`).toBeGreaterThan(head.y);
+    }
+  }
+});
+
 test('the upper body can aim while the legs run, in any direction', () => {
   const person = retarget(model('people/scout_0'), model('people/moves'), 'hips');
   const [whole, layered] = [
