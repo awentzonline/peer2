@@ -79,7 +79,10 @@ const pioneer = struct({
   yaw: heading,
   /** Who it is: decides name and looks. */
   slot: uint(5),
-  action: oneOf('free', 'drink', 'stab', 'eat', 'swept', 'towed', 'stunned', 'dead'),
+  action: oneOf(
+    ...(['free', 'drink', 'stab', 'eat', 'swept', 'towed', 'stunned', 'dead'] as const),
+    ...(['vomit', 'cough'] as const),
+  ),
   actionTicks: uint(11),
   health: percent,
   hunger: percent,

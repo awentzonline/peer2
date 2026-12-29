@@ -6,6 +6,7 @@ import {
   type Entity,
   groundHeight,
   hasTasted,
+  ILLNESS,
   type Input,
   isCamp,
   JOURNEY,
@@ -32,6 +33,7 @@ import {
   PioneerFigure,
   PlayerFigure,
 } from './figure.ts';
+import { Gore } from './gore.ts';
 import { LandView } from './land-view.ts';
 import { Markers } from './markers.ts';
 import { Sky } from './sky.ts';
@@ -46,8 +48,6 @@ export interface Stage {
 
 type AnyFigure = PlayerFigure | PioneerFigure | BanditFigure | AnimalFigure;
 const HEARING = 90;
-/** Animals and people further away than this are not animated: nobody could tell. */
-const BLOOD = '#8f1a12';
 
 /**
  * Draws the world and lets it be heard. What happened is worked out by comparing each entity
@@ -74,6 +74,7 @@ export class GameView implements View {
   /** Things that only stand there: graves, remains, crates, flags, signs. */
   readonly #things = new Map<string, THREE.Object3D>();
   readonly #used = new Set<string>();
+  readonly #gore: Gore;
   #landView: LandView;
   #before: World = new Map();
   #puff = 0;
@@ -84,10 +85,13 @@ export class GameView implements View {
     this.#stage = stage;
     this.#landView = new LandView(assets, landOf(0));
     this.#campfire = createProp(assets, 'campfire');
+    this.#gore = new Gore(assets, this.#heightAt, (name, at, volume) =>
+      this.#play(name, at, volume),
+    );
     this.scene.fog = this.#sky.fog;
     this.scene.add(this.#sky.object, this.#landView.object, this.#markers.object);
     this.scene.add(this.#sparks.object, this.#dust.object, this.#campfire);
-    this.scene.add(this.#lantern, this.#fireLight);
+    this.scene.add(this.#lantern, this.#fireLight, this.#gore.object);
   }
 
   update(delta: number, time: number): void {
@@ -116,6 +120,7 @@ export class GameView implements View {
     this.#snow(focus, delta);
     this.#sparks.update(delta);
     this.#dust.update(delta);
+    this.#gore.update(delta, this.#sky.darkness);
     if (player) this.#hearSurroundings(player);
   }
 
@@ -149,6 +154,7 @@ export class GameView implements View {
     this.#landView.dispose();
     this.#landView = new LandView(this.#assets, landOf(seed));
     this.scene.add(this.#landView.object);
+    this.#gore.clear();
   }
 
   readonly #heightAt = (x: number, z: number) => groundHeight(this.#landView.land, x, z);
@@ -186,13 +192,13 @@ export class GameView implements View {
         break;
       case 'animal': {
         const figure = this.#figure(id, () => new AnimalFigure(this.#assets, entity));
-        if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last);
+        if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last, id);
         figure.update(entity as never, this.#footing(entity.x, entity.z, 0.6), delta);
         break;
       }
       case 'bandit': {
-        const figure = this.#figure(id, () => new BanditFigure(this.#assets, entity));
-        if (last?.kind === 'bandit') this.#reactBandit(figure as BanditFigure, entity, last);
+        const figure = this.#figure(id, () => new BanditFigure(this.#assets, entity, id));
+        if (last?.kind === 'bandit') this.#reactBandit(figure as BanditFigure, entity, last, id);
         figure.update(entity as never, this.#footing(entity.x, entity.z), delta);
         break;
       }
@@ -245,7 +251,8 @@ export class GameView implements View {
     figure.model.object.visible = !(eaten || lost || buried);
     if (eaten) this.#thing(`remains${id}`, 'remains', pioneer);
     else if (buried && !lost) this.#thing(`grave${id}`, 'grave', pioneer);
-    if (last?.kind === 'pioneer') this.#reactPioneer(figure, pioneer, last);
+    if (last?.kind === 'pioneer') this.#reactPioneer(figure, pioneer, last, id, delta);
+    else if (dead) this.#gore.settle(figure.model, cause, id);
     if (!figure.model.object.visible) return;
 
     figure.camping = journey?.phase === 'muster' || (journey !== undefined && isCamp(journey));
@@ -348,6 +355,7 @@ export class GameView implements View {
     if (now.strike === 0 && last.strike > 0) this.#play('thump', now, 0.4);
     if (now.health < last.health) {
       figure.flash();
+      this.#bleed(now, 1.1, 1);
       this.#play('hurt', now, 0.8);
       if (own) this.#shoulder.shake(0.25);
     }
@@ -360,32 +368,66 @@ export class GameView implements View {
     if (wet && Math.hypot(now.vx, now.vz) > 2 && Math.random() < 0.25) this.#spray(now);
   }
 
-  #reactPioneer(figure: PioneerFigure, now: Pioneer, last: Pioneer): void {
+  #reactPioneer(
+    figure: PioneerFigure,
+    now: Pioneer,
+    last: Pioneer,
+    id: number,
+    delta: number,
+  ): void {
     const started = now.action !== last.action ? now.action : undefined;
     const lost = last.health - now.health;
     if (lost >= 10) {
       figure.flash();
-      this.#bleed(now, 1.1);
+      if (now.cause !== 'river') this.#bleed(now, 1.1, 1.4);
       this.#play(now.health === 0 ? 'scream' : 'hurt', now, 0.8);
     } else if (started === 'dead') {
       this.#play('hurt', now, 0.5);
     }
+    if (started === 'dead') this.#gore.kill(figure.model, now, id);
+    this.#reactToIllness(figure, now, last, delta);
     if (started === 'swept') {
       this.#play('scream', now, 0.8);
       this.#play('splash', now, 1);
     }
     if (now.action === 'swept' && Math.random() < 0.3) this.#spray(now);
-    if (now.action === 'eat' && Math.random() < 0.05) this.#bleed(now, 0.4);
-    if (started === 'eat' || (now.eaten && !last.eaten)) this.#play('bite', now, 0.9);
+    if (now.action === 'eat') {
+      this.#gore.feast(figure.model, this.#figures.get(now.target)?.model, delta);
+    } else if (last.action === 'eat' && !now.feral) {
+      this.#play('burp', now, 1);
+    }
+    if (now.eaten && !last.eaten) {
+      this.#gore.devour(new THREE.Vector3(now.x, this.#heightAt(now.x, now.z) + 0.3, now.z));
+    }
     if (now.feral && !last.feral) this.#play('growl', now, 0.8);
-    if (started === 'stunned') this.#play('thump', now, 1);
+    if (started === 'stunned') {
+      this.#play('thump', now, 1);
+      this.#gore.knockTeeth(figure.model);
+    }
   }
 
-  #reactAnimal(figure: AnyFigure, now: Animal, last: Animal): void {
+  #reactToIllness(figure: PioneerFigure, now: Pioneer, last: Pioneer, delta: number): void {
+    const { action, actionTicks } = now;
+    if (action !== 'vomit' && action !== 'cough') return;
+    const { ticks } = ILLNESS[action];
+    const started = action !== last.action;
+    if (started) this.#play(action === 'vomit' ? 'retch' : 'cough', now, 0.9);
+    const before = started ? 0 : last.actionTicks / ticks;
+    if (action === 'cough') this.#gore.cough(figure.model, before, actionTicks / ticks);
+    else this.#gore.vomit(figure.model, now, before, actionTicks / ticks, delta);
+  }
+
+  #reactAnimal(figure: AnyFigure, now: Animal, last: Animal, id: number): void {
     if (now.health < last.health) {
       figure.flash();
-      this.#bleed(now, 0.8);
+      this.#bleed(now, 0.8, 1.2);
       this.#play('thump', now, 0.6);
+    }
+    if (now.mood === 'dead' && last.mood !== 'dead') {
+      this.#gore.killAnimal(figure.model, now.species, id);
+    }
+    if (now.mood === 'dead' && now.meat < last.meat) {
+      this.#gore.butcher(new THREE.Vector3(now.x, this.#heightAt(now.x, now.z) + 0.5, now.z));
     }
     if (now.bite > last.bite) this.#play('bite', now, 1);
     if (now.mood === 'hunt' && last.mood !== 'hunt') {
@@ -408,12 +450,13 @@ export class GameView implements View {
     }
   }
 
-  #reactBandit(figure: BanditFigure, now: Bandit, last: Bandit): void {
+  #reactBandit(figure: BanditFigure, now: Bandit, last: Bandit, id: number): void {
     if (now.health < last.health) {
       figure.flash();
-      this.#bleed(now, 1.1);
+      this.#bleed(now, 1.1, 1.4);
       this.#play('hurt', now, 0.7);
     }
+    if (now.action === 'dead' && last.action !== 'dead') this.#gore.killBandit(figure.model, id);
     const fired = last.action === 'aim' && now.action === 'approach';
     if (fired) this.#gunfire(figure.muzzle, now);
   }
@@ -440,9 +483,8 @@ export class GameView implements View {
     });
   }
 
-  #bleed({ x, z }: { x: number; z: number }, height: number): void {
-    const at = { x, y: this.#heightAt(x, z) + height, z };
-    this.#dust.burst({ at, color: BLOOD, count: 9, size: 0.2, life: 0.5, speed: 2, gravity: 8 });
+  #bleed({ x, z }: { x: number; z: number }, height: number, amount: number): void {
+    this.#gore.bleed({ x, y: this.#heightAt(x, z) + height, z }, amount);
   }
 
   #spray({ x, z }: { x: number; z: number }): void {

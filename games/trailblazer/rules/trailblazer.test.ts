@@ -18,7 +18,16 @@ import { bringTrouble } from './journey.ts';
 import { groundHeight, landOf, riverX, trailZ, waterDepth } from './land.ts';
 import { trailblazer } from './room.ts';
 import { scout } from './scout.ts';
-import { DAY_TICKS, LENGTH, PIONEERS, PLAYER, SPECIES, STORES, TICK_RATE } from './tuning.ts';
+import {
+  DAY_TICKS,
+  ILLNESS,
+  LENGTH,
+  PIONEERS,
+  PLAYER,
+  SPECIES,
+  STORES,
+  TICK_RATE,
+} from './tuning.ts';
 
 const none = game.neutralInput;
 
@@ -333,6 +342,34 @@ describe('dangers', () => {
     expect(scene.journey.medicine).toBe(0);
     scene.edit(id, { sick: 90, health: 10 }).run(12 * TICK_RATE);
     expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'dead', cause: 'cholera' });
+  });
+
+  test('the ill stop to throw up, which helps a little', () => {
+    const scene = new Scene().alone();
+    const id = scene.one({ x: 61, z: 60, sick: 45, ailment: 'dysentery', action: 'vomit' });
+    const { x, z } = scene.get<Pioneer>(id);
+    scene.run(ILLNESS.vomit.ticks - 2);
+    expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'vomit', x, z });
+    scene.run(3);
+    const { action, sick } = scene.get<Pioneer>(id);
+    expect(action).toBe('free');
+    expect(sick).toBeLessThan(40);
+  });
+
+  test('only the ill cough and throw up by themselves', () => {
+    const seen = (sick: number) => {
+      const scene = new Scene().alone();
+      const id = scene.one({ x: 61, z: 60, ailment: 'cholera' });
+      const actions = new Set<string>();
+      for (let i = 0; i < 60 * TICK_RATE; i++) {
+        actions.add(scene.edit(id, { sick, health: 100 }).run(1).get<Pioneer>(id).action);
+      }
+      return actions;
+    };
+    expect([...seen(50)]).toEqual(expect.arrayContaining(['cough', 'vomit']));
+    expect([...seen(0)]).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/cough|vomit/)]),
+    );
   });
 
   test('a player who is down wakes up at the wagons', () => {

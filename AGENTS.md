@@ -18,6 +18,9 @@ Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machi
 | `npm run build`           | Production clients in `games/*/client/dist`                                                                                                                             |
 | `npm run assets`          | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` and `assets:trailblazer` for the others |
 
+`npm run people -- 12 500` makes up 12 rigged people from seed 500 on and a picture of them (in
+`$TMPDIR/people`, or a folder given third), to pick from or to see what a change of the generator does.
+
 `npm run balance -w @game/trailblazer -- <scouts> <seed>` lets computer scouts play a whole journey
 (about half a minute) and prints who survived. Run it after changing numbers in its `tuning.ts`.
 
@@ -38,8 +41,9 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - `packages/engine`: what any three.js game needs: `loadAssets` (typed manifest of models, textures,
   HDR environments, sounds and JSON), `Screen` (render loop, one `View` at a time, at a resolution
   that keeps 60 fps), `AnimatedModel`, `Particles` (glow or smoke), `Sounds` (one-shots and pitched
-  loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts), `Trails` (skid marks),
-  `createInstances`.
+  loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts),
+  `Stains` (puddles on uneven ground), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
+  model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh.
 - `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
   and their style sheet. A game's `index.html` has to contain the elements that it looks up.
 
@@ -53,7 +57,8 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   scene, `hud.ts` the text on top. Rendering and input never know which architecture is in use.
 - `server/main.ts`: starts `packages/server` with this game. Settings: `server/.env.example`.
 - `assets`: Python scripts that make every model, animation, texture and sound with the helpers in
-  `tools/blender` (`bodies.py` has the human skeleton), which `build.sh` there runs. Their output in `client/public/media` is committed, so only changing them needs Blender.
+  `tools/blender` (`bodies.py` has the human skeleton), which `build.sh` there runs. A game's own
+  helpers go in `assets/lib`. Their output in `client/public/media` is committed, so only changing them needs Blender.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
 `games/derby` is Last Car Rolling, a demolition derby for up to eight players, with the same parts:
@@ -75,6 +80,15 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   `tasks.ts` what holding E does; the HUD asks the same `jobFor` for its prompt.
 - `rules/scout.ts` plays through inputs only, like a player. The tests and `server/balance.ts` use it.
 - The dead stay in the world as entities, with their `cause`: for graves and the list at the end.
+- Its theme is comic grossness: when in doubt, more of it. The rules only know that the ill stop to
+  `vomit` and `cough` (`ILLNESS` in `tuning.ts`). Everything else is decoration in
+  `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id.
+- Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a
+  `Human` (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a
+  face, `motions.py` has the clips, which are shared through `retarget`, and `shrink.py` makes the
+  files small. Who is who is in `assets/lib/cast.py`, in the order of the names in `names.ts`.
+- Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a
+  clip's timing changes, so must `HEAVES` and `BARKS` in `gore.ts`.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
   `client/src/news.ts` finds out what to announce by comparing two worlds.

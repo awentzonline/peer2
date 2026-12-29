@@ -1,10 +1,11 @@
-import { AnimatedModel, getPart } from '@peer/engine';
+import { AnimatedModel, getPart, retarget } from '@peer/engine';
 import * as THREE from 'three';
 import {
   type Animal,
   type Bandit,
   BUTT,
   EAT_TICKS,
+  ILLNESS,
   KNIFE,
   PIONEER,
   type Pioneer,
@@ -13,10 +14,10 @@ import {
   RIFLE,
 } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
-import { PARTY } from '../names.ts';
+import { swellingOf } from './gore.ts';
 
-/** Coats of the first six scouts. */
-const TINTS = ['#ffffff', '#a8c8ff', '#ffb0a0', '#b8f0a8', '#e8c0ff', '#fff09a'];
+const SCOUTS = 6;
+const BANDITS = 3;
 const FLASH_SECONDS = 0.14;
 
 export interface Footing {
@@ -69,6 +70,23 @@ abstract class Figure<T extends { x: number; z: number; yaw: number }> {
   }
 }
 
+type Person = ReturnType<typeof retarget>;
+const fitted = new WeakMap<GameAssets, Map<string, Person>>();
+
+/** One of the people, with the clips that all of them share. */
+function createPerson(assets: GameAssets, who: `${'pioneer' | 'scout' | 'bandit'}_${number}`) {
+  const known = fitted.get(assets) ?? new Map<string, Person>();
+  fitted.set(assets, known);
+  let person = known.get(who);
+  if (!person) {
+    const model = assets[who];
+    if (!model) throw new Error(`Nobody is called ${who}`);
+    person = retarget(model, assets.moves, 'hips');
+    known.set(who, person);
+  }
+  return new AnimatedModel(person);
+}
+
 /** Something from props.glb, ready to be put into a hand. */
 export function createProp(assets: GameAssets, name: string): THREE.Object3D {
   const prop = getPart(assets.props, name).clone();
@@ -83,6 +101,7 @@ function giveTo(model: AnimatedModel, prop: THREE.Object3D): void {
   // Across the palm: forward when the arm hangs down.
   prop.rotation.x = Math.PI / 2;
   prop.rotation.y = Math.PI;
+  prop.position.y = -0.075;
   model.part('hand_R').add(prop);
 }
 
@@ -91,9 +110,8 @@ export class PlayerFigure extends Figure<Player> {
   readonly #rifle: THREE.Object3D;
 
   constructor(assets: GameAssets, player: Player, id: number) {
-    const model = new AnimatedModel(assets.trailblazer);
+    const model = createPerson(assets, `scout_${(id - 1) % SCOUTS}`);
     super(model, player);
-    model.tint(TINTS[(id - 1) % TINTS.length] ?? '#ffffff');
     this.#rifle = createProp(assets, 'rifle');
     giveTo(model, this.#rifle);
     this.#meat = createProp(assets, 'meat');
@@ -126,46 +144,63 @@ export class PlayerFigure extends Figure<Player> {
 
 export class PioneerFigure extends Figure<Pioneer> {
   readonly #knife: THREE.Object3D;
+  /** Somebody's. */
+  readonly #snack: THREE.Object3D;
   readonly #phase = Math.random() * 0.3;
   /** Around the fire people sit down. */
   camping = false;
 
   constructor(assets: GameAssets, pioneer: Pioneer) {
-    const { look, tint } = PARTY[pioneer.slot] ?? { look: 'farmer', tint: '#ffffff' };
-    const model = new AnimatedModel(assets[look]);
+    const model = createPerson(assets, `pioneer_${pioneer.slot}`);
     super(model, pioneer);
-    model.tint(tint);
     this.#knife = createProp(assets, 'knife');
     giveTo(model, this.#knife);
+    this.#snack = getPart(assets.gore, 'bone').clone();
+    giveTo(model, this.#snack);
   }
 
-  protected override aura({ feral, sick }: Pioneer): string | undefined {
-    return feral ? '#ff1c10' : sick >= 40 ? '#5f8a20' : undefined;
+  protected override aura({ feral }: Pioneer): string | undefined {
+    return feral ? '#ff1c10' : undefined;
   }
 
   protected animate(pioneer: Pioneer): void {
     const { model, speed } = this;
     const { action, actionTicks, feral, sick, hunger, thirst } = pioneer;
-    this.#knife.visible = feral || action === 'stab';
+    this.#knife.visible = (feral && action !== 'eat') || action === 'stab';
+    this.#snack.visible = action === 'eat';
+    model.tint(complexionOf(pioneer));
+    const head = model.part('head');
+    // Unless it is gone.
+    if (head.scale.x > 0.01) head.scale.setScalar(swellingOf(pioneer));
     if (action === 'dead' || action === 'stunned') return model.pose('dead', actionTicks / 24);
     if (action === 'stab') return model.pose('stab', actionTicks / KNIFE.ticks);
     if (action === 'eat') return model.play('eat', EAT_TICKS / 100);
     if (action === 'drink') return model.play('drink');
+    if (action === 'vomit') return model.pose('vomit', actionTicks / ILLNESS.vomit.ticks, 0.12);
+    if (action === 'cough') return model.pose('cough', actionTicks / ILLNESS.cough.ticks, 0.1);
     if (action === 'swept' || action === 'towed') return model.play('swept');
     const stride = 1 + this.#phase;
     if (speed < 0.35) return model.play(this.camping ? 'sit' : 'idle', stride);
-    if (speed > 3.55) return feral ? model.play('run', speed / 4) : model.play('panic', speed / 4);
+    if (speed > 3.55)
+      return feral ? model.play('stalk', speed / 4) : model.play('panic', speed / 4);
     const weak = sick >= 40 || hunger >= 85 || thirst >= 85;
     if (weak) return model.play('weary', (speed / 1.3) * stride);
     model.play('walk', (speed / 1.7) * stride);
   }
 }
 
+/** Green around the gills, or red around the mouth and everywhere else. */
+function complexionOf({ sick, tasted, cause }: Pioneer): string {
+  if (cause === 'cold') return '#9cc4ff';
+  if (tasted) return '#ffb3a4';
+  return sick >= 60 ? '#bfe67a' : sick >= 30 ? '#d8efae' : '#ffffff';
+}
+
 export class BanditFigure extends Figure<Bandit> {
   readonly #rifle: THREE.Object3D;
 
-  constructor(assets: GameAssets, bandit: Bandit) {
-    const model = new AnimatedModel(assets.bandit);
+  constructor(assets: GameAssets, bandit: Bandit, id: number) {
+    const model = createPerson(assets, `bandit_${id % BANDITS}`);
     super(model, bandit);
     this.#rifle = createProp(assets, 'rifle');
     giveTo(model, this.#rifle);

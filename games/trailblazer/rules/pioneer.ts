@@ -13,7 +13,16 @@ import type { Pioneer, Place, Wagon } from './entities.ts';
 import { hurtPioneer } from './harm.ts';
 import { nearestWater, regionMix, riverAt, riverX, waterDepth } from './land.ts';
 import { walkWith } from './train.ts';
-import { DRINK_TICKS, EAT_TICKS, HALF_WIDTH, KNIFE, PIONEER, STORES, TICK_RATE } from './tuning.ts';
+import {
+  DRINK_TICKS,
+  EAT_TICKS,
+  HALF_WIDTH,
+  ILLNESS,
+  KNIFE,
+  PIONEER,
+  STORES,
+  TICK_RATE,
+} from './tuning.ts';
 
 /** How far from the wagons people can still help themselves to supplies. */
 const AT_WAGONS = 30;
@@ -41,6 +50,10 @@ export function controlPioneer(draft: Draft, id: EntityId, pioneer: Pioneer): vo
       return eat(draft, pioneer);
     case 'drink':
       return drink(draft, id, pioneer);
+    case 'vomit':
+      return vomit(draft, id, pioneer);
+    case 'cough':
+      return cough(draft, id, pioneer);
     case 'free':
       break;
   }
@@ -97,6 +110,7 @@ function suffer(draft: Draft, id: EntityId, pioneer: Pioneer): void {
     if (pioneer.sick >= PIONEER.gravelyIll) {
       hurtPioneer(pioneer, 1, pioneer.ailment === 'venom' ? 'snakebite' : pioneer.ailment);
     }
+    heave(draft, id, pioneer);
     if (pioneer.ailment !== 'venom' && pioneer.sick >= 30) infect(draft, id, pioneer);
   }
   if (pioneer.hunger === 100) hurtPioneer(pioneer, 1, 'hunger');
@@ -135,6 +149,46 @@ function infect(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   for (const [other, neighbour] of draft.living()) {
     if (other === id || neighbour.sick > 0 || distance(pioneer, neighbour) > 2.2) continue;
     if (draft.random(other, id) < 0.006) sicken(neighbour, pioneer.ailment, 12);
+  }
+}
+
+/** Now and then an illness demands attention, unless there is something more urgent. */
+function heave(draft: Draft, id: EntityId, pioneer: Pioneer): void {
+  if (pioneer.action !== 'free' || pioneer.feral) return;
+  if (waterDepth(draft.land, pioneer.x, pioneer.z) > 0.3) return;
+  const { vomit, cough } = ILLNESS;
+  const roll = draft.random(id, 3);
+  if (pioneer.sick >= vomit.from && roll < vomit.chance) return begin(pioneer, 'vomit');
+  if (pioneer.sick < cough.from || pioneer.ailment === 'venom') return;
+  if (roll > 1 - cough.chance) begin(pioneer, 'cough');
+}
+
+function vomit(draft: Draft, id: EntityId, pioneer: Pioneer): void {
+  const { ticks } = ILLNESS.vomit;
+  const { reach, chance } = ILLNESS.disgust;
+  if (pioneer.actionTicks === Math.round(ticks / 2)) {
+    for (const [other, witness] of draft.living()) {
+      if (other === id || witness.action !== 'free' || witness.feral) continue;
+      if (distance(witness, pioneer) > reach || draft.random(other, id + 50) > chance) continue;
+      begin(witness, 'vomit');
+    }
+  }
+  if (pioneer.actionTicks < ticks) return;
+  // The last bit of an illness needs rest or medicine.
+  if (pioneer.sick > 0) pioneer.sick = Math.max(1, pioneer.sick - ILLNESS.relief);
+  pioneer.thirst = Math.min(100, pioneer.thirst + ILLNESS.dries);
+  begin(pioneer, 'free');
+}
+
+function cough(draft: Draft, id: EntityId, pioneer: Pioneer): void {
+  const { reach, chance } = ILLNESS.spray;
+  if (pioneer.actionTicks < ILLNESS.cough.ticks) return;
+  begin(pioneer, 'free');
+  if (pioneer.sick === 0) return;
+  for (const [other, neighbour] of draft.living()) {
+    if (other === id || neighbour.sick > 0 || distance(neighbour, pioneer) > reach) continue;
+    const inFront = Math.abs(turn(pioneer.yaw, yawTo(pioneer, neighbour))) < 0.8;
+    if (inFront && draft.random(other, id + 50) < chance) sicken(neighbour, pioneer.ailment, 12);
   }
 }
 

@@ -32,18 +32,28 @@ export type ParticleLook =
   /** Adds light: sparks and flames. They shrink. */
   | 'glow'
   /** Covers what is behind it: smoke and dust. It grows and thins out. */
-  | 'smoke';
+  | 'smoke'
+  /** Hard and opaque: liquids. They stretch no light and keep their size. */
+  | 'drops';
+
+export interface Ground {
+  heightAt(x: number, z: number): number;
+  /** Called when a particle reaches the ground, which ends it. */
+  land(at: THREE.Vector3, size: number, color: THREE.Color): void;
+}
 
 /** Many soft dots in a single draw call. */
 export class Particles {
   readonly object: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly #capacity: number;
   readonly #look: ParticleLook;
+  readonly #ground: Ground | undefined;
   #particles: Particle[] = [];
 
-  constructor(capacity = 600, look: ParticleLook = 'glow') {
+  constructor(capacity = 600, look: ParticleLook = 'glow', ground?: Ground) {
     this.#capacity = capacity;
     this.#look = look;
+    this.#ground = ground;
     const geometry = new THREE.BufferGeometry();
     const attribute = (size: number) =>
       new THREE.BufferAttribute(new Float32Array(capacity * size), size);
@@ -54,9 +64,9 @@ export class Particles {
       geometry,
       new THREE.ShaderMaterial({
         transparent: true,
-        depthWrite: false,
+        depthWrite: look === 'drops',
         blending: look === 'glow' ? THREE.AdditiveBlending : THREE.NormalBlending,
-        uniforms: { height: { value: 1 } },
+        uniforms: { height: { value: 1 }, brightness: { value: 1 } },
         vertexShader: `
           attribute vec4 color;
           attribute float size;
@@ -70,9 +80,17 @@ export class Particles {
           }`,
         fragmentShader: `
           varying vec4 tint;
+          uniform float brightness;
           void main() {
-            float edge = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5));
-            gl_FragColor = vec4(tint.rgb, tint.a * edge);
+            float away = length(gl_PointCoord - 0.5);
+            ${
+              look === 'drops'
+                ? `if (away > 0.5) discard;
+            float shine = 1.0 - 0.35 * smoothstep(0.1, 0.5, away);
+            gl_FragColor = vec4(tint.rgb * shine * brightness, 1.0);`
+                : `float edge = 1.0 - smoothstep(0.1, 0.5, away);
+            gl_FragColor = vec4(tint.rgb * brightness, tint.a * edge);`
+            }
             #include <colorspace_fragment>
           }`,
       }),
@@ -83,6 +101,12 @@ export class Particles {
       const height = this.object.material.uniforms.height;
       if (height) height.value = renderer.getDrawingBufferSize(drawingSize).y / 2;
     };
+  }
+
+  /** These dots are not lit: 1 is daylight. */
+  set brightness(value: number) {
+    const { brightness } = this.object.material.uniforms;
+    if (brightness) brightness.value = value;
   }
 
   burst(options: Burst): void {
@@ -112,17 +136,23 @@ export class Particles {
     const sizes = geometry.getAttribute('size');
     this.#particles = this.#particles.filter((particle) => {
       particle.age += delta;
+      const { position, size, color } = particle;
+      if (this.#ground && position.y < this.#ground.heightAt(position.x, position.z)) {
+        this.#ground.land(position, size, color);
+        return false;
+      }
       return particle.age < particle.life;
     });
     this.#particles.forEach(({ position, velocity, color, size, life, age, gravity }, i) => {
       velocity.y -= gravity * delta;
       position.addScaledVector(velocity, delta);
-      if (position.y < 0.02) position.y = 0.02;
+      if (!this.#ground && position.y < 0.02) position.y = 0.02;
       const left = 1 - age / life;
       positions.setXYZ(i, position.x, position.y, position.z);
       const smoke = this.#look === 'smoke';
+      const drops = this.#look === 'drops';
       colors.setXYZW(i, color.r, color.g, color.b, smoke ? left * 0.5 : left);
-      sizes.setX(i, size * (smoke ? 1.8 - left : 0.4 + 0.6 * left));
+      sizes.setX(i, drops ? size : size * (smoke ? 1.8 - left : 0.4 + 0.6 * left));
     });
     geometry.setDrawRange(0, this.#particles.length);
     for (const attribute of [positions, colors, sizes]) attribute.needsUpdate = true;

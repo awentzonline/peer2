@@ -6,6 +6,8 @@ export * from './deformable.ts';
 export * from './instances.ts';
 export * from './particles.ts';
 export * from './resolution.ts';
+export * from './retarget.ts';
 export * from './screen.ts';
 export * from './sounds.ts';
+export * from './stains.ts';
 export * from './trails.ts';

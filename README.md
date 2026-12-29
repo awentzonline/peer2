@@ -60,6 +60,7 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 - Wagons need a ford, where the river is pale. Rough ground breaks wheels.
 - Camp at night: the fire keeps wolves away, and people warm in the mountains. The sick recover.
 - Starving people turn on each other. Give them meat, or knock them out before they kill somebody.
+- The ill cough and throw up, which can spread. Cure them, or let them rest at a camp. Not for the squeamish.
 
 Gamepads work too.
 

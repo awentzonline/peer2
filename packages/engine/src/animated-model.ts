@@ -14,7 +14,7 @@ export class AnimatedModel {
   readonly #materials: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
   #current: THREE.AnimationAction | undefined;
 
-  constructor(model: GLTF) {
+  constructor(model: Pick<GLTF, 'scene' | 'animations'>) {
     this.object = clone(model.scene);
     const copies = new Map<THREE.Material, THREE.Material>();
     this.object.traverse((child) => {
@@ -75,6 +75,26 @@ export class AnimatedModel {
     return part;
   }
 
+  /**
+   * Takes off a bone and everything that hangs on it. Returns that as a mesh of its own, in its
+   * present pose, with the joint as its origin; `undefined` if it was gone already. For a clean cut
+   * the skins of the two sides should be separate and end inside each other. Clips must not scale
+   * the bone, or it grows back.
+   */
+  sever(name: string): THREE.Mesh | undefined {
+    const bone = this.part(name);
+    if (bone.scale.x < 0.01) return undefined;
+    let skin: THREE.SkinnedMesh | undefined;
+    this.object.traverse((child) => {
+      if (child instanceof THREE.SkinnedMesh) skin ??= child;
+    });
+    if (!skin) return undefined;
+    this.object.updateMatrixWorld(true);
+    const piece = cutOut(skin, bone);
+    bone.scale.setScalar(0.001);
+    return piece;
+  }
+
   dispose(): void {
     this.#mixer.stopAllAction();
     this.object.removeFromParent();
@@ -98,4 +118,54 @@ export class AnimatedModel {
     this.#current = next;
     return next;
   }
+}
+
+/** A copy of the triangles that follow `bone` or its children, frozen in their pose. */
+function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
+  const { geometry, skeleton } = skin;
+  const taken = new Set<number>();
+  bone.traverse((child) => {
+    const index = skeleton.bones.indexOf(child as THREE.Bone);
+    if (index >= 0) taken.add(index);
+  });
+  const joints = geometry.getAttribute('skinIndex');
+  const weights = geometry.getAttribute('skinWeight');
+  const colors = geometry.getAttribute('color');
+  const follows = (vertex: number) => {
+    let share = 0;
+    for (let i = 0; i < 4; i++) {
+      if (taken.has(joints.getComponent(vertex, i))) share += weights.getComponent(vertex, i);
+    }
+    return share > 0.45;
+  };
+  const origin = bone.getWorldPosition(new THREE.Vector3());
+  const at = new THREE.Vector3();
+  const positions: number[] = [];
+  const shades: number[] = [];
+  const copies = new Map<number, number>();
+  const index: number[] = [];
+  const copy = (vertex: number) => {
+    const known = copies.get(vertex);
+    if (known !== undefined) return known;
+    skin.localToWorld(skin.getVertexPosition(vertex, at)).sub(origin);
+    positions.push(at.x, at.y, at.z);
+    if (colors) shades.push(colors.getX(vertex), colors.getY(vertex), colors.getZ(vertex));
+    copies.set(vertex, copies.size);
+    return copies.size - 1;
+  };
+  const corners = geometry.getIndex();
+  const count = corners?.count ?? geometry.getAttribute('position').count;
+  for (let i = 0; i < count; i += 3) {
+    const triangle = [i, i + 1, i + 2].map((corner) => corners?.getX(corner) ?? corner);
+    if (triangle.every(follows)) index.push(...triangle.map(copy));
+  }
+  const cut = new THREE.BufferGeometry();
+  cut.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (colors) cut.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+  cut.setIndex(index);
+  cut.computeVertexNormals();
+  const piece = new THREE.Mesh(cut, skin.material);
+  piece.position.copy(origin);
+  piece.castShadow = true;
+  return piece;
 }

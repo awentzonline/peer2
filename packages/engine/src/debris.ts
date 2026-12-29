@@ -21,9 +21,16 @@ export class Debris {
   readonly object = new THREE.Group();
   readonly #capacity: number;
   readonly #groundHeight: (x: number, z: number) => number;
+  readonly #onLand: ((piece: THREE.Object3D, speed: number) => void) | undefined;
   #pieces: Piece[] = [];
 
-  constructor(groundHeight: (x: number, z: number) => number, capacity = 60) {
+  /** `onLand` is told what hits the ground, and how fast (metres per second). */
+  constructor(
+    groundHeight: (x: number, z: number) => number,
+    capacity = 60,
+    onLand?: (piece: THREE.Object3D, speed: number) => void,
+  ) {
+    this.#onLand = onLand;
     this.#groundHeight = groundHeight;
     this.#capacity = capacity;
   }
@@ -33,12 +40,19 @@ export class Debris {
    * The oldest one makes room.
    */
   add(object: THREE.Object3D, velocity: THREE.Vector3Like, spin = 6): void {
+    object.updateMatrixWorld(true);
+    const inside = object.matrixWorld.clone().invert();
     const box = new THREE.Box3();
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.geometry.computeBoundingBox();
-      box.union(child.geometry.boundingBox);
+      const own: THREE.Box3 = child.geometry.boundingBox.clone();
+      box.union(own.applyMatrix4(inside.clone().multiply(child.matrixWorld)));
     });
+    // In metres, but along the object's own axes.
+    const { x, y, z } = object.getWorldScale(new THREE.Vector3());
+    box.min.multiply({ x, y, z });
+    box.max.multiply({ x, y, z });
     const size = box.getSize(new THREE.Vector3());
     const thinnest = Math.min(size.x, size.y, size.z);
     const thin = new THREE.Vector3(
@@ -95,6 +109,7 @@ export class Debris {
       if (object.position.y > low) continue;
 
       object.position.y = low;
+      if (velocity.y < -1.5) this.#onLand?.(object, -velocity.y);
       velocity.y = velocity.y < -1.5 ? velocity.y * -0.35 : 0;
       const drag = Math.exp(-delta * 4);
       velocity.x *= drag;

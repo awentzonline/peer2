@@ -15,6 +15,7 @@
     "dev:trailblazer": "npm run dev -w @game/trailblazer --",
     "assets": "npm run assets -w @game/monsters --",
     "assets:derby": "npm run assets -w @game/derby --",
+    "people": "tools/blender/people.sh",
     "assets:trailblazer": "npm run assets -w @game/trailblazer --",
     "build": "npm run build -w @game/monsters -w @game/derby -w @game/trailblazer --",
     "lint": "biome check .",

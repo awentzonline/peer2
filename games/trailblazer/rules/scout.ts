@@ -25,7 +25,12 @@ export function scout(draft: Draft, id: EntityId): Input {
       25,
       ({ mood, species }) => mood === 'calm' && species === 'snake',
     );
-  if (threat) return shootAt(draft, player, input, threat[0], threat[1]);
+  if (threat) {
+    // A snake in the grass is easily behind a rise in the ground: get closer first.
+    const hidden = 'species' in threat[1] && threat[1].species === 'snake';
+    if (hidden && distance(player, threat[1]) > 9) return go(player, input, threat[1]);
+    return shootAt(draft, player, input, threat[0], threat[1]);
+  }
 
   const job = jobFor(draft, id, player);
   const wantsJob = job && !(job.task === 'butcher' && journey.food > 700);

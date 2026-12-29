@@ -54,7 +54,7 @@ export function newsBetween(before: World, after: World): News[] {
       }
       if (one.sick === 0 && last.sick > 0 && one.cause === 'none')
         add(`${name} is well again.`, 'good');
-      if (one.action === 'swept' && last.action === 'free')
+      if (one.action === 'swept' && last.action !== 'swept' && last.action !== 'towed')
         add(`${name} is drowning!`, 'bad', 'warning');
     } else if (one.kind === 'wagon' && last?.kind === 'wagon') {
       if (one.broken && !last.broken) add('A wagon has broken down.', 'bad', 'warning');

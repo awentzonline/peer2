@@ -15,8 +15,8 @@ fi
 log() { echo "${TMPDIR:-/tmp}/peer-assets-$(basename "$game")-$1.log"; }
 pids=()
 for script in "$@"; do
-  # Lets the scripts import the helpers next to this file.
-  PYTHONPATH="$tools" PYTHONDONTWRITEBYTECODE=1 "$blender" --background --factory-startup \
+  # Lets the scripts import the helpers next to this file, and the game's own in assets/lib.
+  PYTHONPATH="$tools:$game/assets/lib" PYTHONDONTWRITEBYTECODE=1 "$blender" --background --factory-startup \
     --python-use-system-env --python-exit-code 1 --python "$game/assets/$script.py" -- "$out" \
     > "$(log "$script")" 2>&1 &
   pids+=("$!:$script")

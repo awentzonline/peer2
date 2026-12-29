@@ -1,18 +1,11 @@
-import { asset, type Loaded } from '@peer/engine';
+import { type Asset, asset, type Loaded } from '@peer/engine';
 
 const media = (file: string) => `${import.meta.env.BASE_URL}media/${file}`;
 
-/** Every file the game needs. The files come from the scripts in /assets. */
-export const manifest = {
-  trailblazer: asset.model(media('trailblazer.glb')),
-  farmer: asset.model(media('farmer.glb')),
-  mother: asset.model(media('mother.glb')),
-  smith: asset.model(media('smith.glb')),
-  widow: asset.model(media('widow.glb')),
-  elder: asset.model(media('elder.glb')),
-  girl: asset.model(media('girl.glb')),
-  boy: asset.model(media('boy.glb')),
-  bandit: asset.model(media('bandit.glb')),
+/** Every file the game needs, except for the people. The files come from the scripts in /assets. */
+const files = {
+  /** The clips for all of them. */
+  moves: asset.model(media('people/moves.glb')),
 
   bison: asset.model(media('bison.glb')),
   deer: asset.model(media('deer.glb')),
@@ -23,6 +16,7 @@ export const manifest = {
   ox: asset.model(media('ox.glb')),
 
   props: asset.model(media('props.glb')),
+  gore: asset.model(media('gore.glb')),
   scenery: asset.model(media('scenery.glb')),
 
   ground: asset.texture(media('ground.jpg')),
@@ -40,6 +34,13 @@ export const manifest = {
   moo: asset.sound(media('moo.wav')),
   splash: asset.sound(media('splash.wav')),
   plant: asset.sound(media('plant.wav')),
+  retch: asset.sound(media('retch.wav')),
+  cough: asset.sound(media('cough.wav')),
+  splat: asset.sound(media('splat.wav')),
+  squelch: asset.sound(media('squelch.wav')),
+  crunch: asset.sound(media('crunch.wav')),
+  gush: asset.sound(media('gush.wav')),
+  burp: asset.sound(media('burp.wav')),
   cut: asset.sound(media('cut.wav')),
   hooves: asset.sound(media('hooves.wav')),
   river: asset.sound(media('river.wav')),
@@ -53,7 +54,22 @@ export const manifest = {
   warning: asset.sound(media('warning.wav')),
 };
 
+type Somebody = `${'pioneer' | 'scout' | 'bandit'}_${number}`;
+
+/** Everybody has a model of their own: see assets/lib/cast.py. */
+const crowd = (kind: 'pioneer' | 'scout' | 'bandit', count: number) =>
+  Array.from({ length: count }, (_, i): [Somebody, Asset<'model'>] => {
+    return [`${kind}_${i}`, asset.model(media(`people/${kind}_${i}.glb`))];
+  });
+const people = [...crowd('pioneer', 24), ...crowd('scout', 6), ...crowd('bandit', 3)];
+
+export const manifest: typeof files & Record<Somebody, Asset<'model'>> = {
+  ...files,
+  ...Object.fromEntries(people),
+};
+
 export type GameAssets = Loaded<typeof manifest>;
+type Files = Loaded<typeof files>;
 export type SoundName = {
-  [K in keyof GameAssets]: GameAssets[K] extends AudioBuffer ? K : never;
-}[keyof GameAssets];
+  [K in keyof Files]: Files[K] extends AudioBuffer ? K : never;
+}[keyof Files];
