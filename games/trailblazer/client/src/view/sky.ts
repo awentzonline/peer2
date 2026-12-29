@@ -7,6 +7,11 @@ const DUSK = { top: color('#4c4a86'), low: color('#f0a06a'), sun: color('#ff9a52
 const NIGHT = { top: color('#0b1230'), low: color('#26335a'), sun: color('#8fa9ff') };
 const SHADOWS = 42;
 const RADIUS = 400;
+/** When the moon takes over from the sun and the other way round, as parts of the day. */
+const MOONRISE = 0.675;
+const SUNRISE = 0.955;
+/** One light is both of them, so it goes out for a moment before it moves. */
+const HANDOVER = 0.035;
 
 /** Sky, sun, moon and haze, for any time of the day. */
 export class Sky {
@@ -71,7 +76,7 @@ export class Sky {
     const dark = smooth((day - 0.62) / 0.09) * (1 - smooth((day - 0.92) / 0.07));
     // Around sunset and sunrise, which is where a day begins.
     const glow = Math.exp(-(((day - 0.63) / 0.05) ** 2)) + Math.exp(-(((day - 0.99) / 0.035) ** 2));
-    const warm = Math.min(1, glow + Math.exp(-((day / 0.05) ** 2)));
+    const warm = Math.min(1, glow + Math.exp(-((Math.min(day, 1 - day) / 0.05) ** 2)));
     this.darkness = dark;
     const blend = (key: 'top' | 'low' | 'sun') =>
       DAY[key]
@@ -81,7 +86,11 @@ export class Sky {
 
     const { uniforms } = this.#dome.material;
     // Over the south, from behind the travellers to ahead of them; at night, the moon.
-    const angle = dark > 0.5 ? 1.1 + (day - 0.68) * 2.5 : 0.25 + (day / 0.68) * 2.65;
+    const moon = day >= MOONRISE && day < SUNRISE;
+    const morning = day >= SUNRISE ? day - 1 : day; // the sun is up before the day begins
+    const angle = moon ? 1.1 + (day - MOONRISE) * 2.5 : 0.25 + (morning / MOONRISE) * 2.65;
+    const change = Math.min(Math.abs(day - MOONRISE), Math.abs(day - SUNRISE));
+    const shine = smooth(change / HANDOVER);
     const at = new THREE.Vector3(
       -Math.cos(angle),
       Math.sin(angle) * 0.95 + 0.12,
@@ -94,7 +103,7 @@ export class Sky {
     const low = blend('low');
     set('top', blend('top'));
     set('low', low);
-    set('sun', blend('sun'));
+    set('sun', blend('sun').multiplyScalar(shine));
     set('sunAt', at);
     set('stars', dark * 0.9);
     this.#dome.position.copy(camera);
@@ -103,7 +112,7 @@ export class Sky {
     this.fog.far = 300 - 90 * dark;
 
     this.#light.color.copy(blend('sun'));
-    this.#light.intensity = 3 - 1.9 * dark;
+    this.#light.intensity = (3 - 1.9 * dark) * shine;
     this.#ambient.color.copy(blend('top')).lerp(new THREE.Color('#ffffff'), 0.45);
     this.#ambient.intensity = 1.5 - 0.55 * dark;
     // In whole steps, or the edges of all shadows would crawl.
