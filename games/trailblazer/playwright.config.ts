@@ -1,0 +1,34 @@
+import { defineConfig } from '@playwright/test';
+
+// Separate ports from `npm run dev`, so tests never attach to a running dev server.
+const CLIENT_PORT = 5275;
+const SERVER_PORT = 8889;
+
+export default defineConfig({
+  testDir: 'e2e',
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  workers: 2,
+  expect: { timeout: 10_000 }, // a busy computer takes a while to load the game
+  use: {
+    // WebGL is rendered in software here: a small canvas keeps the CPU free for the test itself.
+    viewport: { width: 320, height: 240 },
+    baseURL: `http://localhost:${CLIENT_PORT}`,
+    channel: 'chrome', // the installed Chrome; no Playwright browser download needed
+    // Chrome hides local IPs behind mDNS names, which do not resolve in automated browsers.
+    launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
+    trace: 'retain-on-failure',
+  },
+  webServer: [
+    {
+      command: 'npm run start',
+      url: `http://127.0.0.1:${SERVER_PORT}/health`,
+      env: { SERVER_PORT: String(SERVER_PORT) },
+    },
+    {
+      command: `npm run dev:client -- --port ${CLIENT_PORT} --strictPort`,
+      url: `http://localhost:${CLIENT_PORT}`,
+      env: { SERVER_PORT: String(SERVER_PORT) },
+    },
+  ],
+});

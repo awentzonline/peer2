@@ -5,6 +5,7 @@ networking. `packages` holds the reusable engine and networking, `games` the gam
 
 - **Monsters vs. Mob**, a co-op beat-'em-up for one to four players: `npm run dev`
 - **Last Car Rolling**, a demolition derby for one to eight: `npm run dev:derby`
+- **Trailblazer**, a co-op trek along the Oregon Trail for one to six: `npm run dev:trailblazer`
 
 ```bash
 nvm install
@@ -39,6 +40,26 @@ Keep reversing and the camera turns to the rear by itself.
 
 Protect your engine: it sits in front, so ram with the rear. Hits to the side and rear cost the
 other car more than you. Corners lose their wheels, and a smoking engine soon burns.
+
+## Trailblazer
+
+Lead 24 pioneers and their three wagons to Oregon. The score is how many get there.
+
+| Key                | Action                                                                |
+| ------------------ | --------------------------------------------------------------------- |
+| WASD, Shift, Space | Walk, run, jump                                                       |
+| Mouse (or arrows)  | Look around; click into the picture first                             |
+| Right, left button | Aim, shoot (or K, J)                                                  |
+| R, V               | Reload; hit with the rifle butt, which stuns without killing          |
+| F                  | Plant a flag. The wagons go from flag to flag                         |
+| H                  | Take all flags away: the wagons halt, and make camp                   |
+| E (hold)           | Pull out of the river, cure, feed, butcher, store, repair, taste, ... |
+| Enter              | Chat                                                                  |
+
+- Hunt, butcher and carry the meat to a wagon. Halt at good water; taste a pond before others do.
+- Wagons need a ford, where the river is pale. Rough ground breaks wheels.
+- Camp at night: the fire keeps wolves away, and people warm in the mountains. The sick recover.
+- Starving people turn on each other. Give them meat, or knock them out before they kill somebody.
 
 Gamepads work too.
 

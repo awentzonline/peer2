@@ -1,0 +1,274 @@
+@import "@peer/shell/shell.css";
+
+:root {
+  --accent: #f0b35a;
+  --panel: #1d1712d9;
+  --dim: #c3b8a4;
+  --bad: #ff8a66;
+  --good: #a9d67c;
+}
+
+#lobby {
+  max-width: 420px;
+}
+
+h1,
+#banner,
+#survivors b {
+  font-family: Rockwell, "Rockwell Nova", "Roboto Slab", Georgia, serif;
+}
+
+#compass {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: min(420px, 34vw);
+  height: 26px;
+  overflow: hidden;
+  translate: -50%;
+  mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+
+#compass span {
+  position: absolute;
+  left: 50%;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+#compass [data-kind="point"] {
+  color: var(--dim);
+}
+
+#compass [data-kind="flag"] {
+  color: var(--bad);
+}
+
+#compass [data-kind="wagons"] {
+  color: var(--accent);
+}
+
+#party {
+  display: grid;
+  gap: 4px;
+  width: 190px;
+}
+
+#survivors b {
+  font-size: 40px;
+  line-height: 1;
+}
+
+#troubles {
+  min-height: 1.5em;
+  color: var(--bad);
+  font-weight: 600;
+}
+
+#stores {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 12px;
+  margin: 0 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+#stores dt {
+  color: var(--dim);
+}
+
+#stores dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+#stores dd[data-low="true"] {
+  color: var(--bad);
+}
+
+#players li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#players meter {
+  width: 60px;
+}
+
+#route {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  width: min(340px, 34vw);
+  text-align: right;
+}
+
+#where {
+  font-weight: 600;
+}
+
+#map {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-bottom: 2px dashed #ffffff66;
+}
+
+#map i {
+  position: absolute;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+  translate: -50%;
+}
+
+#map i[data-kind="river"] {
+  border-radius: 0;
+  width: 4px;
+  background: #6fb3d8;
+}
+
+#map i[data-kind="wagons"] {
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+}
+
+#news li {
+  font-size: 14px;
+  animation: fade 14s forwards;
+}
+
+#news [data-tone="bad"] {
+  color: var(--bad);
+}
+
+#news [data-tone="good"] {
+  color: var(--good);
+}
+
+@keyframes fade {
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+#banner {
+  position: absolute;
+  inset: 17vh 27vw auto;
+  font-size: clamp(20px, 3vw, 38px);
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  white-space: pre-line;
+}
+
+#crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fffc;
+  box-shadow: 0 0 2px #000;
+  translate: -50% -50%;
+}
+
+#crosshair[data-aiming="true"] {
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentcolor;
+  background: none;
+}
+
+#crosshair[data-on="danger"] {
+  color: var(--bad);
+  background-color: var(--bad);
+}
+
+#crosshair[data-on="game"] {
+  color: var(--good);
+  background-color: var(--good);
+}
+
+#crosshair[data-on="friend"] {
+  color: #7fc4ff;
+  background-color: #7fc4ff;
+}
+
+#prompt {
+  position: absolute;
+  inset: 60vh 0 auto;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+}
+
+#prompt progress {
+  width: 120px;
+  vertical-align: middle;
+}
+
+#own {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+}
+
+#rounds {
+  color: var(--accent);
+  font-size: 22px;
+  letter-spacing: 3px;
+}
+
+#health {
+  width: 170px;
+  height: 18px;
+}
+
+#epilogue {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: 640px;
+  padding: 20px 28px;
+  border-radius: 12px;
+  background: var(--panel);
+  translate: -50% -50%;
+}
+
+#epilogue ol {
+  columns: 2;
+  margin-top: 10px;
+  color: var(--dim);
+}
+
+#epilogue li[data-alive="true"] {
+  color: var(--good);
+}
+
+#help {
+  max-width: 72vw;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+#talk {
+  bottom: 96px;
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trailblazer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loading" class="center">
+      <p>Loading the wagons…</p>
+      <progress value="0" max="1" aria-label="Loading"></progress>
+      <button type="button" hidden>Try again</button>
+    </div>
+
+    <form id="lobby" class="center" hidden>
+      <h1>Trailblazer</h1>
+      <p>
+        Twenty-four pioneers want to go to Oregon. Find the way, keep them fed, and bring as many
+        of them there as you can. Up to six scouts per room.
+      </p>
+      <label>Room <input name="room" value="lobby" pattern="[A-Za-z0-9_\-]{1,64}" required /></label>
+      <div>
+        <button type="submit" name="mode" value="server">Client-server</button>
+        <button type="submit" name="mode" value="p2p">Peer-to-peer</button>
+      </div>
+    </form>
+
+    <div id="hud" hidden>
+      <div id="compass" aria-hidden="true"></div>
+      <div id="party">
+        <p id="survivors"><b></b> <span></span></p>
+        <p id="troubles"></p>
+        <dl id="stores">
+          <dt>Food</dt>
+          <dd id="food"></dd>
+          <dt>Water</dt>
+          <dd id="water"></dd>
+          <dt>Medicine</dt>
+          <dd id="medicine"></dd>
+        </dl>
+        <ul id="players" aria-label="Scouts"></ul>
+      </div>
+      <div id="route">
+        <p id="where"></p>
+        <div id="map" aria-hidden="true"></div>
+        <ol id="news" aria-label="News" aria-live="polite"></ol>
+      </div>
+      <p id="banner" aria-live="polite"></p>
+      <div id="crosshair" aria-hidden="true"></div>
+      <p id="prompt"></p>
+      <section id="epilogue" hidden>
+        <h1>Oregon</h1>
+        <p></p>
+        <ol></ol>
+      </section>
+      <p id="own">
+        <span id="rounds"></span>
+        <span id="load"></span>
+        <meter id="health" min="0" max="100" low="35" aria-label="Health"></meter>
+      </p>
+      <div id="talk">
+        <ol id="chat" aria-label="Chat"></ol>
+        <form id="say">
+          <input name="text" aria-label="Message" placeholder="Enter to chat" maxlength="60" autocomplete="off" />
+        </form>
+      </div>
+      <p id="help">
+        <kbd>F</kbd> plant a flag <kbd>H</kbd> halt, camp <kbd>E</kbd> hold: help, butcher, store
+        <kbd>Mouse</kbd> aim, shoot <kbd>R</kbd> reload <kbd>V</kbd> rifle butt <kbd>Shift</kbd> run
+      </p>
+      <p id="network"><span id="status" role="status"></span> <span id="stats"></span></p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

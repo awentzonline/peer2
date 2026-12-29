@@ -1,0 +1,454 @@
+import { advance, createLoopback, type EntityId, NetClient } from '@peer/net';
+import { describe, expect, test } from 'vitest';
+import { Draft, distance, JOURNEY } from './draft.ts';
+import type {
+  Animal,
+  Bandit,
+  Entity,
+  Input,
+  Journey,
+  Pioneer,
+  Player,
+  Species,
+  Wagon,
+  World,
+} from './entities.ts';
+import { game } from './game.ts';
+import { bringTrouble } from './journey.ts';
+import { groundHeight, landOf, riverX, trailZ, waterDepth } from './land.ts';
+import { trailblazer } from './room.ts';
+import { scout } from './scout.ts';
+import { DAY_TICKS, LENGTH, PIONEERS, PLAYER, SPECIES, STORES, TICK_RATE } from './tuning.ts';
+
+const none = game.neutralInput;
+
+/** Runs the real game, tick by tick, with some shortcuts to set up a scene. */
+class Scene {
+  world: World = new Map();
+  tick = 0;
+
+  constructor(players = 1) {
+    for (let id = 1; id <= players; id++) this.world = game.join(this.world, id);
+    this.edit(JOURNEY, { phase: 'travel', quiet: 4000 });
+  }
+
+  run(ticks: number, input: Partial<Input> = {}): this {
+    for (let i = 0; i < ticks; i++) {
+      const inputs = new Map<number, Input>([[1, { ...none, ...input }]]);
+      this.world = advance(game, this.world, inputs, ++this.tick);
+    }
+    return this;
+  }
+
+  edit(id: EntityId, change: object): this {
+    const entity = this.world.get(id);
+    if (!entity) throw new Error(`No entity ${id}`);
+    this.world = new Map(this.world).set(id, { ...entity, ...change } as Entity);
+    return this;
+  }
+
+  editAll(kind: Entity['kind'], change: object): this {
+    for (const [id, entity] of this.world) if (entity.kind === kind) this.edit(id, change);
+    return this;
+  }
+
+  add(entity: Entity): EntityId {
+    const id = 90_000 + this.world.size;
+    this.world = new Map(this.world).set(id, entity);
+    return id;
+  }
+
+  animal(species: Species, x: number, z: number, change: Partial<Animal> = {}): EntityId {
+    return this.add({
+      ...{ kind: 'animal', species, x, z, yaw: 0, mood: 'calm', moodTicks: 0, target: 0, bite: 0 },
+      ...{ meat: 0, health: SPECIES[species].health, ...change },
+    });
+  }
+
+  bandit(x: number, z: number, change: Partial<Bandit> = {}): EntityId {
+    return this.add({
+      ...{ kind: 'bandit', x, z, yaw: 0, action: 'approach', actionTicks: 0, health: 70 },
+      ...{ target: 0, thief: false, loot: 0, patience: 45, ...change },
+    });
+  }
+
+  /** The player alone, far from everybody else, so that nothing gets in the way. */
+  alone(): this {
+    return this.edit(1, { x: 60, z: 60, y: groundHeight(this.land, 60, 60) });
+  }
+
+  /** Points the rifle at something, the way the client does. */
+  aimAt(id: EntityId): Partial<Input> {
+    const at = this.get<Animal>(id);
+    const { x, y, z } = this.me;
+    const height = at.kind === 'animal' ? SPECIES[at.species].height : 1.7;
+    const up = groundHeight(this.land, at.x, at.z) + height / 2 - y - 1.5;
+    const away = Math.hypot(at.x - x, at.z - z);
+    return { yaw: Math.atan2(at.x - x, at.z - z), pitch: Math.atan2(up, away) };
+  }
+
+  get = <T extends Entity>(id: EntityId) => this.world.get(id) as T;
+  get me() {
+    return this.get<Player>(1);
+  }
+  get journey() {
+    return this.get<Journey>(JOURNEY);
+  }
+  get land() {
+    return landOf(this.journey.seed);
+  }
+  all<T extends Entity>(kind: T['kind']): [EntityId, T][] {
+    return [...this.world].filter((entry): entry is [EntityId, T] => entry[1].kind === kind);
+  }
+  get pioneers() {
+    return this.all<Pioneer>('pioneer');
+  }
+  get living() {
+    return this.pioneers.filter(([, { action }]) => action !== 'dead');
+  }
+  /** One of the pioneers; the others are far away and well. */
+  one(change: Partial<Pioneer>): EntityId {
+    const [first, ...others] = this.pioneers;
+    if (!first) throw new Error('No pioneers');
+    others.forEach(([id], i) => void this.edit(id, { x: 20 + i, z: -70 }));
+    this.edit(first[0], change);
+    return first[0];
+  }
+}
+
+describe('land', () => {
+  test.each([0, 1, 77, 4242])(
+    'seed %i: every river has one ford, and the ground has no steps',
+    (seed) => {
+      const land = landOf(seed);
+      for (const river of land.rivers) {
+        const depthAt = (z: number) => waterDepth(land, riverX(river, z), z);
+        expect(depthAt(river.ford)).toBeLessThan(0.7);
+        const other = river.ford > 0 ? river.ford - 40 : river.ford + 40;
+        expect(depthAt(other)).toBeGreaterThan(1.3);
+      }
+      for (let x = -20; x < LENGTH; x += 0.5) {
+        for (const z of [trailZ(x), 35, -60]) {
+          const step = groundHeight(land, x + 0.5, z) - groundHeight(land, x, z);
+          expect(Math.abs(step), `at ${x}, ${z}`).toBeLessThan(0.75);
+        }
+      }
+    },
+  );
+
+  test('different seeds make different countries', () => {
+    expect(landOf(1).ponds).not.toEqual(landOf(2).ponds);
+    expect(landOf(1)).toEqual(landOf(1));
+  });
+});
+
+describe('wagons', () => {
+  test('wait in Missouri until somebody plants a flag, then follow it', () => {
+    const scene = new Scene().edit(JOURNEY, { phase: 'muster' }).run(60);
+    expect(scene.journey).toMatchObject({ phase: 'muster', seed: 0, clock: 0 });
+    scene.edit(1, { x: 45, z: 4 }).run(2, { flag: true });
+    expect(scene.journey.flags).toHaveLength(1);
+    scene.run(1);
+    expect(scene.journey.phase).toBe('travel');
+    expect(scene.journey.seed).toBeGreaterThan(0);
+    scene.edit(JOURNEY, { quiet: 4000 }).run(18 * TICK_RATE);
+    const [lead] = scene.all<Wagon>('wagon');
+    expect(lead && distance(lead[1], { x: 45, z: 4 })).toBeLessThan(5);
+    expect(scene.journey.flags).toHaveLength(0);
+    // Everybody came along.
+    for (const [, one] of scene.living) expect(one.x).toBeGreaterThan(8);
+  });
+
+  test('a halt becomes a camp around a fire', () => {
+    const scene = new Scene().edit(JOURNEY, { flags: [{ x: 60, z: 0 }] }).run(5 * TICK_RATE);
+    scene.run(1, { halt: true });
+    expect(scene.journey.flags).toHaveLength(0);
+    scene.edit(JOURNEY, { water: STORES.water.most }).run(14 * TICK_RATE);
+    const { fire } = scene.journey;
+    for (const [, one] of scene.living) expect(distance(one, fire)).toBeLessThan(7);
+  });
+
+  test('deep water costs supplies, and people who are swept away need help', () => {
+    const scene = new Scene();
+    const river = scene.land.rivers[0];
+    if (!river) throw new Error('No river');
+    const z = river.ford + 45;
+    const x = riverX(river, z);
+    const [[wagon]] = scene.all<Wagon>('wagon') as [[EntityId, Wagon]];
+    scene.edit(wagon, { x, z }).edit(JOURNEY, { food: 500 });
+    const id = scene.one({ x, z, health: 100 });
+    scene.edit(1, { x: x + 2, z: z + 1 }).run(4 * TICK_RATE);
+    expect(scene.journey.food).toBeLessThan(450);
+    expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'swept' });
+    expect(scene.get<Pioneer>(id).health).toBeLessThan(90);
+
+    const { x: px, z: pz } = scene.get<Pioneer>(id);
+    scene.edit(1, { x: px, z: pz }).run(10, { use: true });
+    expect(scene.get<Pioneer>(id).action).toBe('towed');
+    for (let i = 0; i < 6 * TICK_RATE && scene.get<Pioneer>(id).action === 'towed'; i++) {
+      scene.run(1, { x: 1, sprint: true });
+    }
+    expect(['swept', 'towed']).not.toContain(scene.get<Pioneer>(id).action);
+    expect(waterDepth(scene.land, scene.get<Pioneer>(id).x, scene.get<Pioneer>(id).z)).toBe(0);
+  });
+
+  test('a breakdown in a ford does not make people camp in the river', () => {
+    const scene = new Scene();
+    const river = scene.land.rivers[2];
+    if (!river) throw new Error('No river');
+    const ford = { x: riverX(river, river.ford) - 2, z: river.ford + 2 };
+    scene.editAll('pioneer', ford).editAll('wagon', { ...ford, yaw: Math.PI / 2, broken: true });
+    scene.edit(JOURNEY, { water: 150 }).run(40 * TICK_RATE);
+    expect(waterDepth(scene.land, scene.journey.fire.x, scene.journey.fire.z)).toBe(0);
+    for (const one of scene.world.values()) {
+      if (one.kind === 'pioneer') expect(one.action).not.toMatch(/swept|dead/);
+    }
+  });
+
+  test('nobody moves on while a wagon is broken', () => {
+    const scene = new Scene().edit(JOURNEY, { flags: [{ x: 80, z: 0 }] });
+    const [, [id, wagon]] = scene.all<Wagon>('wagon') as [[EntityId, Wagon], [EntityId, Wagon]];
+    scene.edit(id, { broken: true, health: 0 }).run(TICK_RATE);
+    expect(scene.all<Wagon>('wagon')[0]?.[1].x).toBeCloseTo(10, 1);
+    scene.edit(1, { x: wagon.x, z: wagon.z + 2.5 }).run(110, { use: true });
+    expect(scene.get<Wagon>(id)).toMatchObject({ broken: false, health: 60 });
+    scene.run(2 * TICK_RATE);
+    expect(scene.all<Wagon>('wagon')[0]?.[1].x).toBeGreaterThan(12);
+  });
+});
+
+describe('hunting', () => {
+  test('a deer is shot, cut up, carried to the wagons and eaten', () => {
+    const scene = new Scene().alone();
+    const deer = scene.animal('deer', 60, 85);
+    scene.run(1, { fire: true, ...scene.aimAt(deer) });
+    expect(scene.get<Animal>(deer)).toMatchObject({ mood: 'dead', meat: 60 });
+    expect(scene.me.ammo).toBe(5);
+
+    scene.edit(1, { x: 60, z: 84 }).run(45, { use: true });
+    expect(scene.me.carry).toBe(60);
+    const before = scene.journey.food;
+    scene.edit(1, { x: 11, z: 3 }).run(20, { use: true });
+    expect(scene.me).toMatchObject({ carry: 0, hauled: 60 });
+    expect(scene.journey.food).toBeGreaterThan(before + 40);
+  });
+
+  test('nobody can carry more than a hundred pounds', () => {
+    const scene = new Scene().alone();
+    scene.animal('bison', 61, 61, { mood: 'dead', meat: 240 });
+    scene.run(200, { use: true });
+    expect(scene.me.carry).toBe(PLAYER.carry);
+  });
+
+  test('a moving target counts as hit where the shooter saw it, but not anywhere', () => {
+    const shot = (aside: number) => {
+      const scene = new Scene().alone();
+      const seen = scene.animal('deer', 60, 90);
+      const aim = scene.aimAt(seen);
+      scene.edit(seen, { x: 60 + aside }).run(1, { fire: true, ...aim, target: seen });
+      return scene.get<Animal>(seen).health;
+    };
+    expect(shot(2)).toBe(0);
+    expect(shot(8)).toBe(SPECIES.deer.health);
+  });
+
+  test('a shot scares the herd, which tramples whoever is in the way', () => {
+    const scene = new Scene().alone();
+    const id = scene.one({ x: 60, z: 81 });
+    for (let i = 0; i < 5; i++) scene.animal('bison', 59 + i * 0.5, 78 - i);
+    scene.run(1, { fire: true, pitch: 1 }).run(4 * TICK_RATE);
+    expect(scene.get<Pioneer>(id).health).toBeLessThan(100);
+  });
+});
+
+describe('dangers', () => {
+  test('wolves take the one who has fallen behind, and leave', () => {
+    const scene = new Scene();
+    const id = scene.one({ x: 70, z: 50 });
+    const wolves = [0, 1, 2].map((i) => scene.animal('wolf', 90 + i, 60));
+    scene.run(25 * TICK_RATE);
+    expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'dead', cause: 'wolves' });
+    expect(scene.living).toHaveLength(PIONEERS - 1);
+    expect(wolves.map((wolf) => scene.get<Animal>(wolf)?.mood ?? 'gone')).not.toContain('hunt');
+  });
+
+  test('the camp fire keeps wolves away', () => {
+    const scene = new Scene().edit(JOURNEY, { water: 150, halted: 500, clock: DAY_TICKS * 0.7 });
+    scene.edit(1, { x: scene.journey.fire.x, z: scene.journey.fire.z + 1 });
+    scene.animal('wolf', 30, 30);
+    scene.run(20 * TICK_RATE).edit(JOURNEY, { water: 150 });
+    expect(scene.living.every(([, { health }]) => health === 100)).toBe(true);
+  });
+
+  test('bandits shoot, and drop what they have stolen', () => {
+    const scene = new Scene();
+    const thief = scene.bandit(13, 4, { thief: true });
+    const before = scene.journey.food;
+    scene.run(4 * TICK_RATE);
+    expect(scene.get<Bandit>(thief)).toMatchObject({ action: 'flee', loot: 45 });
+    expect(scene.journey.food).toBeLessThan(before - 40);
+    scene.edit(thief, { health: 5 }).run(1, { fire: true, target: thief, ...scene.aimAt(thief) });
+    expect(scene.get<Bandit>(thief).action).toBe('dead');
+    expect(scene.all('crate')).toHaveLength(1);
+  });
+
+  test('bad water makes people ill, unless a player has tasted it before', () => {
+    const seed = Array.from({ length: 50 }, (_, i) => i).find((i) => landOf(i).ponds[0]?.bad) ?? 0;
+    const pond = landOf(seed).ponds[0];
+    if (!pond) throw new Error('No pond');
+    const drinkers = (warned: boolean) => {
+      const scene = new Scene().edit(JOURNEY, { seed, water: 0, halted: 1 });
+      scene.edit(1, { x: pond.x + pond.radius, z: pond.z });
+      if (warned) scene.run(35, { use: true });
+      expect(scene.me.health < 90).toBe(warned);
+      expect(scene.journey.tasted).toBe(warned ? 1 : 0);
+      scene.editAll('pioneer', { x: pond.x + 9, z: pond.z, thirst: 70 });
+      scene.run(12 * TICK_RATE);
+      return scene.living.filter(([, { sick }]) => sick > 0).length;
+    };
+    expect(drinkers(false)).toBeGreaterThan(8);
+    expect(drinkers(true)).toBe(0);
+  });
+
+  test('whoever is left fetches water for the camp', () => {
+    const scene = new Scene();
+    for (const [id, one] of scene.world) {
+      if (one.kind === 'pioneer' && one.slot % 2 === 0) {
+        scene.edit(id, { action: 'dead', health: 0, cause: 'dysentery' });
+      }
+    }
+    const [river] = scene.land.rivers;
+    if (!river) throw new Error('No river');
+    const fire = { x: river.x - 30, z: river.ford };
+    scene.editAll('pioneer', fire).editAll('wagon', fire);
+    scene.edit(JOURNEY, { water: 40, halted: 500, fire, tasted: 2 ** 13 - 1 }).run(30 * TICK_RATE);
+    expect(scene.journey.water).toBeGreaterThan(60);
+  });
+
+  test('medicine cures, and without it the ill die', () => {
+    const scene = new Scene().alone();
+    const id = scene.one({ x: 61, z: 60, sick: 50, ailment: 'cholera' });
+    scene.edit(JOURNEY, { medicine: 1 }).run(35, { use: true });
+    expect(scene.get<Pioneer>(id).sick).toBe(0);
+    expect(scene.journey.medicine).toBe(0);
+    scene.edit(id, { sick: 90, health: 10 }).run(12 * TICK_RATE);
+    expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'dead', cause: 'cholera' });
+  });
+
+  test('a player who is down wakes up at the wagons', () => {
+    const scene = new Scene().alone();
+    const bear = scene.animal('bear', 62, 60);
+    scene.run(6 * TICK_RATE);
+    expect(scene.me.down).toBeGreaterThan(0);
+    scene.world = new Map([...scene.world].filter(([id]) => id !== bear));
+    scene.run(PLAYER.downTicks);
+    expect(scene.me).toMatchObject({ down: 0 });
+    expect(scene.me.health).toBeGreaterThanOrEqual(50);
+    expect(scene.me.x).toBeLessThan(20);
+  });
+});
+
+describe('hunger', () => {
+  const starving = () =>
+    new Scene().edit(JOURNEY, { food: 0, water: 150 }).editAll('pioneer', { hunger: 88 });
+
+  test('without food, the pioneers end up eating each other', () => {
+    const scene = starving().run(60 * TICK_RATE);
+    const eaten = scene.pioneers.filter(([, { eaten }]) => eaten);
+    expect(eaten.length).toBeGreaterThan(0);
+    expect(scene.pioneers.some(([, { cause }]) => cause === 'neighbour')).toBe(true);
+    expect(scene.living.some(([, { tasted }]) => tasted)).toBe(true);
+  });
+
+  test('with food, they do not', () => {
+    const scene = starving()
+      .edit(JOURNEY, { food: 900 })
+      .run(40 * TICK_RATE);
+    expect(scene.living).toHaveLength(PIONEERS);
+    expect(scene.living.some(([, { feral }]) => feral)).toBe(false);
+  });
+
+  test('a blow stuns the desperate, and a piece of meat brings them back', () => {
+    const scene = new Scene().alone().edit(JOURNEY, { food: 0 });
+    const id = scene.one({ x: 60, z: 61.2, hunger: 95, feral: true });
+    scene.edit(1, { yaw: 0 }).run(8, { strike: true });
+    expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'stunned', feral: false });
+    scene.edit(id, { action: 'free', feral: true, calm: 0, x: 60, z: 61.2 });
+    scene.edit(1, { carry: 20 }).run(20, { use: true });
+    expect(scene.get<Pioneer>(id)).toMatchObject({ feral: false, hunger: 10 });
+    expect(scene.me.carry).toBe(15);
+  });
+});
+
+describe('journey', () => {
+  test('ends in Oregon, or when nobody is left, and another party sets out', () => {
+    const scene = new Scene();
+    const [[lead]] = scene.all<Wagon>('wagon') as [[EntityId, Wagon]];
+    scene.edit(lead, { x: LENGTH - 5 }).run(1);
+    expect(scene.journey.phase).toBe('arrived');
+    scene.run(30 * TICK_RATE);
+    expect(scene.journey).toMatchObject({ phase: 'muster', day: 1 });
+    expect(scene.living).toHaveLength(PIONEERS);
+
+    scene.edit(JOURNEY, { phase: 'travel' }).editAll('pioneer', { action: 'dead', cause: 'cold' });
+    expect(scene.run(1).journey.phase).toBe('lost');
+  });
+
+  test('every kind of trouble arrives, and no order of the entities changes what happens', () => {
+    for (const trouble of [
+      'wolves',
+      'bandits',
+      'bears',
+      'snakes',
+      'sickness',
+      'stampede',
+    ] as const) {
+      const draft = new Draft(new Scene(2).edit(JOURNEY, { quiet: 4000 }).world, 7);
+      const before = JSON.stringify([...draft.finish()]);
+      bringTrouble(draft, trouble);
+      expect(JSON.stringify([...draft.finish()]), trouble).not.toBe(before);
+      let [one, two]: World[] = [draft.finish(), new Map([...draft.finish()].reverse())];
+      for (let tick = 8; tick < 250; tick++) {
+        one = advance(game, one as World, new Map(), tick);
+        two = advance(game, two as World, new Map(), tick);
+      }
+      const sorted = (world: World) => [...world].sort(([a], [b]) => a - b);
+      expect(sorted(two as World)).toEqual(sorted(one as World));
+    }
+  });
+
+  test('somebody who plays through nothing but inputs gets a long way', () => {
+    const scene = new Scene().edit(JOURNEY, { phase: 'muster' });
+    for (let i = 0; i < 100 * TICK_RATE; i++) {
+      scene.run(1, scout(new Draft(scene.world, scene.tick), 1));
+    }
+    expect(scene.all<Wagon>('wagon')[0]?.[1].x).toBeGreaterThan(140);
+    expect(scene.living.length).toBeGreaterThan(PIONEERS / 2);
+  });
+});
+
+test('a client predicts its own walk without corrections', async () => {
+  let now = 0;
+  let token = 0;
+  const clock = { now: () => now };
+  const host = trailblazer.createHost({ ...clock, createToken: () => `token${++token}` });
+  const connect = async () => {
+    const [ours, theirs] = createLoopback((task) => Promise.resolve().then(task));
+    host.accept(theirs);
+    return ours;
+  };
+  const client = new NetClient(game, connect, { ...clock, random: () => 0.5 });
+  for (let i = 0; i < 500; i++) {
+    now += 10;
+    client.input = { ...none, x: i % 200 < 120 ? 1 : -0.4, z: 0.3, sprint: i % 90 < 40 };
+    host.update();
+    client.update();
+    await Promise.resolve();
+  }
+  const own = client.view().get(client.playerId);
+  expect(own?.kind).toBe('player');
+  expect(client.view().size).toBeGreaterThan(PIONEERS);
+  expect(client.stats.corrections).toBeLessThan(3);
+  // Cheap enough for a phone's connection.
+  expect(client.stats.bytesIn / (now / 1000)).toBeLessThan(15_000);
+});

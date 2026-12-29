@@ -12,6 +12,15 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": ["-c", ". \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" && nvm use && npm run dev:derby"],
       "port": 5173
+    },
+    {
+      "name": "trailblazer",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        ". \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" && nvm use && npm run dev:trailblazer"
+      ],
+      "port": 5173
     }
   ]
 }

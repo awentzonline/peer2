@@ -7,15 +7,19 @@ and peer-to-peer. TypeScript everywhere, npm workspaces, no build step except fo
 
 Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machine default is too old.
 
-| Command             | Purpose                                                                                                                                       |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`       | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                              |
-| `npm run dev:derby` | The same for the derby game; one of them at a time, or set other ports                                                                        |
-| `npm run check`     | Lint, typecheck and unit tests in parallel (seconds)                                                                                          |
-| `npm run test:e2e`  | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project                                                      |
-| `npm run fix`       | Format and apply safe lint fixes                                                                                                              |
-| `npm run build`     | Production clients in `games/*/client/dist`                                                                                                   |
-| `npm run assets`    | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` for the derby |
+| Command                   | Purpose                                                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`             | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                                                        |
+| `npm run dev:derby`       | The same for the derby game; one of them at a time, or set other ports                                                                                                  |
+| `npm run dev:trailblazer` | The same for Trailblazer                                                                                                                                                |
+| `npm run check`           | Lint, typecheck and unit tests in parallel (seconds)                                                                                                                    |
+| `npm run test:e2e`        | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project                                                                                |
+| `npm run fix`             | Format and apply safe lint fixes                                                                                                                                        |
+| `npm run build`           | Production clients in `games/*/client/dist`                                                                                                                             |
+| `npm run assets`          | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` and `assets:trailblazer` for the others |
+
+`npm run balance -w @game/trailblazer -- <scouts> <seed>` lets computer scouts play a whole journey
+(about half a minute) and prints who survived. Run it after changing numbers in its `tuning.ts`.
 
 One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 
@@ -34,7 +38,7 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - `packages/engine`: what any three.js game needs: `loadAssets` (typed manifest of models, textures,
   HDR environments, sounds and JSON), `Screen` (render loop, one `View` at a time, at a resolution
   that keeps 60 fps), `AnimatedModel`, `Particles` (glow or smoke), `Sounds` (one-shots and pitched
-  loops), `Controls`, `Deformable` (bends a mesh), `Debris` (loose parts), `Trails` (skid marks),
+  loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts), `Trails` (skid marks),
   `createInstances`.
 - `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
   and their style sheet. A game's `index.html` has to contain the elements that it looks up.
@@ -49,8 +53,7 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   scene, `hud.ts` the text on top. Rendering and input never know which architecture is in use.
 - `server/main.ts`: starts `packages/server` with this game. Settings: `server/.env.example`.
 - `assets`: Python scripts that make every model, animation, texture and sound with the helpers in
-  `tools/blender`, which `build.sh` there runs. Their
-  output in `client/public/media` is committed, so only changing them needs Blender.
+  `tools/blender` (`bodies.py` has the human skeleton), which `build.sh` there runs. Their output in `client/public/media` is committed, so only changing them needs Blender.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
 `games/derby` is Last Car Rolling, a demolition derby for up to eight players, with the same parts:
@@ -63,6 +66,18 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - All cars are predicted, not only the player's own, or crashes would happen where nobody seems to
   be. A car keeps its last `controls` in the entity for this.
 - A car is drawn by its `slot`, not its id: players and computer drivers swap places in it.
+
+`games/trailblazer` is Trailblazer, a co-op trek along the Oregon Trail in third person:
+
+- `rules`: x runs west along the trail, z north. `land.ts` is the country: a function of the place
+  and the journey's `seed`, so only the seed travels. `journey.ts` has phases and trouble, `train.ts`
+  the wagons, `pioneer.ts` the needs and despair of the 24 NPCs, `harm.ts` everything that hurts,
+  `tasks.ts` what holding E does; the HUD asks the same `jobFor` for its prompt.
+- `rules/scout.ts` plays through inputs only, like a player. The tests and `server/balance.ts` use it.
+- The dead stay in the world as entities, with their `cause`: for graves and the list at the end.
+- `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
+  `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey.
+  `client/src/news.ts` finds out what to announce by comparing two worlds.
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
@@ -120,5 +135,6 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 - The loader has no Draco or KTX2 support; models may use meshopt compression.
 - Derby: other players' cars are guessed to keep doing what they do, so with a slow connection a crash
   can look different for a moment before it is corrected. Debris lands differently for everybody.
+- Trailblazer: houses, forts, trees and wagons are not solid. Only the own player is predicted.
 - Every client gets the whole world (no interest management), and the host does not rewind for
   shots (no lag compensation).

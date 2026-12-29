@@ -1,0 +1,74 @@
+import { makeMatte, Screen, Sounds } from '@peer/engine';
+import type { NetClient } from '@peer/net';
+import { joinRoom, type Mode, readConditions } from '@peer/rooms';
+import { element, enterRoom, loadWithProgress, Overlay } from '@peer/shell';
+import {
+  type ChatMessage,
+  type Entity,
+  game,
+  type Input,
+  trailblazer,
+  type World,
+} from '../../rules/index.ts';
+import { Hud } from './hud.ts';
+import { readIntent } from './input.ts';
+import { manifest, type SoundName } from './manifest.ts';
+import { GameView } from './view/game-view.ts';
+import { LoadingView } from './view/loading-view.ts';
+
+const HUD_INTERVAL_MS = 100;
+
+const params = new URLSearchParams(location.search);
+const screen = new Screen(element<HTMLCanvasElement>('#scene'));
+const hud = new Hud();
+const overlay = new Overlay();
+const emptyWorld: World = new Map();
+let client: NetClient<Input, Entity, string, ChatMessage> | undefined;
+let yaw = 0;
+
+function play(mode: Mode, room: string) {
+  overlay.show();
+  const session = joinRoom(trailblazer, {
+    mode,
+    room,
+    server: import.meta.env.VITE_SERVER_URL,
+    conditions: readConditions(params),
+    onStatus: (status) => overlay.setStatus(status, session.describe()),
+    onMessage: ({ from, text }) =>
+      overlay.addChatLine(from === session.client.playerId ? 'You' : `Player ${from}`, text),
+  });
+  const joined = session.client;
+  client = joined;
+  overlay.connectChat(joined);
+  setInterval(() => {
+    const news = hud.update(joined.view(), joined.playerId, yaw, view.aim);
+    for (const { sound } of news) if (sound) sounds.play(sound, { volume: 0.45, vary: 0 });
+    overlay.showStats(joined, screen);
+  }, HUD_INTERVAL_MS);
+  // Drawing stops while the page is hidden, but the scout should not walk on.
+  document.addEventListener('visibilitychange', () => {
+    joined.input = game.neutralInput;
+  });
+}
+
+const assets = await loadWithProgress(screen, manifest, new LoadingView(), 'Loading the wagons…');
+for (const loaded of Object.values(assets)) if ('scene' in loaded) makeMatte(loaded);
+const sounds = new Sounds<SoundName>(assets);
+const view = new GameView(assets, sounds, {
+  world: () =>
+    client
+      ? { world: client.view(), playerId: client.playerId }
+      : { world: emptyWorld, playerId: 0 },
+  intent() {
+    const intent = readIntent();
+    yaw = intent.yaw;
+    return intent;
+  },
+  send(input) {
+    if (client) client.input = input;
+  },
+});
+await screen.warmUp(view);
+screen.show(view);
+
+enterRoom(play);
