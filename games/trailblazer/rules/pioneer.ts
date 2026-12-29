@@ -7,6 +7,7 @@ import {
   nearest,
   turn,
   walkTo,
+  wayAlong,
   yawTo,
 } from './draft.ts';
 import type { Pioneer, Place, Wagon } from './entities.ts';
@@ -69,7 +70,7 @@ export function controlPioneer(draft: Draft, id: EntityId, pioneer: Pioneer): vo
   if (!wagon) return;
   const { slot, x, z } = pioneer;
   const narrow = riverAt(draft.land, x, z, 14) !== undefined;
-  walkWith(pioneer, wagon, slot, narrow, paceOf(pioneer));
+  walkWith(draft, pioneer, wagon, slot, narrow, paceOf(pioneer));
 }
 
 export function begin(pioneer: Pioneer, action: Pioneer['action']): void {
@@ -226,7 +227,7 @@ function goDrink(draft: Draft, pioneer: Pioneer): boolean {
   const spread = parched ? 0 : ((pioneer.slot % 9) - 4) * 0.8;
   const goal = water.pond < 0 ? { x: water.x, z: water.z + spread } : around(draft, water, spread);
   const speed = parched ? PIONEER.walk * 1.1 : paceOf(pioneer);
-  if (walkTo(pioneer, goal, speed, 0.7)) {
+  if (walkTo(draft, pioneer, goal, speed, 0.7)) {
     pioneer.target = water.pond + 1;
     begin(pioneer, 'drink');
   }
@@ -279,7 +280,7 @@ function beTowed(draft: Draft, pioneer: Pioneer, depth: number): void {
     pioneer.target = 0;
     return begin(pioneer, depth > PIONEER.sweptDepth ? 'swept' : 'free');
   }
-  walkTo(pioneer, helper, 9, 1);
+  walkTo(draft, pioneer, helper, 9, 1);
   if (depth === 0) {
     pioneer.target = 0;
     begin(pioneer, 'free');
@@ -326,11 +327,16 @@ function flee(draft: Draft, id: EntityId, pioneer: Pioneer): boolean {
   const yaw = away + swerve;
   const ahead = { x: pioneer.x + Math.sin(yaw) * 2.5, z: pioneer.z + Math.cos(yaw) * 2.5 };
   if (waterDepth(draft.land, ahead.x, ahead.z) > 0.8) return false;
-  advanceAlong(pioneer, yaw, PIONEER.run * (pioneer.sick >= 40 ? 0.7 : 1));
+  advanceAlong(
+    pioneer,
+    wayAlong(draft, pioneer, yaw),
+    PIONEER.run * (pioneer.sick >= 40 ? 0.7 : 1),
+  );
   return true;
 }
 
-function sitByFire({ journey }: Draft, pioneer: Pioneer): void {
+function sitByFire(draft: Draft, pioneer: Pioneer): void {
+  const { journey } = draft;
   const inner = pioneer.slot % 3 !== 0;
   const angle = (pioneer.slot / 24) * 2 * Math.PI;
   const away = inner ? 2.9 : 4.4;
@@ -338,7 +344,7 @@ function sitByFire({ journey }: Draft, pioneer: Pioneer): void {
     x: journey.fire.x + Math.sin(angle) * away,
     z: journey.fire.z + Math.cos(angle) * away,
   };
-  if (!walkTo(pioneer, goal, paceOf(pioneer), 0.4)) return;
+  if (!walkTo(draft, pioneer, goal, paceOf(pioneer), 0.4)) return;
   pioneer.yaw += turn(pioneer.yaw, yawTo(pioneer, journey.fire)) * 0.15;
 }
 
@@ -377,8 +383,9 @@ function hunt(draft: Draft, id: EntityId, pioneer: Pioneer): void {
     prey = body?.[1] ?? victim?.one;
   }
   if (!prey) return;
-  const close = prey.action === 'dead' ? 0.9 : KNIFE.reach * 0.8;
-  if (walkTo(pioneer, prey, PIONEER.run * 1.08, close)) {
+  // A wagon may stand over a body.
+  const close = prey.action === 'dead' ? 1.35 : KNIFE.reach * 0.8;
+  if (walkTo(draft, pioneer, prey, PIONEER.run * 1.08, close)) {
     begin(pioneer, prey.action === 'dead' ? 'eat' : 'stab');
   }
 }

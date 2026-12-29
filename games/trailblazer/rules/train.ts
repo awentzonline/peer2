@@ -1,6 +1,7 @@
 import { advanceAlong, type Draft, distance, turn, yawTo } from './draft.ts';
-import type { Place, Wagon } from './entities.ts';
-import { FORT_ASIDE, FORTS, riverAt, riverX, roughness, trailZ, waterDepth } from './land.ts';
+import type { Pioneer, Place, Wagon } from './entities.ts';
+import { FORTS, fortAt, riverAt, riverX, roughness, waterDepth } from './land.ts';
+import { clearOfForts, keepWagonOut, radiusOf, wayPastForts, wayTo } from './solid.ts';
 import { STORES, TICK_RATE, TRAIN } from './tuning.ts';
 
 const CAMP_ROOM = 6;
@@ -37,7 +38,7 @@ export function moveTrain(draft: Draft): void {
 }
 
 function drive(draft: Draft, wagon: Wagon, goal: Place, speed: number): void {
-  const off = turn(wagon.yaw, yawTo(wagon, goal));
+  const off = turn(wagon.yaw, yawTo(wagon, wayPastForts(wagon, goal, TRAIN.berth)));
   const most = TRAIN.turn / TICK_RATE;
   wagon.yaw += Math.max(-most, Math.min(most, off));
   const wading = waterDepth(draft.land, wagon.x, wagon.z) > 0.2 ? 0.75 : 1;
@@ -46,6 +47,7 @@ function drive(draft: Draft, wagon: Wagon, goal: Place, speed: number): void {
   const pace = (speed * wading * stony * Math.max(0.2, Math.cos(off))) / TICK_RATE;
   wagon.x += Math.sin(wagon.yaw) * pace;
   wagon.z += Math.cos(wagon.yaw) * pace;
+  keepWagonOut(wagon);
 }
 
 /** What bad ground and deep water do to a wagon in a second. */
@@ -74,7 +76,8 @@ function pitchCamp(draft: Draft, { x, z, yaw }: Wagon): void {
   const [left, right] = [spot(Math.PI / 2), spot(-Math.PI / 2)];
   const river = riverNear(left);
   if (!river || !riverNear(right)) {
-    draft.journey.fire = river ? right : left;
+    const walled = distance(left, clearOfForts(left, CAMP_ROOM)) > 0;
+    draft.journey.fire = river || (walled && !riverNear(right)) ? right : left;
     return;
   }
   // Stuck in the ford: back to the closer bank, the way that is shallow.
@@ -82,8 +85,6 @@ function pitchCamp(draft: Draft, { x, z, yaw }: Wagon): void {
   const bank = (river.half + CAMP_ROOM + 2) * (x < middle ? -1 : 1);
   draft.journey.fire = { x: middle + bank, z: river.ford };
 }
-
-export const fortAt = (x: number): Place => ({ x, z: trailZ(x) - FORT_ASIDE });
 
 function visitForts({ journey }: Draft, lead: Wagon): void {
   FORTS.forEach(({ x }, i) => {
@@ -97,7 +98,8 @@ function visitForts({ journey }: Draft, lead: Wagon): void {
 
 /** Everybody has a place next to a wagon; at a ford they keep close to it. */
 export function walkWith(
-  person: Place & { yaw: number },
+  draft: Draft,
+  person: Pioneer,
   wagon: Wagon,
   slot: number,
   narrow: boolean,
@@ -118,5 +120,6 @@ export function walkWith(
     return;
   }
   // The further behind, the faster: so everybody ends up as fast as the wagon, and does not stop and go.
-  advanceAlong(person, yawTo(person, goal), Math.min(speed, 0.5 + (left - 0.3) * 2));
+  const next = wayTo(draft.wagons.values(), person, goal, radiusOf(person));
+  advanceAlong(person, yawTo(person, next), Math.min(speed, 0.5 + (left - 0.3) * 2));
 }

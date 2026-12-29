@@ -1,5 +1,14 @@
 import { type EntityId, hash } from '@peer/net';
-import { advanceAlong, type Draft, distance, nearest, turn, walkTo, yawTo } from './draft.ts';
+import {
+  advanceAlong,
+  type Draft,
+  distance,
+  nearest,
+  turn,
+  walkTo,
+  wayAlong,
+  yawTo,
+} from './draft.ts';
 import type { Animal, Pioneer, Place, Player } from './entities.ts';
 import { hurtPioneer, hurtPlayer, provoke, scare } from './harm.ts';
 import { waterDepth } from './land.ts';
@@ -63,7 +72,7 @@ function graze(draft: Draft, id: EntityId, animal: Animal): void {
 /** Straight on, over whoever is in the way. */
 function run(draft: Draft, animal: Animal): void {
   const { x, z } = animal;
-  advanceAlong(animal, animal.yaw, SPECIES[animal.species].run);
+  advanceAlong(animal, wayAlong(draft, animal, animal.yaw), SPECIES[animal.species].run);
   if (animal.moodTicks === 0) {
     animal.mood = 'calm';
   } else if (Math.hypot(animal.x - x, animal.z - z) < 2 / TICK_RATE) {
@@ -98,17 +107,17 @@ function prowl(draft: Draft, id: EntityId, wolf: Animal): void {
     // Waits in the dark, around the fire.
     const angle = yawTo(fire, wolf) + 0.4;
     const goal = { x: fire.x + Math.sin(angle) * 24, z: fire.z + Math.cos(angle) * 24 };
-    walkTo(wolf, goal, SPECIES.wolf.walk);
+    walkTo(draft, wolf, goal, SPECIES.wolf.walk);
     if (!draft.isNight && wolf.moodTicks > seconds(25)) scare(wolf, fire, seconds(20));
     return;
   }
   const away = distance(wolf, target);
   if (wolf.mood === 'calm') {
     // Stalks first, which gives everybody a chance to notice.
-    if (away > 16) return void walkTo(wolf, target, SPECIES.wolf.walk * 1.35);
+    if (away > 16) return void walkTo(draft, wolf, target, SPECIES.wolf.walk * 1.35);
     provoke(wolf, wolf.target);
   }
-  if (!walkTo(wolf, target, SPECIES.wolf.run, 1.1) || wolf.bite > 0) return;
+  if (!walkTo(draft, wolf, target, SPECIES.wolf.run, 1.1) || wolf.bite > 0) return;
   bite(wolf, target);
   // One is enough for the whole pack.
   if (target.kind === 'player' || target.action !== 'dead') return;
@@ -143,7 +152,7 @@ function defend(draft: Draft, id: EntityId, bear: Animal): void {
   if (gone || bear.moodTicks > seconds(16) || distance(bear, target) > 45) {
     return scare(bear, target ?? bear, seconds(3));
   }
-  if (!walkTo(bear, target, SPECIES.bear.run, 1.7) || bear.bite > 0) return;
+  if (!walkTo(draft, bear, target, SPECIES.bear.run, 1.7) || bear.bite > 0) return;
   bite(bear, target);
   if (target.kind === 'pioneer' && isGone(target)) scare(bear, target, seconds(12));
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   distance as distanceTo,
   groundHeight,
+  isWalled,
   type Land,
   PLAYER,
   type Player,
@@ -9,13 +10,15 @@ import {
 } from '../../../rules/index.ts';
 
 const FREE = { distance: 5.2, aside: 0.65, height: 1.75, fov: 62 };
+/** How finely it looks for things behind the player. */
+const STEP = 0.12;
 const AIMED = { distance: 2.1, aside: 0.62, height: 1.68, fov: 40 };
 
 function isInside(wagon: Wagon, x: number, z: number, above: number): boolean {
   const { sin, cos } = { sin: Math.sin(wagon.yaw), cos: Math.cos(wagon.yaw) };
   const along = (x - wagon.x) * sin + (z - wagon.z) * cos;
   const aside = (x - wagon.x) * cos - (z - wagon.z) * sin;
-  return above < 3.3 && Math.abs(aside) < 1.5 && along > -2.4 && along < 2.6;
+  return above < 3.3 && Math.abs(aside) < 1.2 && along > -2.4 && along < 2.6;
 }
 
 /** Looks over the right shoulder of a player, closer when they aim. */
@@ -51,21 +54,27 @@ export class ShoulderCamera {
       : (this.#y ?? 0) + (player.y - (this.#y ?? 0)) * (1 - Math.exp(-delta * 16));
     const { sin, cos } = Math;
     const ahead = new THREE.Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
-    const aside = mix('aside');
+    const height = (this.#y ?? 0) + (down ? 0.8 : mix('height'));
+    const near = [...wagons].filter((wagon) => distanceTo(wagon, player) < 14);
+    const isBlocked = (x: number, y: number, z: number) => {
+      const above = y - groundHeight(land, x, z);
+      return near.some((wagon) => isInside(wagon, x, z, above)) || isWalled({ x, z }, above, 0.25);
+    };
+    // Comes closer rather than going into a hill, a wagon or a wall, to the side as well as behind.
+    let aside = mix('aside');
+    const isBeside = () =>
+      isBlocked(player.x - cos(yaw) * aside, height, player.z + sin(yaw) * aside);
+    while (aside > 0 && isBeside()) aside = Math.max(0, aside - 0.05);
     const pivot = new THREE.Vector3(
       player.x - cos(yaw) * aside,
-      (this.#y ?? 0) + (down ? 0.8 : mix('height')),
+      height,
       player.z + sin(yaw) * aside,
     );
-    // Comes closer rather than going into a hill or a wagon.
-    const near = [...wagons].filter((wagon) => distanceTo(wagon, player) < 14);
     let distance = down ? 7 : mix('distance');
-    for (let t = 0.5; t < distance; t += 0.4) {
-      const x = pivot.x - ahead.x * t;
-      const z = pivot.z - ahead.z * t;
-      const above = pivot.y - ahead.y * t - groundHeight(land, x, z);
-      if (above > 0.3 && !near.some((wagon) => isInside(wagon, x, z, above))) continue;
-      distance = Math.max(0.6, t - 0.4);
+    for (let t = STEP; t < distance; t += STEP) {
+      const [x, y, z] = [pivot.x - ahead.x * t, pivot.y - ahead.y * t, pivot.z - ahead.z * t];
+      if (y - groundHeight(land, x, z) > 0.3 && !isBlocked(x, y, z)) continue;
+      distance = t - STEP;
       break;
     }
     const { position } = this.camera;

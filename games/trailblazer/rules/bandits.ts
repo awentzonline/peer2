@@ -1,7 +1,17 @@
 import type { EntityId } from '@peer/net';
-import { advanceAlong, type Draft, distance, nearest, turn, walkTo, yawTo } from './draft.ts';
+import {
+  advanceAlong,
+  type Draft,
+  distance,
+  nearest,
+  turn,
+  walkTo,
+  wayAlong,
+  yawTo,
+} from './draft.ts';
 import type { Bandit, Pioneer, Player } from './entities.ts';
 import { hurtPioneer, hurtPlayer } from './harm.ts';
+import { besideWagon } from './solid.ts';
 import { BANDIT, seconds } from './tuning.ts';
 
 export function controlBandit(draft: Draft, id: EntityId, bandit: Bandit): void {
@@ -11,7 +21,7 @@ export function controlBandit(draft: Draft, id: EntityId, bandit: Bandit): void 
   if (bandit.action !== 'flee' && loseHeart(draft, bandit)) return begin(bandit, 'flee');
   if (bandit.action === 'flee') {
     const danger = nearest(bandit, draft.players)?.[1] ?? draft.lead ?? bandit;
-    return advanceAlong(bandit, yawTo(danger, bandit), BANDIT.run);
+    return advanceAlong(bandit, wayAlong(draft, bandit, yawTo(danger, bandit)), BANDIT.run);
   }
   if (bandit.thief) steal(draft, bandit);
   else attack(draft, id, bandit);
@@ -35,7 +45,7 @@ function loseHeart(draft: Draft, { health, loot, target, patience }: Bandit): bo
 function steal(draft: Draft, bandit: Bandit): void {
   const wagon = nearest(bandit, draft.wagons)?.[1];
   if (!wagon) return begin(bandit, 'flee');
-  if (!walkTo(bandit, wagon, BANDIT.run, 2.4)) {
+  if (!walkTo(draft, bandit, besideWagon(wagon, bandit), BANDIT.run, 0.7)) {
     bandit.action = 'approach';
     return;
   }
@@ -64,7 +74,8 @@ function attack(draft: Draft, id: EntityId, bandit: Bandit): void {
   if (bandit.action !== 'aim') {
     // Some come closer than others.
     const stop = BANDIT.range * (0.55 + 0.4 * ((id % 5) / 4));
-    if (!walkTo(bandit, target, BANDIT.walk, stop) || bandit.actionTicks < seconds(1)) return;
+    if (!walkTo(draft, bandit, target, BANDIT.walk, stop) || bandit.actionTicks < seconds(1))
+      return;
     return begin(bandit, 'aim');
   }
   bandit.yaw += turn(bandit.yaw, yawTo(bandit, target)) * 0.25;

@@ -6,6 +6,7 @@ import { chatText, type Entity, entity, type Input, input } from './entities.ts'
 import { runJourney, setOut } from './journey.ts';
 import { controlPioneer, keepApart } from './pioneer.ts';
 import { controlPlayer, createPlayer } from './player.ts';
+import { keepOut, radiusOf } from './solid.ts';
 import { moveTrain } from './train.ts';
 import { TICK_RATE } from './tuning.ts';
 
@@ -23,6 +24,14 @@ const neutralInput: Input = {
     jump: false,
   },
 };
+
+/** Whatever moved everybody, in the end nobody stands inside of a wagon or a wall. */
+function keepOutOfThings({ wagons, pioneers, animals, bandits }: Draft): void {
+  for (const thing of [...pioneers.values(), ...bandits.values(), ...animals.values()]) {
+    const isDead = thing.kind === 'animal' ? thing.mood === 'dead' : thing.action === 'dead';
+    if (!isDead) keepOut(wagons.values(), thing, radiusOf(thing));
+  }
+}
 
 /** Players bring a party of pioneers from Missouri to Oregon, or as many of them as they can. */
 export const game: Game<Input, Entity, string, ChatMessage> = {
@@ -58,6 +67,7 @@ export const game: Game<Input, Entity, string, ChatMessage> = {
       keepApart(draft);
       for (const [id, animal] of draft.animals) controlAnimal(draft, id, animal);
       for (const [id, bandit] of draft.bandits) controlBandit(draft, id, bandit);
+      keepOutOfThings(draft);
     }
     return draft.finish();
   },

@@ -4,6 +4,6 @@ export * from './game.ts';
 export * from './land.ts';
 export { flagToRemove } from './player.ts';
 export * from './room.ts';
+export { isWalled } from './solid.ts';
 export { type Job, jobFor } from './tasks.ts';
-export { fortAt } from './train.ts';
 export * from './tuning.ts';

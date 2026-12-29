@@ -12,6 +12,7 @@ import type {
   World,
 } from './entities.ts';
 import { type Land, landOf } from './land.ts';
+import { radiusOf, wayTo } from './solid.ts';
 import { DAY_TICKS, HALF_WIDTH, LENGTH, NIGHT, TICK_RATE, TRAIN } from './tuning.ts';
 
 export const JOURNEY: EntityId = FIRST_WORLD_ENTITY;
@@ -151,15 +152,24 @@ export function advanceAlong(thing: Place & { yaw: number }, yaw: number, speed:
   keepInside(thing);
 }
 
-/** Walks to a place for one tick; true once it is there. */
+/** Walks to a place for one tick, around wagons and walls; true once it is there. */
 export function walkTo(
-  thing: Place & { yaw: number },
+  draft: Draft,
+  thing: Pioneer | Bandit | Animal,
   goal: Place,
   speed: number,
   close = 0.35,
 ): boolean {
   const left = distance(thing, goal);
   if (left <= close) return true;
-  advanceAlong(thing, yawTo(thing, goal), Math.min(speed, left * TICK_RATE));
+  const next = wayTo(draft.wagons.values(), thing, goal, radiusOf(thing));
+  advanceAlong(thing, yawTo(thing, next), Math.min(speed, left * TICK_RATE));
   return false;
+}
+
+/** For those who just want to get away: a direction close to `yaw` in which nothing is in the way. */
+export function wayAlong(draft: Draft, thing: Pioneer | Bandit | Animal, yaw: number): number {
+  const goal = { x: thing.x + Math.sin(yaw) * 8, z: thing.z + Math.cos(yaw) * 8 };
+  const next = wayTo(draft.wagons.values(), thing, goal, radiusOf(thing));
+  return next === goal ? yaw : yawTo(thing, next);
 }

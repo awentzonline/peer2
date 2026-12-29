@@ -3,6 +3,7 @@ import { approach, type Draft, distance, keepInside, turn, yawTo } from './draft
 import type { Input, Journey, Player } from './entities.ts';
 import { clobber, shoot } from './harm.ts';
 import { groundHeight, waterDepth } from './land.ts';
+import { clearOfForts, keepOut } from './solid.ts';
 import { work } from './tasks.ts';
 import { BUTT, PLAYER, RIFLE, TICK_RATE, TRAIN } from './tuning.ts';
 
@@ -29,11 +30,12 @@ export function controlPlayer(draft: Draft, id: EntityId, player: Player, input:
   if (player.health < PLAYER.health && draft.everySecond(id)) player.health++;
 }
 
-function plantFlag(draft: Draft, { x, z }: Player): void {
+/** Wagons do not fit into forts: a flag planted there ends up in front of the gate. */
+function plantFlag(draft: Draft, player: Player): void {
   const { journey } = draft;
   if (journey.flags.length >= TRAIN.maxFlags) return;
   if (journey.phase !== 'muster' && journey.phase !== 'travel') return;
-  journey.flags = [...journey.flags, { x, z }];
+  journey.flags = [...journey.flags, clearOfForts(player, TRAIN.berth)];
 }
 
 /**
@@ -116,6 +118,16 @@ function walk(
   player.z += player.vz / TICK_RATE;
   if (depth > PLAYER.swimDepth) player.z += 0.9 / TICK_RATE; // the current
   keepInside(player);
+  const { x, z } = player;
+  keepOut(draft.wagons.values(), player, PLAYER.radius);
+  const [outX, outZ] = [player.x - x, player.z - z];
+  const pushed = Math.hypot(outX, outZ);
+  if (pushed > 0) {
+    // Slides along whatever is in the way.
+    const into = Math.min(0, (player.vx * outX + player.vz * outZ) / pushed);
+    player.vx -= (into * outX) / pushed;
+    player.vz -= (into * outZ) / pushed;
+  }
 
   // Swimmers keep their heads above the water.
   const below = groundHeight(draft.land, player.x, player.z);

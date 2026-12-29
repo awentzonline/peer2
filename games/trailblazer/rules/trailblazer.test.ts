@@ -8,6 +8,7 @@ import type {
   Input,
   Journey,
   Pioneer,
+  Place,
   Player,
   Species,
   Wagon,
@@ -15,7 +16,16 @@ import type {
 } from './entities.ts';
 import { game } from './game.ts';
 import { bringTrouble } from './journey.ts';
-import { groundHeight, landOf, riverX, roughness, trailZ, waterDepth } from './land.ts';
+import {
+  FORTS,
+  fortAt,
+  groundHeight,
+  landOf,
+  riverX,
+  roughness,
+  trailZ,
+  waterDepth,
+} from './land.ts';
 import { trailblazer } from './room.ts';
 import { scout } from './scout.ts';
 import {
@@ -320,8 +330,8 @@ describe('hunting', () => {
 describe('dangers', () => {
   test('wolves take the one who has fallen behind, and leave', () => {
     const scene = new Scene();
-    const id = scene.one({ x: 70, z: 50 });
-    const wolves = [0, 1, 2].map((i) => scene.animal('wolf', 90 + i, 60));
+    const id = scene.one({ x: 80, z: 60 });
+    const wolves = [0, 1, 2].map((i) => scene.animal('wolf', 98 + i, 68));
     scene.run(25 * TICK_RATE);
     expect(scene.get<Pioneer>(id)).toMatchObject({ action: 'dead', cause: 'wolves' });
     expect(scene.living).toHaveLength(PIONEERS - 1);
@@ -475,6 +485,71 @@ describe('dangers', () => {
     expect(seen).toContain('vomit');
     expect(seen).not.toContain('squat');
     expect(seen).not.toContain('cough');
+  });
+
+  test('nobody walks through a wagon, but around it', () => {
+    const scene = new Scene().edit(1, { x: 11, z: 6 });
+    const [, wagon] = scene.all<Wagon>('wagon')[0] ?? [];
+    if (!wagon) throw new Error('No wagon');
+    const isIn = ({ x, z }: Place) =>
+      Math.abs(z - wagon.z) < 0.94 && Math.abs(x - wagon.x - 1.6) < 3.4;
+    for (let i = 0; i < 5 * TICK_RATE; i++) {
+      scene.run(1, { z: -1, x: i > 45 ? 0.5 : 0, sprint: true });
+      expect(isIn(scene.me)).toBe(false);
+      for (const [, pioneer] of scene.pioneers) expect(isIn(pioneer)).toBe(false);
+    }
+    // First stopped by it, then along it and past the oxen.
+    expect(scene.me.z).toBeLessThan(wagon.z - 1);
+  });
+
+  test('people find the way around a wagon to their place', () => {
+    const scene = new Scene().edit(JOURNEY, { phase: 'travel', halted: 0, quiet: 900 });
+    const [id] = scene.pioneers.find(([, { slot }]) => slot === 0) ?? [];
+    const wagon = scene.all<Wagon>('wagon')[0]?.[1];
+    if (!id || !wagon) throw new Error('Nobody');
+    const before = scene.get<Pioneer>(id);
+    const side = Math.sign(scene.run(8 * TICK_RATE).get<Pioneer>(id).z - wagon.z);
+    scene.edit(id, { ...before, x: wagon.x + 1.5, z: wagon.z - side * 1.6, action: 'free' });
+    scene.run(6 * TICK_RATE);
+    expect(Math.sign(scene.get<Pioneer>(id).z - wagon.z)).toBe(side);
+  });
+
+  test('a fort can only be entered through its gate', () => {
+    for (const fort of FORTS.map(({ x }) => fortAt(x))) {
+      const inside = () =>
+        Math.abs(scene.me.x - fort.x) < 8.6 && Math.abs(scene.me.z - fort.z) < 8.6;
+      const scene = new Scene().alone();
+      for (const [dx, dz] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0.5, 1],
+      ] as const) {
+        scene.edit(1, { x: fort.x + dx * 13, z: fort.z + dz * 13, vx: 0, vz: 0 });
+        scene.run(2 * TICK_RATE, { x: dx === 0.5 ? 0 : -dx, z: -dz, sprint: true });
+        expect(inside(), `${dx} ${dz}`).toBe(false);
+      }
+      scene.edit(1, { x: fort.x, z: fort.z + 13, vx: 0, vz: 0 }).run(20, { z: -1, sprint: true });
+      expect(inside()).toBe(true);
+    }
+  });
+
+  test('wagons go around a fort, and wait at the gate for a flag in its yard', () => {
+    const fort = fortAt(FORTS[0]?.x ?? 0);
+    const scene = new Scene().edit(JOURNEY, { phase: 'travel', quiet: 4000 });
+    scene.all<Wagon>('wagon').forEach(([id], i) => {
+      scene.edit(id, { x: fort.x - 22 - i * 10, z: fort.z, yaw: Math.PI / 2 });
+    });
+    scene.editAll('pioneer', { x: fort.x - 30, z: fort.z + 3 });
+    scene.edit(1, { x: fort.x + 25, z: fort.z }).run(2, { flag: true });
+    const isIn = ({ x, z }: Place) => Math.max(Math.abs(x - fort.x), Math.abs(z - fort.z)) < 9.6;
+    for (let i = 0; i < 40 * TICK_RATE && scene.journey.flags.length > 0; i++) {
+      scene.run(1);
+      for (const [, wagon] of scene.all<Wagon>('wagon')) expect(isIn(wagon)).toBe(false);
+    }
+    expect(scene.journey.flags).toHaveLength(0);
+    scene.edit(1, { x: fort.x + 2, z: fort.z }).run(2, { flag: true });
+    expect(scene.journey.flags[0]?.z).toBeGreaterThan(fort.z + 12);
   });
 
   test('people keep up with their wagon at an even pace', () => {

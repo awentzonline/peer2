@@ -47,6 +47,7 @@ export const LANDMARKS = [
 export const FORTS = LANDMARKS.filter(({ fort }) => fort);
 /** Forts stand next to the trail, not on it. */
 export const FORT_ASIDE = 24;
+export const fortAt = (x: number): { x: number; z: number } => ({ x, z: trailZ(x) - FORT_ASIDE });
 
 export interface River {
   title: string;

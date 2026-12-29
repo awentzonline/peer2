@@ -19,6 +19,8 @@ export const NIGHT = { from: 0.68, to: 0.97 };
 export const PLAYER = {
   ...{ walk: 4.6, sprint: 8, aimWalk: 2.2, jump: 5.2, gravity: 14 },
   health: 100,
+  /** Around the middle of everybody on two legs, for walls and wagons. */
+  radius: 0.35,
   /** How much slower with a full load. */
   loadSlows: 0.35,
   carry: 100,
@@ -44,6 +46,8 @@ export const TRAIN = {
   /** How close is close enough to a flag. */
   arrive: 4,
   maxFlags: 8,
+  /** How much room wagons leave between themselves and a fort. */
+  berth: 3.5,
   /** Whoever is this close to a flag means that one when removing one. */
   flagReach: 4,
   /** Standing still for this long makes it a camp. */

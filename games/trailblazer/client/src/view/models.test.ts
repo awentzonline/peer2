@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
-import { Box3, Quaternion, Vector3 } from 'three';
+import { Box3, type Mesh, Quaternion, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { PIONEERS } from '../../../rules/index.ts';
+import { FORTS, fortAt, groundHeight, isWalled, landOf, PIONEERS } from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
 import { GAITS } from './figure.ts';
 
@@ -151,6 +151,35 @@ test('animals come apart as well', () => {
       expect(count, `${name} ${bone}`).toBeGreaterThan(300);
     }
   }
+});
+
+test('the walls of a fort are where the rules have them', () => {
+  const fort = getPart(model('scenery'), 'fort').clone();
+  // As `land-view.ts` places it.
+  fort.rotation.y = Math.PI;
+  fort.scale.setScalar(0.9);
+  fort.updateMatrixWorld(true);
+  const place = fortAt(FORTS[0]?.x ?? 0);
+  const corner = new Vector3();
+  let corners = 0;
+  fort.traverse((child) => {
+    if (!('geometry' in child)) return;
+    const { geometry } = child as Mesh;
+    const position = geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      corner.fromBufferAttribute(position, i).applyMatrix4(child.matrixWorld);
+      const isPole = Math.hypot(corner.x + 3.6, corner.z - 2.7) < 0.2;
+      if (corner.y > 1.8 || isPole) continue;
+      corners++;
+      const at = { x: place.x + corner.x, z: place.z + corner.z };
+      expect(isWalled(at, 1, 0.25), `${corner.x} ${corner.z}`).toBe(true);
+    }
+  });
+  expect(corners).toBeGreaterThan(500);
+  expect(isWalled({ x: place.x, z: place.z + 8.8 }, 1, 1.5)).toBe(false);
+  expect(groundHeight(landOf(1), place.x + 9, place.z + 9)).toBeCloseTo(
+    groundHeight(landOf(1), place.x - 9, place.z - 9),
+  );
 });
 
 test('the props and the scenery are complete', () => {

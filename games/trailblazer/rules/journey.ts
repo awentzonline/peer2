@@ -5,6 +5,7 @@ import { scare } from './harm.ts';
 import { type Region, regionAt, riverAt } from './land.ts';
 import { sicken } from './pioneer.ts';
 import { createPlayer } from './player.ts';
+import { clearOfForts } from './solid.ts';
 import {
   BANDIT,
   DAY_TICKS,
@@ -123,7 +124,7 @@ export function bringTrouble(draft: Draft, trouble: Trouble): void {
     const away = spread * (0.3 + 0.7 * draft.random(i, 7));
     const place = { x: from.x + Math.sin(angle) * away, z: from.z + Math.cos(angle) * away };
     keepInside(place);
-    return place;
+    return clearOfForts(place, 2);
   };
 
   if (trouble === 'wolves') {
@@ -207,7 +208,7 @@ function stockGame(draft: Draft, lead: Place): void {
       z: at.z + (draft.random(i, 16) - 0.5) * 16,
     };
     keepInside(place);
-    addAnimal(draft, species, place);
+    addAnimal(draft, species, clearOfForts(place, 2));
   }
 }
 
