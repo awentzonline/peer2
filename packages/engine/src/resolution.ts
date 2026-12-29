@@ -16,6 +16,8 @@ const LONGEST_DOUBT_MS = 320_000;
 export class AdaptiveResolution {
   /** Pixels to draw per CSS pixel, in each direction. */
   ratio: number;
+  /** How long a frame should take: longer when the frame rate is limited on purpose. */
+  targetMs = TARGET_MS;
   readonly #max: number;
   readonly #min: number;
   #frames = 0;
@@ -49,7 +51,7 @@ export class AdaptiveResolution {
     this.#sinceChange += this.#elapsed;
     this.#frames = this.#elapsed = 0;
 
-    const slow = average > TARGET_MS * TOLERANCE;
+    const slow = average > this.targetMs * TOLERANCE;
     if (this.#msAtMin !== undefined) {
       if (slow && this.#isStillUseless(average, this.#msAtMin)) return false;
       if (!slow) this.#doubtMs = FIRST_DOUBT_MS;
@@ -79,7 +81,7 @@ export class AdaptiveResolution {
     if (this.ratio === this.#max) this.#msAtMax = average;
     if (this.ratio > this.#min) {
       // The time is roughly proportional to the number of pixels, the square of the ratio.
-      const scale = Math.sqrt(TARGET_MS / average);
+      const scale = Math.sqrt(this.targetMs / average);
       return this.#set(this.ratio * Math.max(0.6, Math.min(0.93, scale)));
     }
     // Something else is slow, or the browser limits the frame rate: then rather look sharp.

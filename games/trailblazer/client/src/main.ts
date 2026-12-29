@@ -20,6 +20,9 @@ const HUD_INTERVAL_MS = 100;
 
 const params = new URLSearchParams(location.search);
 const screen = new Screen(element<HTMLCanvasElement>('#scene'), 1.5);
+// For computers that get too hot: `&fps=30` in the link of a room.
+const fps = Number(params.get('fps'));
+if (fps >= 10) screen.frameLimit = fps;
 const hud = new Hud();
 const overlay = new Overlay();
 const emptyWorld: World = new Map();

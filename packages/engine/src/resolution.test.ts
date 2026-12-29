@@ -77,3 +77,11 @@ test('looks sharp nearly always when the browser allows only 30 frames per secon
   }
   expect(sharp).toBeGreaterThan(570);
 });
+
+test('a limited frame rate is not mistaken for a slow GPU, which is still noticed', () => {
+  const resolution = new AdaptiveResolution(2);
+  resolution.targetMs = 1000 / 30;
+  expect(run(resolution, 60, () => 1000 / 30)).toBe(0);
+  run(resolution, 5, (ratio) => Math.max(1000 / 30, gpu(16)(ratio)));
+  expect(gpu(16)(resolution.ratio)).toBeLessThan(38);
+});

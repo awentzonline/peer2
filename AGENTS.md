@@ -149,6 +149,10 @@ an entity.
 To feel a bad network, add `&lag=80&jitter=30&loss=5` (ms, ms, percent) to a room link. The HUD
 shows round trip, loss and prediction corrections, and the frame rate and resolution.
 
+Laptops that get hot slow their CPU down after a few minutes, and then everything seems slow at once
+(`pmset -g therm` on a Mac shows the limit). `&fps=30` in a room link of Trailblazer draws fewer frames
+(`Screen.frameLimit`), which keeps them cool.
+
 ## Rules
 
 - Whatever a second game could use goes in `packages`, the rest in the game's own folder.
