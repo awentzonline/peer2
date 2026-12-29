@@ -709,6 +709,9 @@ def hair(skin, h, face, rng):
             own = own + 0.55 * np.sin(place * 1.9 + z * 2.6) * np.cos(z * 2.1 + place * 0.7) * smooth((22.8 - z) / 2)
         # It ends under the skin, so that the edge is a line and not a staircase.
         grow = own * np.maximum(0, cover) ** 0.8 + np.minimum(0, cover) * 0.4
+        if h.hat == "bonnet":
+            # Flat below the crown, but not in front, where one sees it.
+            return np.where(z > 17, np.minimum(grow, 0.7 * smooth((ahead - 0.6) / 0.3) * smooth((21.5 - z) / 2)), grow)
         return np.where(z > 15, np.minimum(grow, 0.25), grow) if hatted else grow
 
     a, z = np.meshgrid(2 * math.pi * np.arange(columns) / columns - math.pi, levels)
@@ -752,7 +755,8 @@ def hair(skin, h, face, rng):
     drift = ahead * (0.03 if back else 0.16) + (1 - ahead) * np.sign(a) * 0.07 + dice.normal(0, 0.03, a.shape)
     level = np.minimum(z + rise * long * t, 22.7)
     turn = a + drift * long * t * np.clip(8 / np.maximum(face.base(a, z), 2), 1, 3)
-    lift = np.maximum(height_at(turn, level), 0) + 0.05 + 0.22 * dice.uniform(0, 1, a.shape) * np.sin(t * 2.4)
+    loose = np.where(level > 19, 0, 0.22) if h.hat == "bonnet" else 0.22
+    lift = np.maximum(height_at(turn, level), 0) + 0.05 + loose * dice.uniform(0, 1, a.shape) * np.sin(t * 2.4)
     if h.hair == "curly":
         turn, lift = turn + 0.05 * np.sin(t * 9 + z), lift + 0.3 * np.sin(t * 8 + z * 3)
     x, f = outside(face, turn, level, lift)
@@ -878,7 +882,10 @@ def mask(skin, h, face):
         for i in range(40):
             a = 2 * math.pi * i / 40 - math.pi
             low, ahead = max(z, 0.4), max(0, math.cos(a))
-            x, f = (float(v) for v in outside(face, a, low, 1.0 + 0.25 * math.sin(i * 1.9 + j * 0.8) - 0.5 * (j == 10)))
+            grow = 1.0 + 0.25 * math.sin(i * 1.9 + j * 0.8) - 0.5 * (j == 10)
+            if h.hair == "long":
+                grow -= 0.9 * smooth(-math.cos(a) * 1.5)  # below the hair that hangs down
+            x, f = (float(v) for v in outside(face, a, low, float(grow)))
             # Over the nose it is a tent.
             f += 2.5 * bump(x, 2.6) * bump(z - 8.4, 2.6) * ahead
             height = z - 3.6 * ahead**3 * max(0, 1 - z) / 4.4 + 0.5 * (1 - ahead) * (z < 1) * (1 - z)

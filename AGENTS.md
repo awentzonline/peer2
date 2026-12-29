@@ -112,8 +112,7 @@ dataclass, and turns up in the designer by itself.
   1 MB and 27,000 triangles, a caricature a third of that. `DETAILS` there also has `full`, for close-ups:
   2 to 3 times the triangles. A character gets it with `"detail": "full"` in the cast, next to its `traits`.
   The skeleton is always the same, so clips, hats and `sever` work for all. `Human.toned_down` turns a
-  caricature into the realistic version of the same person: the pioneers were made that way, while scouts
-  and bandits are still caricatures.
+  caricature into the realistic version of the same person: everybody in the game was made that way.
   `motions.py` has the clips, which are shared through `retarget`: `stance.py` finds the angles that
   put feet on the ground and hands on things. `Skin.weather` bakes soft shadows and dust into the
   colours. `shrink.py` makes the files
