@@ -1,9 +1,7 @@
-"""Builds the people: pioneers, scouts and bandits, and the clips that they share."""
+"""Builds the clips that everybody in cast.json shares. `people.py` makes the people."""
 import os
 import sys
 
-from cast import BANDITS, PIONEERS, SCOUTS
-from human import generate
 from motions import (
     FRAMES,
     REST,
@@ -92,15 +90,8 @@ def add_rifle(motions):
     clip("strike", 16, [(0, ready), (0.2, back), (0.4, hit), (0.58, hit), (1, ready)])
 
 
-people = {f"pioneer_{i}": human for i, human in enumerate(PIONEERS)}
-people |= {f"scout_{i}": human for i, human in enumerate(SCOUTS)}
-people |= {f"bandit_{i}": human for i, human in enumerate(BANDITS)}
 folder = os.path.join(OUT, "people")
 os.makedirs(folder, exist_ok=True)
-for name, human in people.items():
-    generate(human, os.path.join(folder, f"{name}.glb"))
-    shrink(os.path.join(folder, f"{name}.glb"))
-
 motions = Motions()
 for add in (add_common, add_illness, add_violence, add_rifle):
     add(motions)

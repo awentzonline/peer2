@@ -65,4 +65,10 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 
 Gamepads work too.
 
+## Character designer
+
+`npm run design` opens a designer for the people of Trailblazer on http://localhost:5180: pick somebody,
+move the sliders or roll the dice, watch them in any of the game's animations, and save. It needs
+[Blender](https://www.blender.org) 4.2 or newer. Other games can use it as well.
+
 See [AGENTS.md](AGENTS.md) for the layout, commands, conventions and known limits.

@@ -1,6 +1,6 @@
 import type { Cause, Species } from '../../rules/index.ts';
 
-/** The party, by slot. What they look like is in assets/lib/cast.py, in the same order. */
+/** The party, by slot. What they look like is in assets/cast.json. */
 export const PARTY: readonly string[] = [
   'Ezra Boone',
   'Martha Boone',

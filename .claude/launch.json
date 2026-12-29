@@ -21,6 +21,12 @@
         ". \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" && nvm use && npm run dev:trailblazer"
       ],
       "port": 5173
+    },
+    {
+      "name": "design",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", ". \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" && nvm use && npm run design"],
+      "port": 5180
     }
   ]
 }

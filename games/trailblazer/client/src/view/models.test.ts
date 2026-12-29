@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
 import { Box3, type Mesh, Quaternion, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import cast from '../../../assets/cast.json' with { type: 'json' };
 import { FORTS, fortAt, groundHeight, isWalled, landOf, PIONEERS } from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
 import { GAITS } from './figure.ts';
@@ -58,6 +59,13 @@ test('there is somebody for every place in the party, whom all clips fit', () =>
     expect(figure.part('hips').position.y).toBeGreaterThan(own * 0.95);
     expect(figure.part('hips').position.y).toBeLessThan(own);
   }
+});
+
+test('the cast of the designer is who the game asks for', () => {
+  const { folder, characters } = cast;
+  expect(Object.keys(characters).map((id) => `${folder}/${id}`)).toEqual(PEOPLE);
+  const names = Object.values(characters).map(({ name }) => name);
+  expect(names.slice(0, PARTY.length)).toEqual(PARTY);
 });
 
 test('feet stay where they are put down', () => {

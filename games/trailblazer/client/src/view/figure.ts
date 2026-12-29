@@ -82,7 +82,7 @@ abstract class Figure<T extends { x: number; z: number; yaw: number }> {
 
 /**
  * How fast somebody of average size gets ahead in each of the clips, in metres per second: the length
- * of a stride and of the clip, as in tools/blender/motions.py and assets/characters.py. At any other
+ * of a stride and of the clip, as in tools/blender/motions.py and assets/moves.py. At any other
  * speed they play faster or slower, or the feet would slide.
  */
 export const GAITS = {

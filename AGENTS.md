@@ -18,6 +18,9 @@ Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machi
 | `npm run build`           | Production clients in `games/*/client/dist`                                                                                                                             |
 | `npm run assets`          | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` and `assets:trailblazer` for the others |
 
+`npm run design` opens the character designer on http://localhost:5180 (override with `PORT`): change the
+people of a game with sliders, see them move, and save them into the game. It needs Blender.
+
 `npm run people -- 12 500` makes up 12 rigged people from seed 500 on and a picture of them (in
 `$TMPDIR/people`, or a folder given third), to pick from or to see what a change of the generator does.
 
@@ -47,6 +50,18 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   and with a `waist` it plays one clip above it and another below, such as aiming while running.
 - `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
   and their style sheet. A game's `index.html` has to contain the elements that it looks up.
+
+- `packages/designer`: the character designer, a tool and not part of any game. Its server
+  (`workshop.ts`) keeps one Blender running, which makes every preview with the same generator as the
+  game's own models, in about half a second. It lists the games that have an `assets/cast.json`; saving
+  writes that file and the character's .glb. The page knows no traits: `describe` in
+  `tools/blender/traits.py` tells it what controls to make.
+
+To use the designer for a game, give it an `assets/cast.json` (`{"generator": "human", "folder": "people",
+"characters": {}}`, and `"moves"` with the file of the clips, if there are any) and a script that calls
+`make_all`, such as `people.py` of Trailblazer. The generator can also be a module of the game's own in
+`assets/lib`; `casting.py` says what it has to have. A new trait is a field with limits in the
+dataclass, and turns up in the designer by itself.
 
 `games/monsters` is Monsters vs. Mob, a side-scrolling beat-'em-up, with everything only it needs:
 
@@ -93,7 +108,7 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   colours. `shrink.py` makes the files
   small. `beast.py` does the same for animals with four legs, described in `assets/animals.py`: its
   clips place the feet and find the angles of the joints. Both draw on `skin.py`. Who is who is in
-  `assets/lib/cast.py`, in the order of the names in `names.ts`.
+  `assets/cast.json`, which the designer writes; a test compares it with `names.ts` and the manifest.
 - Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a clip's
   timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when a stride does,
   so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide. All gaits of people start

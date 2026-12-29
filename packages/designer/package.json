@@ -1,0 +1,14 @@
+{
+  "name": "@peer/designer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/main.ts",
+    "typecheck": "concurrently -g \"tsc -p server\" \"tsc -p client\""
+  },
+  "dependencies": {
+    "@peer/engine": "*",
+    "three": "^0.188.0"
+  }
+}

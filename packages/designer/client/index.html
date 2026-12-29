@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Character designer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <nav id="cast">
+      <h1>Characters</h1>
+      <label id="games">Game <select></select></label>
+      <div id="people"></div>
+      <div class="row">
+        <button type="button" id="add">New</button>
+        <button type="button" id="copy">Copy</button>
+        <button type="button" id="remove">Remove</button>
+      </div>
+    </nav>
+
+    <div id="stage">
+      <div class="row">
+        <button type="button" data-shot="body">Body</button>
+        <button type="button" data-shot="face">Face</button>
+        <label>Clip <select id="clip"></select></label>
+        <button type="button" id="pause" aria-pressed="false">Pause</button>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+
+    <form id="sheet">
+      <header id="intro">
+        <label>Name <input id="name" autocomplete="off" required /></label>
+        <label>Id <input id="id" autocomplete="off" spellcheck="false" required /></label>
+        <div class="row">
+          <button type="submit" id="save">Save</button>
+          <button type="button" id="undo">Undo</button>
+          <button type="button" id="redo">Redo</button>
+        </div>
+        <div class="row" id="leanings">
+          <button type="button" id="roll">Roll somebody new</button>
+        </div>
+      </header>
+      <div id="traits"></div>
+    </form>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

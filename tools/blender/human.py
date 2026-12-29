@@ -1,6 +1,6 @@
 """Generates rigged humans: from a description, a skinned mesh with a face, clothes and a skeleton.
 
-A `Human` is all numbers, colours and names of clothes. `Human.random(seed)` makes one up, and
+A `Human` is all numbers, colours and names of clothes, which `traits.py` describes for the designer. `Human.random(seed)` makes one up, and
 `build` makes the model in the current scene. Everybody has the same bones, all at rest pointing
 straight up, so that one set of clips fits all of them: see `motions.py`, and `retarget` in the
 engine. The bones are where `JOINTS` says, for a height of 1.75 m.
@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from mathutils import Vector
 from modeling import export, reset, rig
 from skin import Skin, blend, bump, curve, mix, shade
+from traits import amount, choice, color, count, flag
 
 HEIGHT = 1.75
 HEAD_PIVOT = (0, 0.01, 1.47)
@@ -24,60 +25,61 @@ HEAD_PIVOT = (0, 0.01, 1.47)
 SKINS = ["#f0c8a8", "#e3b08a", "#d9a07a", "#c98f6a", "#a9714d", "#8a5a3c", "#6b4530"]
 HAIRS = ["#2a1c14", "#4a2f1a", "#6b4423", "#a4602c", "#c98f4a", "#d8c080", "#8c8880", "#dcd8ce"]
 CLOTHS = ["#a04a38", "#5b7a94", "#c9b68c", "#7fa06a", "#7d4a5e", "#c98a3c", "#6d7f8a", "#8a6a9a"]
+IRISES = ["#5a7a8a", "#6b4a2b", "#5f7a45", "#3a2a1c"]
+HAT_COLORS = ["#7a5c3a", "#4e4438", "#2a2628", "#8a7a5c"]
 EARTHS = ["#4b5a6e", "#54483a", "#6b5236", "#3a3a44", "#5d5140", "#46543f"]
+
+
+PATTERNS = ["plain", "stripes", "checks"]
+HATS = ["none", "wide", "cap", "bonnet", "coonskin", "top"]
 
 
 @dataclass
 class Human:
-    height: float = 1.75
-    # From 0 to 1, with 0.5 for nobody in particular.
-    fat: float = 0.3
-    muscle: float = 0.4
-    bust: float = 0.0
-    # ---- Face ----
-    head: float = 1.18
-    """Size of the head. Above 1.1 is a caricature."""
-    jaw: float = 0.5
-    chin: float = 0.4
-    cheeks: float = 0.4
-    brow: float = 0.5
-    nose: float = 0.5
-    nose_width: float = 0.5
-    ears: float = 0.5
-    eyes: float = 0.5
-    mouth: float = 0.5
-    lids: float = 0.35
-    """How sleepy: 0 is wide awake, 1 is asleep."""
-    warts: int = 0
-    missing_teeth: int = 0
-    skin: str = "#d9a07a"
-    iris: str = "#5a7a8a"
-    hair_color: str = "#4a2f1a"
-    hair: str = "short"
-    """none, fringe (a bald top), short, long, bun or braids"""
-    beard: str = "none"
-    """none, stubble, moustache, full or long"""
-    # ---- Clothes ----
-    shirt: str = "#c9b68c"
-    trousers: str = "#4b5a6e"
-    boots: str = "#33241a"
-    vest: str | None = None
-    skirt: str | None = None
-    apron: str | None = None
-    braces: str | None = None
-    scarf: str | None = None
-    mask: str | None = None
-    fringe: str | None = None
-    hat: str = "none"
-    """none, wide, cap, bonnet, coonskin or top"""
-    hat_color: str = "#7a5c3a"
-    pattern: str = "plain"
-    """plain, stripes or checks"""
-    rolled: bool = False
-    """Sleeves up."""
-    patches: int = 2
-    seed: int = 1
-    """For everything that is not worth a number: warts, crooked noses, patches."""
+    # Without other limits: from 0 to 1, with 0.5 for nobody in particular.
+    height: float = amount(1.75, "Body", "In metres", 1.4, 2.05)
+    fat: float = amount(0.3, "Body")
+    muscle: float = amount(0.4, "Body")
+    bust: float = amount(0.0, "Body")
+    skin: str = color("#d9a07a", "Body", SKINS)
+
+    head: float = amount(1.18, "Face", "Size of the head. Above 1.1 is a caricature", 0.95, 1.4)
+    jaw: float = amount(0.5, "Face")
+    chin: float = amount(0.4, "Face")
+    cheeks: float = amount(0.4, "Face")
+    brow: float = amount(0.5, "Face")
+    nose: float = amount(0.5, "Face")
+    nose_width: float = amount(0.5, "Face")
+    ears: float = amount(0.5, "Face")
+    eyes: float = amount(0.5, "Face")
+    iris: str = color("#5a7a8a", "Face", IRISES)
+    lids: float = amount(0.35, "Face", "How sleepy: 0 is wide awake, 1 is asleep")
+    mouth: float = amount(0.5, "Face")
+    missing_teeth: int = count(0, "Face", 9)
+    warts: int = count(0, "Face", 12)
+
+    hair: str = choice("short", "Hair", ["none", "fringe", "short", "long", "bun", "braids"], "Fringe is a bald top")
+    hair_color: str = color("#4a2f1a", "Hair", HAIRS)
+    beard: str = choice("none", "Hair", ["none", "stubble", "moustache", "full", "long"])
+
+    shirt: str = color("#c9b68c", "Clothes", CLOTHS)
+    pattern: str = choice("plain", "Clothes", PATTERNS)
+    rolled: bool = flag(False, "Clothes", "Sleeves up. Not with a skirt or fringes")
+    trousers: str = color("#4b5a6e", "Clothes", EARTHS)
+    boots: str = color("#33241a", "Clothes", ["#33241a", "#1f1a18", "#5a3d26"])
+    patches: int = count(2, "Clothes", 8)
+
+    hat: str = choice("none", "Extras", HATS)
+    hat_color: str = color("#7a5c3a", "Extras", HAT_COLORS)
+    vest: str | None = color(None, "Extras", EARTHS)
+    braces: str | None = color(None, "Extras", EARTHS, "Not visible under a vest")
+    scarf: str | None = color(None, "Extras", CLOTHS)
+    skirt: str | None = color(None, "Extras", CLOTHS, "Makes a dress, with the shirt in the same colour")
+    apron: str | None = color(None, "Extras", ["#e6dcc4", "#b9a98a"], "Only over a skirt")
+    fringe: str | None = color(None, "Extras", ["#8f6535", "#6b4a2b"], "On shirt and trousers, as on buckskin")
+    mask: str | None = color(None, "Extras", CLOTHS)
+
+    seed: int = count(1, "Quirks", 9999, "For everything not worth a number: crooked noses, tempers, where warts and patches are")
 
     @staticmethod
     def random(seed, **fixed):
@@ -106,14 +108,14 @@ class Human:
             warts=rng.choice([0, 0, 1, 2, 4] if not old else [1, 2, 4, 6]),
             missing_teeth=rng.choice([0, 1, 2, 3]) + (3 if old else 0),
             skin=(skin := rng.choice(SKINS)),
-            iris=rng.choice(["#5a7a8a", "#6b4a2b", "#5f7a45", "#3a2a1c"]),
+            iris=rng.choice(IRISES),
             hair_color=hair if old or SKINS.index(skin) < 4 else rng.choice(HAIRS[:2]),
             hair=rng.choice(["long", "bun", "braids"] if woman else ["none", "fringe", "short", "short", "long"]),
             beard="none" if woman else rng.choice(["none", "stubble", "moustache", "full", "long"]),
             shirt=rng.choice(CLOTHS),
             trousers=rng.choice(EARTHS),
             hat=rng.choice(["none", "bonnet", "bonnet"] if woman else ["none", "wide", "wide", "cap", "top"]),
-            hat_color=rng.choice(["#7a5c3a", "#4e4438", "#2a2628", "#8a7a5c"]),
+            hat_color=rng.choice(HAT_COLORS),
             patches=rng.choice([0, 1, 2, 4]),
             seed=seed,
         )
@@ -130,6 +132,11 @@ class Human:
         person.rolled = not woman and taste.random() < 0.4
         return replace(person, **fixed)
 
+
+# What the character designer asks a generator for; see casting.py.
+Design = Human
+LEANINGS = {"woman": ("Man", "Woman"), "old": ("Young", "Old")}
+ROOT, FACE = "hips", "eyes"
 
 # ---- Skeleton ----
 

@@ -57,7 +57,7 @@ const files = {
 
 type Somebody = `${'pioneer' | 'scout' | 'bandit'}_${number}`;
 
-/** Everybody has a model of their own: see assets/lib/cast.py. */
+/** Everybody has a model of their own: see assets/cast.json. */
 const crowd = (kind: 'pioneer' | 'scout' | 'bandit', count: number) =>
   Array.from({ length: count }, (_, i): [Somebody, Asset<'model'>] => {
     return [`${kind}_${i}`, asset.model(media(`people/${kind}_${i}.glb`))];
