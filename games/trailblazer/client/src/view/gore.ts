@@ -243,14 +243,13 @@ export class Gore {
     }
   }
 
-  /** Debris throws geometry away, so every bit needs its own. */
+  /** Many bits share a geometry, which outlives them. A hundred shadows of them would take long. */
   #part(name: string): THREE.Object3D {
     const part = getPart(this.#assets.gore, name).clone();
     part.position.set(0, 0, 0);
     part.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      child.geometry = child.geometry.clone();
-      child.castShadow = true;
+      child.geometry.userData.shared = true;
     });
     return part;
   }

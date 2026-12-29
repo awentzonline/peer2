@@ -1,4 +1,4 @@
-import { Particles, type Sounds, type View } from '@peer/engine';
+import { AnimatedModel, Particles, type Sounds, type View } from '@peer/engine';
 import * as THREE from 'three';
 import {
   type Animal,
@@ -92,6 +92,19 @@ export class GameView implements View {
     this.scene.add(this.#sky.object, this.#landView.object, this.#markers.object);
     this.scene.add(this.#sparks.object, this.#dust.object, this.#campfire);
     this.scene.add(this.#lantern, this.#fireLight, this.#gore.object);
+  }
+
+  /** Everybody and everything, and a loose limb: wolves and gore should not make the game stutter. */
+  rehearse(): THREE.Object3D {
+    this.#markers.rehearse();
+    const group = new THREE.Group();
+    for (const asset of Object.values(this.#assets)) {
+      if ('scene' in asset)
+        group.add(new AnimatedModel({ scene: asset.scene, animations: [] }).object);
+    }
+    const limb = new AnimatedModel(this.#assets.wolf).sever('head');
+    if (limb) group.add(limb);
+    return group;
   }
 
   update(delta: number, time: number): void {

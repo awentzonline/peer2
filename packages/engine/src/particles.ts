@@ -26,6 +26,8 @@ interface Particle {
   life: number;
   age: number;
   gravity: number;
+  /** The age before which it cannot reach the ground. */
+  landsAfter: number;
 }
 
 export type ParticleLook =
@@ -124,6 +126,7 @@ export class Particles {
         size: size * vary(),
         life: life * vary(),
         age: 0,
+        landsAfter: 0,
         gravity,
       });
     }
@@ -136,10 +139,15 @@ export class Particles {
     const sizes = geometry.getAttribute('size');
     this.#particles = this.#particles.filter((particle) => {
       particle.age += delta;
-      const { position, size, color } = particle;
-      if (this.#ground && position.y < this.#ground.heightAt(position.x, position.z)) {
-        this.#ground.land(position, size, color);
-        return false;
+      const { position, velocity, size, color } = particle;
+      if (this.#ground && particle.age >= particle.landsAfter) {
+        const above = position.y - this.#ground.heightAt(position.x, position.z);
+        if (above < 0) {
+          this.#ground.land(position, size, color);
+          return false;
+        }
+        // Finding the height takes long, so not in every frame. It falls faster meanwhile.
+        particle.landsAfter = particle.age + above / (velocity.length() * 1.3 + 5);
       }
       return particle.age < particle.life;
     });

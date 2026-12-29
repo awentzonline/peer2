@@ -18,6 +18,12 @@ export class Markers {
   readonly #sprites: THREE.Sprite[] = [];
   #used = 0;
 
+  /** Shows every sign, until the next frame: painting them takes long. */
+  rehearse(): void {
+    this.begin();
+    for (const sign of Object.keys(SIGNS) as Sign[]) this.show(sign, 0, 0, 0);
+  }
+
   begin(): void {
     this.#used = 0;
   }

@@ -7,6 +7,8 @@ export interface View {
   readonly camera: THREE.PerspectiveCamera;
   /** Called before every frame. Both are in seconds. */
   update(delta: number, time: number): void;
+  /** One of everything that only shows up later, so that `warmUp` can get it ready as well. */
+  rehearse?(): THREE.Object3D;
   /** Frees what this view alone uses. */
   dispose?(): void;
 }
@@ -65,9 +67,28 @@ export class Screen {
     this.#resize();
   }
 
-  /** Uploads and compiles everything in a view, so that the first frame does not stutter. */
+  /**
+   * Uploads and compiles everything in a view, so that nothing stutters when it is first seen.
+   * What `rehearse` returns must not be disposed afterwards, or its shaders go as well.
+   */
   async warmUp(view: View): Promise<void> {
-    await this.renderer.compileAsync(view.scene, view.camera);
+    const { renderer } = this;
+    const { scene, camera } = view;
+    const extras = view.rehearse?.();
+    if (extras) scene.add(extras);
+    await renderer.compileAsync(scene, camera);
+    // Some of the work is only done by drawing. A single pixel of it is enough.
+    const culled: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (object.frustumCulled) culled.push(object);
+      object.frustumCulled = false;
+    });
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.setScissorTest(true);
+    renderer.render(scene, camera);
+    renderer.setScissorTest(false);
+    for (const object of culled) object.frustumCulled = true;
+    if (extras) scene.remove(extras);
   }
 
   #resize = () => {

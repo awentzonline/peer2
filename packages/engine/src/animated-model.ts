@@ -78,7 +78,7 @@ export class AnimatedModel {
    * Takes off a bone and everything that hangs on it. Returns that as a mesh of its own, in its
    * present pose, with the joint as its origin; `undefined` if it was gone already. For a clean cut
    * the skins of the two sides should be separate and end inside each other. Clips must not scale
-   * the bone, or it grows back.
+   * the bone, or it grows back. Disposing of the geometry of the piece frees its material, too.
    */
   sever(name: string): THREE.Mesh | undefined {
     const bone = this.part(name);
@@ -147,13 +147,13 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const joints = geometry.getAttribute('skinIndex');
   const weights = geometry.getAttribute('skinWeight');
   const colors = geometry.getAttribute('color');
-  const follows = (vertex: number) => {
+  const follows = Array.from({ length: joints.count }, (_, vertex) => {
     let share = 0;
     for (let i = 0; i < 4; i++) {
       if (taken.has(joints.getComponent(vertex, i))) share += weights.getComponent(vertex, i);
     }
     return share > 0.45;
-  };
+  });
   const origin = bone.getWorldPosition(new THREE.Vector3());
   const at = new THREE.Vector3();
   const positions: number[] = [];
@@ -163,7 +163,7 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const copy = (vertex: number) => {
     const known = copies.get(vertex);
     if (known !== undefined) return known;
-    skin.localToWorld(skin.getVertexPosition(vertex, at)).sub(origin);
+    skin.getVertexPosition(vertex, at).applyMatrix4(skin.matrixWorld).sub(origin);
     positions.push(at.x, at.y, at.z);
     if (colors) shades.push(colors.getX(vertex), colors.getY(vertex), colors.getZ(vertex));
     copies.set(vertex, copies.size);
@@ -172,15 +172,23 @@ function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mesh {
   const corners = geometry.getIndex();
   const count = corners?.count ?? geometry.getAttribute('position').count;
   for (let i = 0; i < count; i += 3) {
-    const triangle = [i, i + 1, i + 2].map((corner) => corners?.getX(corner) ?? corner);
-    if (triangle.every(follows)) index.push(...triangle.map(copy));
+    const a = corners?.getX(i) ?? i;
+    const b = corners?.getX(i + 1) ?? i + 1;
+    const c = corners?.getX(i + 2) ?? i + 2;
+    if (follows[a] && follows[b] && follows[c]) index.push(copy(a), copy(b), copy(c));
   }
   const cut = new THREE.BufferGeometry();
   cut.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   if (colors) cut.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
   cut.setIndex(index);
   cut.computeVertexNormals();
-  const piece = new THREE.Mesh(cut, skin.material);
+  // Its own, as three.js looks for another shader whenever a material changes between meshes with
+  // and without bones.
+  const material = (skin.material as THREE.Material).clone();
+  if (material instanceof THREE.MeshLambertMaterial) material.emissive.set('#000000');
+  if (material instanceof THREE.MeshStandardMaterial) material.emissive.set('#000000');
+  cut.addEventListener('dispose', () => material.dispose());
+  const piece = new THREE.Mesh(cut, material);
   piece.position.copy(origin);
   piece.castShadow = true;
   return piece;

@@ -5,6 +5,8 @@ const SPOKES = 11;
 const POINTS = 1 + SPOKES * 2;
 const TRIANGLES = SPOKES * 3;
 const LIFT = 0.025;
+/** Spreads in steps of this many metres: finding the height of the ground takes long. */
+const STEP = 0.015;
 
 export interface Stain {
   x: number;
@@ -21,6 +23,8 @@ interface Growing extends Stain {
   age: number;
   spreads: number;
   shape: number[];
+  /** The radius that is drawn now. */
+  grown: number;
 }
 
 /** Puddles and splats that lie on uneven ground. The newest replace the oldest. */
@@ -89,9 +93,9 @@ export class Stains {
     }
     this.#color.addUpdateRange(slot * POINTS * 4, POINTS * 4);
     this.#color.needsUpdate = true;
-    const growing = { ...stain, spreads, slot, shape, age: 0 };
+    const growing = { ...stain, spreads, slot, shape, age: 0, grown: 0 };
     this.#growing.push(growing);
-    this.#place(growing);
+    this.#place(growing, sizeOf(growing));
     const drawn = Math.min(this.#next, this.#capacity) * TRIANGLES * 3;
     this.object.geometry.setDrawRange(0, drawn);
   }
@@ -99,8 +103,10 @@ export class Stains {
   update(delta: number): void {
     this.#growing = this.#growing.filter((stain) => {
       stain.age += delta;
-      this.#place(stain);
-      return stain.age < stain.spreads;
+      const done = stain.age >= stain.spreads;
+      const size = sizeOf(stain);
+      if (done || size > stain.grown + STEP) this.#place(stain, size);
+      return !done;
     });
   }
 
@@ -110,8 +116,9 @@ export class Stains {
     this.object.geometry.setDrawRange(0, 0);
   }
 
-  #place({ slot, x, z, radius, shape, age, spreads }: Growing): void {
-    const grown = radius * (0.25 + 0.75 * Math.min(1, age / spreads) ** 0.6);
+  #place(stain: Growing, grown: number): void {
+    const { slot, x, z, shape } = stain;
+    stain.grown = grown;
     const set = (i: number, px: number, pz: number) => {
       const y = this.#groundHeight(px, pz) + LIFT;
       this.#position.setXYZ(slot * POINTS + i, px, y, pz);
@@ -127,3 +134,6 @@ export class Stains {
     this.#position.needsUpdate = true;
   }
 }
+
+const sizeOf = ({ radius, age, spreads }: Growing) =>
+  radius * (0.25 + 0.75 * Math.min(1, age / spreads) ** 0.6);

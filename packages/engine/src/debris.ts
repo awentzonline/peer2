@@ -36,8 +36,8 @@ export class Debris {
   }
 
   /**
-   * Takes over an object, whose origin should be in its middle, and whose geometry is its own.
-   * The oldest one makes room.
+   * Takes over an object, whose origin should be in its middle. The oldest one makes room, and its
+   * geometry is disposed of, unless that has `userData.shared`.
    */
   add(object: THREE.Object3D, velocity: THREE.Vector3Like, spin = 6): void {
     object.updateMatrixWorld(true);
@@ -45,7 +45,9 @@ export class Debris {
     const box = new THREE.Box3();
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      child.geometry.computeBoundingBox();
+      if (!child.geometry.userData.shared || !child.geometry.boundingBox) {
+        child.geometry.computeBoundingBox();
+      }
       const own: THREE.Box3 = child.geometry.boundingBox.clone();
       box.union(own.applyMatrix4(inside.clone().multiply(child.matrixWorld)));
     });
@@ -88,6 +90,7 @@ export class Debris {
       piece.velocity.z += (z - at.z) * 1.5;
       piece.spin.randomDirection().multiplyScalar(speed * 0.5);
       piece.resting = false;
+      hold(piece.object, false);
     }
   }
 
@@ -121,6 +124,7 @@ export class Debris {
       const flat = turn.setFromUnitVectors(axis, UP).multiply(object.quaternion);
       object.quaternion.slerp(flat, 1 - Math.exp(-delta * 8));
       piece.resting = velocity.length() < 0.1 && axis.y > 0.999;
+      if (piece.resting) hold(object, true);
     }
   }
 
@@ -132,7 +136,16 @@ export class Debris {
   #remove({ object }: Piece): void {
     this.object.remove(object);
     object.traverse((child) => {
-      if (child instanceof THREE.Mesh) child.geometry.dispose();
+      if (child instanceof THREE.Mesh && !child.geometry.userData.shared) child.geometry.dispose();
     });
   }
+}
+
+/** What lies still needs no new matrices in every frame. */
+function hold(object: THREE.Object3D, still: boolean): void {
+  object.traverse((child) => {
+    if (still) child.updateMatrix();
+    child.matrixAutoUpdate = !still;
+  });
+  object.matrixWorldNeedsUpdate = true;
 }
