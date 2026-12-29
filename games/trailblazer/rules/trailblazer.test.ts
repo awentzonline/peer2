@@ -437,24 +437,44 @@ describe('dangers', () => {
     );
   });
 
-  test('whoever is well again stops at once, and nobody well joins in', () => {
+  test('whoever is well again stops at once', () => {
     const scene = new Scene().alone();
     const id = scene.one({ x: 61, z: 60, sick: 50, ailment: 'dysentery', action: 'free' });
     scene.edit(JOURNEY, { medicine: 1 }).run(24, { use: true });
     scene.edit(id, { action: 'squat', actionTicks: 0 }).run(11, { use: true });
     expect(scene.get<Pioneer>(id)).toMatchObject({ sick: 0, action: 'free' });
+  });
 
-    const crowd = new Scene();
-    const [ill = 0] = [...crowd.world].flatMap(([one, { kind }]) =>
-      kind === 'pioneer' ? one : [],
-    );
-    for (let i = 0; i < 40; i++) {
-      crowd.edit(ill, { sick: 50, health: 100, action: 'vomit', actionTicks: 30 }).run(20);
-      for (const [other, entity] of crowd.world) {
-        if (entity.kind !== 'pioneer' || other === ill || entity.sick >= ILLNESS.shows) continue;
-        expect(entity.action).not.toMatch(/vomit|squat|cough/);
+  test('the ill look ill for as long as they have symptoms', () => {
+    const scene = new Scene().alone();
+    const id = scene.one({ x: 61, z: 60, sick: 20, ailment: 'dysentery' });
+    let episodes = 0;
+    for (let i = 0; i < 90 * TICK_RATE; i++) {
+      // Once more whenever rest has cured them.
+      const { sick: before } = scene.get<Pioneer>(id);
+      scene.edit(id, { health: 100, thirst: 0, hunger: 0, sick: before || 20 }).run(1);
+      const { sick, action, actionTicks } = scene.get<Pioneer>(id);
+      if (!/vomit|squat|cough/.test(action)) continue;
+      expect(sick).toBeGreaterThanOrEqual(ILLNESS.shows);
+      if (actionTicks === 1) episodes++;
+    }
+    expect(episodes).toBeGreaterThan(1);
+  });
+
+  test('watching somebody throw up can turn the stomach of the healthy, but no more than that', () => {
+    const scene = new Scene();
+    const [ill = 0] = scene.pioneers.map(([id]) => id);
+    const seen = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      scene.editAll('pioneer', { sick: 0 });
+      scene.edit(ill, { sick: 50, health: 100, action: 'vomit', actionTicks: 30 }).run(20);
+      for (const [id, { action, sick }] of scene.pioneers) {
+        if (id !== ill && sick === 0) seen.add(action);
       }
     }
+    expect(seen).toContain('vomit');
+    expect(seen).not.toContain('squat');
+    expect(seen).not.toContain('cough');
   });
 
   test('people keep up with their wagon at an even pace', () => {

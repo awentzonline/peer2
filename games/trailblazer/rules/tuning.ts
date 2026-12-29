@@ -90,7 +90,7 @@ export const ILLNESS = {
   squat: { ticks: seconds(3), from: 15, chance: { dysentery: 0.035, cholera: 0.015, venom: 0 } },
   /** Better out than in, but it makes thirsty. */
   ...{ relief: 10, dries: 4 },
-  /** The ill who have to watch from this close may lose their own meal. */
+  /** Those who have to watch from this close, also the healthy, may lose their own meal. */
   disgust: { reach: 3, chance: 0.14 },
   /** How far a cough carries, and how often it makes somebody ill. */
   spray: { reach: 3, chance: 0.01 },

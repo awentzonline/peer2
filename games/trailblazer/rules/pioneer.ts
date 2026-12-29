@@ -107,8 +107,8 @@ function suffer(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   if (atWagons(draft, pioneer)) help(draft, pioneer);
 
   if (pioneer.sick > 0) {
-    if (resting) pioneer.sick--;
-    else if (even && pioneer.sick < 100) pioneer.sick++;
+    if (resting && !hasSymptoms(pioneer)) pioneer.sick--;
+    else if (!resting && even && pioneer.sick < 100) pioneer.sick++;
     if (pioneer.sick >= PIONEER.gravelyIll) {
       hurtPioneer(pioneer, 1, pioneer.ailment === 'venom' ? 'snakebite' : pioneer.ailment);
     }
@@ -173,7 +173,6 @@ function vomit(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   if (pioneer.actionTicks === Math.round(ticks / 2)) {
     for (const [other, witness] of draft.living()) {
       if (other === id || witness.action !== 'free' || witness.feral) continue;
-      if (witness.sick < ILLNESS.shows) continue;
       if (distance(witness, pioneer) > reach || draft.random(other, id + 50) > chance) continue;
       begin(witness, 'vomit');
     }
@@ -181,13 +180,18 @@ function vomit(draft: Draft, id: EntityId, pioneer: Pioneer): void {
   if (pioneer.actionTicks >= ticks) feelBetter(pioneer);
 }
 
+/** Is in the middle of something unpleasant. */
+export const hasSymptoms = ({ action }: Pioneer): boolean =>
+  action === 'vomit' || action === 'squat' || action === 'cough';
+
 function squat(pioneer: Pioneer): void {
   if (pioneer.actionTicks >= ILLNESS.squat.ticks) feelBetter(pioneer);
 }
 
 function feelBetter(pioneer: Pioneer): void {
-  // The last bit of an illness needs rest or medicine.
-  if (pioneer.sick > 0) pioneer.sick = Math.max(1, pioneer.sick - ILLNESS.relief);
+  // Only rest and medicine cure: until then it shows, or people would seem well and yet go on.
+  const least = Math.min(pioneer.sick, ILLNESS.shows);
+  pioneer.sick = Math.max(least, pioneer.sick - ILLNESS.relief);
   pioneer.thirst = Math.min(100, pioneer.thirst + ILLNESS.dries);
   begin(pioneer, 'free');
 }
