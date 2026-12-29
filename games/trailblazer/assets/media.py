@@ -81,20 +81,8 @@ save_sound("plant", tone(190 * np.exp(-t * 16) + 60) * np.exp(-t * 18) + hiss(t,
 t = seconds(0.4)
 save_sound("cut", (hiss(t, 4200) - hiss(t, 1200)) * np.sin(np.pi * t / 0.4) ** 2, 0.5)
 
-# ---- Disgusting ones ----
+# ---- Disgusting ones: cough, retch and burp are recordings, see SOUNDS.md ----
 
-
-def gargle(t, pitch, rough=1.0):
-    """A throat with something in it."""
-    bubbles = 0.55 + 0.45 * np.sin(2 * np.pi * (17 + 9 * noise(256, 12)[0][(t * 90).astype(int) % 256]) * t)
-    return voice(pitch, [(430, 120, 1), (900, 160, 0.8), (2100, 260, 0.35)], rough) * bubbles
-
-
-t = seconds(2.1)
-heaves = sum(np.exp(-(((t - at) / 0.17) ** 2)) for at in (0.3, 0.85, 1.4)) + 0.25 * np.exp(-(((t - 1.0) / 0.6) ** 2))
-pitch = 105 + 45 * np.clip(heaves, 0, 1) - 14 * t
-gush = (hiss(t, 1500) - hiss(t, 300)) * np.clip(heaves - 0.1, 0, 1) * 2.2 * (0.7 + 0.3 * np.sin(2 * np.pi * 23 * t))
-save_sound("retch", gargle(t, pitch) * heaves + gush, 0.85)
 t = seconds(2.3)
 squits = np.zeros(t.size)
 for at, length, pitch in ((0.05, 0.42, 96), (0.62, 0.3, 128), (1.12, 0.55, 78), (1.62, 0.6, 104)):
@@ -105,13 +93,6 @@ for at, length, pitch in ((0.05, 0.42, 96), (0.62, 0.3, 128), (1.12, 0.55, 78), 
     wet = (hiss(t, 1700) - hiss(t, 350)) * (0.4 + 0.6 * (np.sin(2 * np.pi * 21 * t) > 0)) * 1.8
     squits += on * (filtered(buzz, 900) + wet)
 save_sound("squits", squits, 0.85)
-t = seconds(1.6)
-bark = np.zeros(t.size)
-for at, power in ((0.02, 1), (0.28, 0.7), (0.56, 1), (0.84, 0.9)):
-    since = np.maximum(t - at, 0)
-    bark += (t >= at) * power * (np.exp(-since * 16) * np.minimum(since * 120, 1))
-phlegm = 1 + 0.6 * np.sign(np.sin(2 * np.pi * 38 * t)) * (t > 0.5)
-save_sound("cough", (voice(150 - 25 * t, [(620, 160, 1), (1300, 220, 0.8), (2600, 300, 0.5)], 2.5) + hiss(t, 2600) * 0.5) * bark * phlegm, 0.75)
 t = seconds(0.55)
 slap = hiss(t, 1900 * np.exp(-t * 7) + 250) * np.exp(-t * 13) * 2 + tone(120 * np.exp(-t * 9) + 45) * np.exp(-t * 15)
 save_sound("splat", slap + (hiss(t, 3000) - hiss(t, 900)) * np.exp(-np.maximum(t - 0.1, 0) * 11) * (np.sin(2 * np.pi * 26 * t) > 0) * 0.5, 0.8)
@@ -121,8 +102,6 @@ save_sound("squelch", (hiss(t, 500 + 1900 * squeeze) - hiss(t, 220)) * squeeze *
 t = seconds(0.35)
 snap = sum(hiss(t, 4200) * np.exp(-np.maximum(t - at, 0) * 75) * (t >= at) for at in (0.0, 0.045, 0.075, 0.15))
 save_sound("crunch", snap + tone(np.full(t.size, 210.0)) * np.exp(-t * 40), 0.75)
-t = seconds(0.9)
-save_sound("burp", gargle(t, 88 - 26 * t + 5 * np.sin(60 * t), 0.7) * np.sin(np.pi * t / 0.9) ** 0.4, 0.8)
 t = seconds(1.1)
 spurts = 0.35 + 0.65 * np.clip(np.sin(2 * np.pi * 4.5 * t), 0, 1)
 save_sound("gush", (hiss(t, 2600) - hiss(t, 500)) * spurts * np.exp(-t * 1.8), 0.6)

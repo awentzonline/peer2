@@ -123,6 +123,8 @@ dataclass, and turns up in the designer by itself.
   timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when a stride does,
   so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide. All gaits of people start
   with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
+- `cough.wav`, `retch.wav` and `burp.wav` are recordings, cut to match `BARKS` and `HEAVES`; `assets/SOUNDS.md`
+  has their sources. `npm run assets:trailblazer` does not make them.
 - Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: at
