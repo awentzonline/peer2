@@ -1,5 +1,5 @@
 import type { Animal, Bandit, Pioneer, Place, Wagon } from './entities.ts';
-import { FORTS, fortAt } from './land.ts';
+import { FORTS, fortAt, groundHeight, type Land } from './land.ts';
 import { PLAYER, SPECIES } from './tuning.ts';
 
 /*
@@ -16,6 +16,11 @@ interface Box extends Place {
 
 /** From the tail of the wagon to the noses of the oxen; a wagon's place is between its wheels. */
 const WAGON = { side: 0.95, long: 3.45, ahead: 1.6 };
+/** One can shoot over the oxen, but not over the canvas. */
+const WAGON_PARTS = [
+  { side: 0.9, long: 1.85, ahead: 0, height: 2.75 },
+  { side: 0.85, long: 1.6, ahead: 3.45, height: 1.4 },
+];
 /** The palisade of a fort is a square around its place. This has to match `scenery.glb`. */
 const FORT = { half: 8.82, thick: 0.2, gate: 1.8 };
 /** The gate looks north, at the trail. */
@@ -124,8 +129,8 @@ const gapTo = (box: Box, place: Place) => {
   return Math.max(Math.abs(aside) - box.side, Math.abs(along) - box.long);
 };
 
-/** Whether the straight way leads through a box that is `more` larger on all sides. */
-function crosses(box: Box, from: Place, to: Place, more: number): boolean {
+/** The part of the straight way that leads through a box that is `more` larger on all sides. */
+function through(box: Box, from: Place, to: Place, more = 0): [number, number] | undefined {
   const [a, b] = [toLocal(box, from), toLocal(box, to)];
   let [enter, exit] = [0, 1];
   for (const [start, end, half] of [
@@ -134,15 +139,18 @@ function crosses(box: Box, from: Place, to: Place, more: number): boolean {
   ] as const) {
     const way = end - start;
     if (Math.abs(way) < 1e-9) {
-      if (Math.abs(start) >= half) return false;
+      if (Math.abs(start) >= half) return undefined;
       continue;
     }
     const [one, other] = [(-half - start) / way, (half - start) / way];
     enter = Math.max(enter, Math.min(one, other));
     exit = Math.min(exit, Math.max(one, other));
   }
-  return enter < exit;
+  return enter < exit ? [enter, exit] : undefined;
 }
+
+const crosses = (box: Box, from: Place, to: Place, more: number) =>
+  through(box, from, to, more) !== undefined;
 
 const apart = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -237,13 +245,55 @@ export function besideWagon(wagon: Wagon, from: Place): Place {
   });
 }
 
+interface Point extends Place {
+  y: number;
+}
+
+/** How far a bullet gets, in metres, before a wagon, an ox or a wall stops it. At most `reach`. */
+export function bulletReach(
+  land: Land,
+  wagons: Iterable<Wagon>,
+  from: Point,
+  ray: Point,
+  reach: number,
+): number {
+  const to = { x: from.x + ray.x * reach, z: from.z + ray.z * reach };
+  let least = 1;
+  const test = (box: Box, top: number) => {
+    let [enter, exit] = through(box, from, to) ?? [1, 0];
+    // Only as long as it is lower than the top.
+    const [above, climb] = [from.y - top, ray.y * reach];
+    if (climb > 0) exit = Math.min(exit, -above / climb);
+    else if (climb < 0) enter = Math.max(enter, -above / climb);
+    else if (above > 0) return;
+    if (enter < exit) least = Math.min(least, enter);
+  };
+  for (const wagon of wagons) {
+    if (!isNear(wagon, from, reach + 5)) continue;
+    const { x, z, yaw } = wagon;
+    const ground = groundHeight(land, x, z);
+    for (const { ahead, height, ...size } of WAGON_PARTS) {
+      const place = { x: x + Math.sin(yaw) * ahead, z: z + Math.cos(yaw) * ahead };
+      test({ ...place, yaw, ...size }, ground + height);
+    }
+  }
+  for (const { place, parts } of forts) {
+    if (!isNear(place, from, reach + 15)) continue;
+    const ground = groundHeight(land, place.x, place.z);
+    parts.forEach((part, i) => void test(part, ground + heightOf(i)));
+  }
+  return least * reach;
+}
+
+/** Of a part of a fort. */
+const heightOf = (part: number) => (part < HOUSE - 2 ? 2.9 : part < HOUSE ? 6.8 : 2.8);
+
 /** Whether something is inside a wall, or a house, that is this high above the ground. */
 export function isWalled({ x, z }: Place, above: number, radius = 0): boolean {
   return forts.some(({ place, parts }) => {
     if (!isNear(place, { x, z }, 12)) return false;
     return parts.some((part, i) => {
-      const height = i < HOUSE - 2 ? 2.9 : i < HOUSE ? 6.8 : 2.8;
-      return above < height && gapTo(part, { x, z }) < radius;
+      return above < heightOf(i) && gapTo(part, { x, z }) < radius;
     });
   });
 }

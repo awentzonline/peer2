@@ -318,6 +318,38 @@ describe('hunting', () => {
     expect(shot(8)).toBe(SPECIES.deer.health);
   });
 
+  test('walls and wagons stop bullets, but not above them', () => {
+    const fort = fortAt(FORTS[0]?.x ?? 0);
+    const shot = (from: Place, to: Place) => {
+      const scene = new Scene()
+        .alone()
+        .edit(1, { ...from, y: groundHeight(landOf(0), from.x, from.z) });
+      const deer = scene.animal('deer', to.x, to.z);
+      const wagon = scene.all<Wagon>('wagon')[0]?.[0] ?? 0;
+      scene.edit(wagon, { x: 60, z: 60, yaw: Math.PI / 2 });
+      scene.run(1, { fire: true, ...scene.aimAt(deer), target: deer });
+      return scene.get<Animal>(deer).health < SPECIES.deer.health;
+    };
+    // The canvas, over the oxen, and past the tail.
+    expect(shot({ x: 60, z: 55 }, { x: 60, z: 65 })).toBe(false);
+    expect(shot({ x: 56, z: 55 }, { x: 56, z: 65 })).toBe(true);
+    const { x, z } = fort;
+    expect(shot({ x: x - 14, z }, { x: x - 4, z })).toBe(false);
+    expect(shot({ x, z: z + 14 }, { x, z: z + 4 })).toBe(true);
+  });
+
+  test('bandits come around a wagon to whoever hides behind it', () => {
+    const scene = new Scene().alone();
+    const wagon = scene.all<Wagon>('wagon')[0]?.[0] ?? 0;
+    scene.edit(wagon, { x: 60, z: 60, yaw: Math.PI / 2 }).edit(1, { x: 60, z: 61.4 });
+    const id = scene.bandit(60, 45, { patience: 45 });
+    scene.run(3 * TICK_RATE);
+    expect(scene.me.health).toBe(100);
+    scene.run(14 * TICK_RATE);
+    expect(scene.get<Bandit>(id).z).toBeGreaterThan(55);
+    expect(scene.me.health).toBeLessThan(100);
+  });
+
   test('a shot scares the herd, which tramples whoever is in the way', () => {
     const scene = new Scene().alone();
     const id = scene.one({ x: 60, z: 81 });
@@ -353,7 +385,10 @@ describe('dangers', () => {
     scene.run(4 * TICK_RATE);
     expect(scene.get<Bandit>(thief)).toMatchObject({ action: 'flee', loot: 45 });
     expect(scene.journey.food).toBeLessThan(before - 40);
-    scene.edit(thief, { health: 5 }).run(1, { fire: true, target: thief, ...scene.aimAt(thief) });
+    // From the side where no wagon is in the way.
+    const { x, z } = scene.get<Bandit>(thief);
+    scene.edit(thief, { health: 5 }).edit(1, { x: x + 2, z: z + 8 });
+    scene.run(1, { fire: true, target: thief, ...scene.aimAt(thief) });
     expect(scene.get<Bandit>(thief).action).toBe('dead');
     expect(scene.all('crate')).toHaveLength(1);
   });

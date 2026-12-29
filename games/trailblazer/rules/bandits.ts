@@ -10,7 +10,7 @@ import {
   yawTo,
 } from './draft.ts';
 import type { Bandit, Pioneer, Player } from './entities.ts';
-import { hurtPioneer, hurtPlayer } from './harm.ts';
+import { hasClearShot, hurtPioneer, hurtPlayer } from './harm.ts';
 import { besideWagon } from './solid.ts';
 import { BANDIT, seconds } from './tuning.ts';
 
@@ -73,7 +73,9 @@ function attack(draft: Draft, id: EntityId, bandit: Bandit): void {
   const away = distance(bandit, target);
   if (bandit.action !== 'aim') {
     // Some come closer than others.
-    const stop = BANDIT.range * (0.55 + 0.4 * ((id % 5) / 4));
+    // And around whatever their victim hides behind.
+    const clear = hasClearShot(draft, bandit, target);
+    const stop = clear ? BANDIT.range * (0.55 + 0.4 * ((id % 5) / 4)) : 1;
     if (!walkTo(draft, bandit, target, BANDIT.walk, stop) || bandit.actionTicks < seconds(1))
       return;
     return begin(bandit, 'aim');
@@ -82,7 +84,7 @@ function attack(draft: Draft, id: EntityId, bandit: Bandit): void {
   if (bandit.actionTicks < BANDIT.aimTicks) return;
   const moving = target.kind === 'player' && Math.hypot(target.vx, target.vz) > 4;
   const chance = (BANDIT.accuracy - away * BANDIT.spread) * (moving ? 0.5 : 1);
-  if (draft.random(id, 3) < chance) {
+  if (draft.random(id, 3) < chance && hasClearShot(draft, bandit, target)) {
     if (target.kind === 'player') hurtPlayer(target, BANDIT.damage);
     else hurtPioneer(target, BANDIT.damage, 'bandits');
   }

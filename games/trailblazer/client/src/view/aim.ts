@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  bulletReach,
   type Entity,
   groundHeight,
   type Input,
@@ -37,8 +38,13 @@ export function aimAt(camera: THREE.Camera, player: Player, world: World, land: 
   const ray = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const from = camera.position;
   // Nothing between the camera and the player.
-  let distance = groundAlong(from, ray, land);
   const nearest = Math.hypot(from.x - player.x, from.z - player.z) * 0.9;
+  const wagons = [...world.values()].filter((entity) => entity.kind === 'wagon');
+  const start = ray.clone().multiplyScalar(nearest).add(from);
+  let distance = Math.min(
+    groundAlong(from, ray, land),
+    nearest + bulletReach(land, wagons, start, ray, RIFLE.range),
+  );
   let target = 0;
   let on: Entity | undefined;
   for (const [id, entity] of world) {

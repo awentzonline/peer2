@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   type Animal,
   type Bandit,
+  bulletReach,
   type Entity,
   groundHeight,
   hasTasted,
@@ -15,6 +16,7 @@ import {
   type Pioneer,
   PLAYER,
   type Player,
+  RIFLE,
   regionMix,
   riverX,
   type World,
@@ -372,6 +374,7 @@ export class GameView implements View {
   #reactPlayer(figure: PlayerFigure, now: Player, last: Player, own: boolean): void {
     if (now.cooldown > last.cooldown) {
       this.#gunfire(figure.muzzle, now);
+      this.#splinter(now);
       if (own) this.#shoulder.shake(0.05);
     }
     if (now.reload > last.reload) this.#play('reload', now, 0.7);
@@ -509,6 +512,23 @@ export class GameView implements View {
       life: 1.1,
       speed: 0.7,
       gravity: -0.3,
+    });
+  }
+
+  /** Where a bullet has hit a wagon or a wall. */
+  #splinter({ x, y, z, yaw, pitch }: Player): void {
+    const wagons = [...this.#before.values()].filter((one) => one.kind === 'wagon');
+    const from = { x, y: y + 1.5, z };
+    const level = Math.cos(pitch);
+    const ray = { x: Math.sin(yaw) * level, y: Math.sin(pitch), z: Math.cos(yaw) * level };
+    const { land } = this.#landView;
+    const reach = bulletReach(land, wagons, from, ray, RIFLE.range) - 0.1;
+    if (reach > RIFLE.range - 1) return;
+    const at = { x: x + ray.x * reach, y: from.y + ray.y * reach, z: z + ray.z * reach };
+    // Not behind a hill.
+    if (at.y < this.#heightAt(at.x, at.z)) return;
+    this.#dust.burst({
+      ...{ at, color: '#b08a5c', count: 14, size: 0.22, life: 0.6, speed: 2.2, gravity: 5 },
     });
   }
 

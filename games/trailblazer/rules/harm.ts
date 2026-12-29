@@ -2,6 +2,7 @@ import type { EntityId } from '@peer/net';
 import { type Draft, distance, nearest, turn, yawTo } from './draft.ts';
 import type { Animal, Bandit, Cause, Input, Pioneer, Place, Player } from './entities.ts';
 import { groundHeight } from './land.ts';
+import { bulletReach } from './solid.ts';
 import { RIFLE, SPECIES, seconds } from './tuning.ts';
 
 const EYES = 1.5;
@@ -71,6 +72,7 @@ export function shoot(draft: Draft, id: EntityId, shooter: Player, input: Input)
     y: Math.sin(input.pitch),
     z: Math.cos(input.yaw) * level,
   };
+  const reach = bulletReach(draft.land, draft.wagons.values(), muzzle, ray, RIFLE.range);
   let first: Hit | undefined;
   const test = (
     target: EntityId,
@@ -81,9 +83,9 @@ export function shoot(draft: Draft, id: EntityId, shooter: Player, input: Input)
   ) => {
     const x = at.x - muzzle.x;
     const z = at.z - muzzle.z;
-    const reach = first?.along ?? RIFLE.range;
     const along = x * ray.x + z * ray.z;
-    if (along < 0.3 || along > reach) return;
+    // `along` is shorter than the way of the bullet when it goes up or down.
+    if (along < 0.3 || along > (first?.along ?? reach * level * level)) return;
     const aside = Math.abs(x * ray.z - z * ray.x) / level;
     const wide = radius + (target === input.target ? Math.min(RIFLE.leeway, along * 0.25) : 0);
     if (aside > wide) return;
@@ -119,6 +121,21 @@ export function shoot(draft: Draft, id: EntityId, shooter: Player, input: Input)
     if (animal.mood !== 'calm' || animal.species === 'bear') continue;
     if (distance(animal, shooter) < RIFLE.loud) scare(animal, shooter);
   }
+}
+
+/** Whether wagons and walls let a shot through, to this height above the ground. */
+export function hasClearShot(draft: Draft, from: Place, to: Place, height = EYES): boolean {
+  const y = groundHeight(draft.land, from.x, from.z) + EYES;
+  const up = groundHeight(draft.land, to.x, to.z) + height - y;
+  const away = Math.hypot(distance(from, to), up);
+  if (away < 0.5) return true;
+  const start = { x: from.x, y, z: from.z };
+  const ray = {
+    x: (to.x - from.x) / away,
+    y: up / away,
+    z: (to.z - from.z) / away,
+  };
+  return bulletReach(draft.land, draft.wagons.values(), start, ray, away) > away - 0.01;
 }
 
 export function provoke(animal: Animal, target: EntityId): void {

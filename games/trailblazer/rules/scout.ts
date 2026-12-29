@@ -2,9 +2,11 @@ import type { EntityId } from '@peer/net';
 import { type Draft, distance, hasTasted, nearest, turn, yawTo } from './draft.ts';
 import type { Input, Place, Player } from './entities.ts';
 import { game } from './game.ts';
+import { hasClearShot } from './harm.ts';
 import { groundHeight, nearestWater, trailZ, waterDepth } from './land.ts';
+import { wayTo } from './solid.ts';
 import { jobFor } from './tasks.ts';
-import { LENGTH, SPECIES } from './tuning.ts';
+import { LENGTH, PLAYER, SPECIES } from './tuning.ts';
 
 /**
  * A player for tests: plays the whole game through nothing but inputs, decently but not well.
@@ -28,7 +30,7 @@ export function scout(draft: Draft, id: EntityId): Input {
   if (threat) {
     // A snake in the grass is easily behind a rise in the ground: get closer first.
     const hidden = 'species' in threat[1] && threat[1].species === 'snake';
-    if (hidden && distance(player, threat[1]) > 9) return go(player, input, threat[1]);
+    if (hidden && distance(player, threat[1]) > 9) return go(draft, player, input, threat[1]);
     return shootAt(draft, player, input, threat[0], threat[1]);
   }
 
@@ -47,30 +49,30 @@ export function scout(draft: Draft, id: EntityId): Input {
   if (rest && journey.flags.length > 0) return { ...input, halt: true };
 
   const drowning = nearest(player, draft.pioneers, 80, ({ action }) => action === 'swept')?.[1];
-  if (drowning) return go(player, input, drowning);
+  if (drowning) return go(draft, player, input, drowning);
   const feral = nearest(player, draft.pioneers, 60, ({ feral }) => feral)?.[1];
   if (feral) {
     const close = distance(player, feral) < 1.8;
-    return { ...go(player, input, feral), strike: close && draft.tick % 20 === 0 };
+    return { ...go(draft, player, input, feral), strike: close && draft.tick % 20 === 0 };
   }
   const broken = nearest(player, draft.wagons, Infinity, (wagon) => wagon.broken)?.[1];
-  if (broken) return go(player, input, broken);
+  if (broken) return go(draft, player, input, broken);
 
   if (!rest && journey.flags.length < 2) {
     const last = journey.flags.at(-1) ?? lead;
     const goal = nextStop(draft, last);
     if (distance(player, goal) < 1.5) return { ...input, flag: draft.tick % 2 === 0 };
-    return go(player, input, goal);
+    return go(draft, player, input, goal);
   }
   const patient = nearest(player, draft.pioneers, 90, ({ sick, action }) => {
     return sick >= 20 && action !== 'dead';
   })?.[1];
-  if (patient && journey.medicine > 0) return go(player, input, patient);
-  if (player.carry > 60) return go(player, input, lead);
+  if (patient && journey.medicine > 0) return go(draft, player, input, patient);
+  if (player.carry > 60) return go(draft, player, input, lead);
   const pond = land.ponds.find((one, i) => {
     return !hasTasted(journey, i) && one.x > lead.x - 10 && distance(one, lead) < 70;
   });
-  if (pond && player.health > 60) return go(player, input, pond);
+  if (pond && player.health > 60) return go(draft, player, input, pond);
 
   if (journey.food < 500) {
     const meat = nearest(
@@ -79,17 +81,17 @@ export function scout(draft: Draft, id: EntityId): Input {
       80,
       ({ mood, meat }) => mood === 'dead' && meat > 5,
     );
-    if (meat) return go(player, input, meat[1]);
+    if (meat) return go(draft, player, input, meat[1]);
     const prey = nearest(player, draft.animals, 130, ({ mood, species }) => {
       return mood !== 'dead' && (species === 'deer' || species === 'bison');
     });
     if (prey) {
       if (distance(player, prey[1]) < 55) return shootAt(draft, player, input, ...prey);
-      return go(player, input, prey[1]);
+      return go(draft, player, input, prey[1]);
     }
   }
-  if (player.carry > 0) return go(player, input, lead);
-  return distance(player, lead) > 14 ? go(player, input, lead) : input;
+  if (player.carry > 0) return go(draft, player, input, lead);
+  return distance(player, lead) > 14 ? go(draft, player, input, lead) : input;
 }
 
 const isGood = ({ land, journey }: Draft, pond: number) =>
@@ -107,8 +109,8 @@ function nextStop({ land }: Draft, from: Place): Place {
   return { x, z: trailZ(x) };
 }
 
-function go(player: Player, input: Input, to: Place): Input {
-  const yaw = yawTo(player, to);
+function go(draft: Draft, player: Player, input: Input, to: Place): Input {
+  const yaw = yawTo(player, wayTo(draft.wagons.values(), player, to, PLAYER.radius));
   return { ...input, x: Math.sin(yaw), z: Math.cos(yaw), sprint: distance(player, to) > 3, yaw };
 }
 
@@ -122,12 +124,13 @@ function shootAt(
   const height = at.species ? SPECIES[at.species].height : 1.8;
   const up = groundHeight(draft.land, at.x, at.z) + height / 2 - player.y - 1.5;
   const pitch = Math.atan2(up, distance(player, at));
+  if (!hasClearShot(draft, player, at, height / 2)) return go(draft, player, input, at);
   // Reacts like a person, not like a machine.
   const away = distance(player, at);
   const inTheWay = nearest(player, draft.living(), away, (one) => {
     return Math.abs(turn(yawTo(player, at), yawTo(player, one))) * distance(player, one) < 0.8;
   });
   const fire = !inTheWay && draft.tick % 40 < 2 && draft.random(1, 50) < 0.8;
-  if (inTheWay) return { ...go(player, input, at), sprint: false };
+  if (inTheWay) return { ...go(draft, player, input, at), sprint: false };
   return { ...input, yaw: yawTo(player, at), pitch, aim: true, fire, target };
 }

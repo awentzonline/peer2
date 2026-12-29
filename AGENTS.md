@@ -79,7 +79,7 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   and the journey's `seed`, so only the seed travels. `journey.ts` has phases and trouble, `train.ts`
   the wagons, `pioneer.ts` the needs and despair of the 24 NPCs, `harm.ts` everything that hurts,
   `tasks.ts` what holding E does; the HUD asks the same `jobFor` for its prompt.
-- `rules/solid.ts` makes wagons and forts solid. Whoever walks somewhere uses `walkTo` or `wayAlong`,
+- `rules/solid.ts` makes wagons and forts solid, also for bullets (`bulletReach`). Whoever walks somewhere uses `walkTo` or `wayAlong`,
   which lead around them. Its walls have to match the fort in `assets/props.py`; a test compares them.
 - `rules/scout.ts` plays through inputs only, like a player. The tests and `server/balance.ts` use it.
 - The dead stay in the world as entities, with their `cause`: for graves and the list at the end.
@@ -163,7 +163,7 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 - The loader has no Draco or KTX2 support; models may use meshopt compression.
 - Derby: other players' cars are guessed to keep doing what they do, so with a slow connection a crash
   can look different for a moment before it is corrected. Debris lands differently for everybody.
-- Trailblazer: houses, trees and rocks are not solid, and bullets go through wagons and forts. Wagons
-  can drive through each other. Only the own player is predicted.
+- Trailblazer: houses, trees and rocks are not solid, also for bullets. Wagons can drive through
+  each other. Only the own player is predicted.
 - Every client gets the whole world (no interest management), and the host does not rewind for
   shots (no lag compensation).
