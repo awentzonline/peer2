@@ -39,7 +39,13 @@ def props():
     for y in (1.05, -1.1):
         wagon.box((1.75, 0.12, 0.12), (0, y, 0.68 if y > 0 else 0.55), DARK, bevel=0)
     wagon.box((0.1, 3.4, 0.1), (0, -3.1, 0.72), PALE, bevel=0)  # the tongue
-    wagon.box((1.7, 0.12, 0.12), (0, -4.3, 1.3), WOOD)  # the yoke
+    # The yoke lies on the necks of the oxen, with a bow around each.
+    wagon.box((1.6, 0.13, 0.12), (0, -4.36, 1.54), WOOD)
+    wagon.box((0.06, 0.06, 0.8), (0, -4.36, 1.12), PALE, bevel=0)
+    for x in (0.52, -0.52):
+        for side in (0.22, -0.22):
+            wagon.box((0.035, 0.035, 0.62), (x + side, -4.36, 1.24), PALE, bevel=0)
+        wagon.box((0.475, 0.035, 0.035), (x, -4.36, 0.93), PALE, bevel=0)
     wagon.box((1.0, 0.36, 0.06), (0, -1.25, 1.62), WOOD, bevel=0.01)
     rows = []
     for i in range(9):  # the bonnet, sagging between its hoops, open at both ends

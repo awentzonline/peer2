@@ -4,9 +4,9 @@ import os
 import random
 import sys
 
-from human import Skin
 from modeling import export, reset
 from shrink import shrink
+from skin import Skin
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 MEAT, RAW, FAT, BONE = "#b3201c", "#d9483c", "#f0c9a0", "#f0e6cc"
@@ -16,7 +16,7 @@ rng = random.Random(4)
 
 def part(name, draw):
     """Every part has its origin in the middle, as things that tumble need it."""
-    skin = Skin()
+    skin = Skin(ON)
     draw(skin)
     skin.build(name, 1)
 

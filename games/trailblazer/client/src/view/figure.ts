@@ -222,31 +222,21 @@ export class BanditFigure extends Figure<Bandit> {
   }
 }
 
-const STRIDES = { rabbit: 0.6, deer: 1.5, bison: 1.3, wolf: 1.2, bear: 1.3, snake: 1 };
+/** Metres in one round of the clip `walk`, as in assets/animals.py. */
+const STRIDES = { rabbit: 0.6, deer: 1.2, bison: 1.3, wolf: 1.5, bear: 1.3, snake: 1 };
 
 export class AnimalFigure extends Figure<Animal> {
-  #time = 0;
-
   constructor(assets: GameAssets, animal: Animal) {
     super(new AnimatedModel(assets[animal.species]), animal);
   }
 
-  override update(animal: Animal, footing: Footing, delta: number): void {
-    super.update(animal, footing, delta);
-    if (animal.species !== 'snake') return;
-    this.#time += delta;
-    const { object } = this.model;
-    if (animal.mood === 'dead') object.rotation.z = 2.6;
-    else object.rotation.y += Math.sin(this.#time * 3) * 0.12;
-  }
-
   protected animate({ species, mood, moodTicks, bite }: Animal): void {
-    if (species === 'snake') return;
     const { model, speed } = this;
     if (mood === 'dead') return model.pose('dead', moodTicks / 20);
     // The bite has just happened: the clip goes on from there.
     if (mood === 'hunt' && bite > 16) return model.pose('attack', 0.45 + (32 - bite) / 32);
-    if (speed < 0.25) return model.play('idle');
+    if (species === 'snake' && bite > 40) return model.pose('attack', 0.45 + (60 - bite) / 36);
+    if (species === 'snake' || speed < 0.25) return model.play('idle');
     const running = speed > (species === 'wolf' ? 4.2 : 3);
     if (running) return model.play('run', speed / 7.5);
     model.play('walk', speed / STRIDES[species]);

@@ -31,6 +31,16 @@ const THICKNESS: Record<string, number> = {
   ...{ head: 0.075, spine: 0.13, arm_L: 0.065, arm_R: 0.065, fore_L: 0.05, fore_R: 0.05 },
   ...{ leg_L: 0.085, leg_R: 0.085, shin_L: 0.065, shin_R: 0.065 },
 };
+/** How thick neck and legs of the animals are, and how far their necks lean forward. */
+const BEASTS: Record<Species, { neck: number; leg: number; lean: number }> = {
+  rabbit: { neck: 0.045, leg: 0.025, lean: 0.9 },
+  deer: { neck: 0.075, leg: 0.075, lean: 0.5 },
+  bison: { neck: 0.22, leg: 0.16, lean: 1.4 },
+  wolf: { neck: 0.09, leg: 0.06, lean: 1.1 },
+  bear: { neck: 0.2, leg: 0.17, lean: 1.3 },
+  snake: { neck: 0.03, leg: 0, lean: 0 },
+};
+const LEGS = ['leg_FL', 'leg_FR', 'leg_BL', 'leg_BR'] as const;
 const LIMBS = ['arm_L', 'leg_R', 'fore_R', 'shin_L', 'head', 'arm_R', 'leg_L'] as const;
 
 interface Wounds {
@@ -279,13 +289,14 @@ export class Gore {
       // A rifle is a bit much for a rabbit.
       this.bleed(at, 2);
       this.#throw(['chunk', 'chunk', 'guts', 'eyeball', 'eyeball', 'bone', 'heart'], at, 5);
-      this.#takeOff(model, 'head', 7);
+      this.#takeOff(model, 'head', 7, BEASTS.rabbit);
       return;
     }
     this.bleed(at, species === 'snake' ? 0.6 : 2.2);
     if (species === 'snake') return;
     this.#throw(['chunk', 'chunk', 'gut_rope', 'tooth', 'bone'], at, 4);
-    if (id % 2 === 0) this.#takeOff(model, 'head', 5);
+    if (id % 2 === 0) this.#takeOff(model, 'head', 5, BEASTS[species]);
+    if (id % 3 === 0) this.#takeOff(model, LEGS[id % 4] ?? 'leg_FL', 5, BEASTS[species]);
   }
 
   #maim(model: AnimatedModel, { off, pops, flat, spills = [] }: Wounds, at: THREE.Vector3): void {
@@ -301,8 +312,13 @@ export class Gore {
   }
 
   /** A part flies off, and both ends spray. */
-  #takeOff(model: AnimatedModel, bone: string, speed: number): void {
-    const piece = this.#cut(model, bone);
+  #takeOff(
+    model: AnimatedModel,
+    bone: string,
+    speed: number,
+    beast?: (typeof BEASTS)[Species],
+  ): void {
+    const piece = this.#cut(model, bone, beast);
     if (!piece) return;
     const angle = Math.random() * 2 * Math.PI;
     const out = speed * (0.4 + Math.random() * 0.6);
@@ -313,23 +329,29 @@ export class Gore {
   }
 
   /** Cuts a part off. Both sides get to show what is inside. */
-  #cut(model: AnimatedModel, name: string): THREE.Mesh | undefined {
+  #cut(
+    model: AnimatedModel,
+    name: string,
+    beast?: (typeof BEASTS)[Species],
+  ): THREE.Mesh | undefined {
     const bone = model.part(name);
     const pose = bone.getWorldQuaternion(new THREE.Quaternion());
     const piece = model.sever(name);
     if (!piece) return undefined;
-    const thick = THICKNESS[name] ?? 0.11;
+    const thick = beast ? beast[name === 'head' ? 'neck' : 'leg'] : (THICKNESS[name] ?? 0.11);
     const upwards = name === 'head' || name === 'spine';
     const flip = new THREE.Quaternion(1, 0, 0, 0);
     const near = this.#part('stump');
     near.scale.setScalar(thick);
     near.position.copy(bone.position);
     if (!upwards) near.quaternion.copy(flip);
+    else if (beast) near.rotation.x = beast.lean;
     bone.parent?.add(near);
     this.#fountains.push({ from: near, left: 7, lasts: 7, power: name === 'head' ? 7.5 : 5 });
     const far = this.#part('stump');
     far.scale.setScalar(thick);
     far.quaternion.copy(pose);
+    if (upwards && beast) far.rotateX(beast.lean);
     if (upwards) far.quaternion.multiply(flip);
     piece.add(far);
     return piece;
