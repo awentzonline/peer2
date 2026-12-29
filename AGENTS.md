@@ -23,6 +23,7 @@ people of a game with sliders, see them move, and save them into the game. It ne
 
 `npm run people -- 12 500` makes up 12 rigged people from seed 500 on and a picture of them (in
 `$TMPDIR/people`, or a folder given third), to pick from or to see what a change of the generator does.
+With `STYLE=realistic` in front they are realistic, and with `DETAIL=full` as fine as possible.
 
 `npm run balance -w @game/trailblazer -- <scouts> <seed>` lets computer scouts play a whole journey
 (about half a minute) and prints who survived. Run it after changing numbers in its `tuning.ts`.
@@ -48,6 +49,9 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   `Stains` (puddles on uneven ground), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
   model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh,
   and with a `waist` it plays one clip above it and another below, such as aiming while running.
+  `addLevels` gives skinned models simpler versions of themselves, in a worker while the game has
+  already started. Each `AnimatedModel` then picks one by its size on the screen, also in shadows. All
+  levels are ranges of one index, so whoever reads the triangles of a model has to ask `finest` which.
 - `packages/shell`: the page around a game: lobby, loading screen, chat, status and network numbers,
   and their style sheet. A game's `index.html` has to contain the elements that it looks up.
 
@@ -105,7 +109,11 @@ dataclass, and turns up in the designer by itself.
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
   Its `style` is a caricature, or `realistic`: then `portrait.py` makes the head, a sculpted surface with
   a painted texture (which multiplies the colours of the points) and single hairs. Such a model is about
-  2 MB instead of a few hundred KB. The skeleton is the same, so clips, hats and `sever` work for both.
+  1 MB and 27,000 triangles, a caricature a third of that. `DETAILS` there also has `full`, for close-ups:
+  2 to 3 times the triangles. A character gets it with `"detail": "full"` in the cast, next to its `traits`.
+  The skeleton is always the same, so clips, hats and `sever` work for all. `Human.toned_down` turns a
+  caricature into the realistic version of the same person: the pioneers were made that way, while scouts
+  and bandits are still caricatures.
   `motions.py` has the clips, which are shared through `retarget`: `stance.py` finds the angles that
   put feet on the ground and hands on things. `Skin.weather` bakes soft shadows and dust into the
   colours. `shrink.py` makes the files

@@ -64,6 +64,16 @@ test('a saved character is in the cast and in the media, and others stay as they
   expect(await (await send('quest/media/people/hero_1.glb')).json()).toEqual(bob.traits);
 });
 
+test('a character that is saved again keeps its detail', async () => {
+  const fine = { name: 'Ann', traits: {}, detail: 'full' };
+  await writeFile(
+    join(games, 'quest/assets/cast.json'),
+    JSON.stringify({ ...CAST, characters: { hero_0: fine } }),
+  );
+  await send('quest/characters/hero_0', 'PUT', { name: 'Anna', traits: {} });
+  expect((await castNow()).characters.hero_0).toEqual({ ...fine, name: 'Anna' });
+});
+
 test('characters saved at the same moment do not overwrite each other', async () => {
   const ids = Array.from({ length: 8 }, (_, i) => `hero_${i}`);
   await Promise.all(

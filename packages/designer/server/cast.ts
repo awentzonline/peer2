@@ -79,7 +79,12 @@ export function checkCharacter(value: unknown): Character {
   if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim()) {
     throw new Refusal('A character needs a name');
   }
-  return { name: value.name.trim(), traits: checkTraits(value.traits) };
+  const { detail } = value;
+  if (detail !== undefined && (typeof detail !== 'string' || !ID.test(detail))) {
+    throw new Refusal('The detail has to be a word');
+  }
+  const character = { name: value.name.trim(), traits: checkTraits(value.traits) };
+  return detail === undefined ? character : { ...character, detail };
 }
 
 export function checkId(id: string): string {

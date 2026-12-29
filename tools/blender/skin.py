@@ -115,7 +115,12 @@ class Skin:
 
     def orient(self):
         """Lets all faces look outwards."""
-        bmesh.ops.recalc_face_normals(self.mesh, faces=self.mesh.faces[:])
+        bmesh.ops.recalc_face_normals(self.mesh, faces=[face for face in self.mesh.faces if face.verts[0] not in self.fine or face.verts[0] not in self.normals])
+        # Hairs are open and tiny, but know which way they look.
+        hairs = [face for face in self.mesh.faces if face.verts[0] in self.fine and face.verts[0] in self.normals]
+        wrong = [face for face in hairs if face.normal.dot(self.normals[face.verts[0]][0]) < 0]
+        if wrong:
+            bmesh.ops.reverse_faces(self.mesh, faces=wrong)
         for verts, way in self.sheets:
             faces = {face for vert in verts for face in vert.link_faces}
             if sum((face.normal * face.calc_area()).dot(way) for face in faces) < 0:

@@ -6,6 +6,8 @@ export type Traits = Record<string, Value>;
 export interface Character {
   name: string;
   traits: Traits;
+  /** How finely it is made, for generators that can choose. */
+  detail?: string;
 }
 
 /** The file that a game keeps its characters in; see tools/blender/casting.py. */

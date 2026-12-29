@@ -1,4 +1,4 @@
-import { makeMatte, Screen, Sounds } from '@peer/engine';
+import { addLevels, makeMatte, Screen, Sounds } from '@peer/engine';
 import type { NetClient } from '@peer/net';
 import { joinRoom, type Mode, readConditions } from '@peer/rooms';
 import { element, enterRoom, loadWithProgress, Overlay } from '@peer/shell';
@@ -52,7 +52,8 @@ function play(mode: Mode, room: string) {
 }
 
 const assets = await loadWithProgress(screen, manifest, new LoadingView(), 'Loading the wagons…');
-for (const loaded of Object.values(assets)) if ('scene' in loaded) makeMatte(loaded);
+const models = Object.values(assets).filter((loaded) => 'scene' in loaded);
+for (const model of models) makeMatte(model);
 const sounds = new Sounds<SoundName>(assets);
 const view = new GameView(assets, sounds, {
   world: () =>
@@ -70,5 +71,7 @@ const view = new GameView(assets, sounds, {
 });
 await screen.warmUp(view);
 screen.show(view);
+// The game can start without: everybody is drawn in full until then.
+addLevels(models).catch(console.warn);
 
 enterRoom(play);

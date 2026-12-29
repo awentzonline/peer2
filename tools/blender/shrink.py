@@ -57,6 +57,8 @@ def shrink(path):
                     # They have to add up to exactly one.
                     shares[np.arange(len(shares)), shares.argmax(axis=1)] += 255 - shares.sum(axis=1)
                     store(index, shares.astype(np.uint8), "VEC4", UBYTE)
+                elif name == "TEXCOORD_0" and 0 <= values.min() and values.max() <= 1:
+                    store(index, np.rint(values * 65535).astype(np.uint16), "VEC2", USHORT)
                 else:
                     continue
                 changed.add(index)

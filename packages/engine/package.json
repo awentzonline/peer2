@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "meshoptimizer": "^1.1.1",
     "three": "^0.188.0"
   }
 }

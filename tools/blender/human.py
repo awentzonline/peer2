@@ -167,13 +167,14 @@ class Human:
         if face.random() < (0.35 if old else 0.08):
             person.glasses = face.choice(["#c9a24a", "#8c8880", "#2a2628"])
         if realistic:
-            # Caricatures exaggerate; people do not.
-            person.style, person.head = "realistic", 1.18
-            for trait in ("fat", "jaw", "chin", "cheeks", "brow", "nose", "nose_width", "ears", "eyes", "mouth", "lids"):
-                middle = 0.35 if trait == "lids" else 0.45
-                setattr(person, trait, middle + (getattr(person, trait) - middle) * 0.6)
-            person.warts, person.missing_teeth = person.warts // 3, person.missing_teeth // 3
+            person = person.toned_down()
         return replace(person, **fixed)
+
+    def toned_down(self):
+        """The realistic version of a caricature, which exaggerates what people have."""
+        middles = dict.fromkeys(("fat", "jaw", "chin", "cheeks", "brow", "nose", "nose_width", "ears", "eyes", "mouth"), 0.45)
+        softer = {trait: middle + (getattr(self, trait) - middle) * 0.6 for trait, middle in {**middles, "lids": 0.35}.items()}
+        return replace(self, style="realistic", head=1.18, warts=self.warts // 3, missing_teeth=self.missing_teeth // 3, **softer)
 
 
 # What the character designer asks a generator for; see casting.py.
@@ -1064,8 +1065,9 @@ def mask(skin, h):
     skin.grid(rows, lambda row, _column: light if row in (1, 7) else h.mask)
 
 
-def build(human, name="Human"):
-    """Makes the model in the current scene. Returns the armature, for `motions`."""
+def build(human, name="Human", detail="game"):
+    """Makes the model in the current scene. Returns the armature, for `motions`. Only realistic ones have
+    more than one `detail`; see `portrait.DETAILS`."""
     rng = random.Random(human.seed)
     skin = Skin(JOINTS)
     torso(skin, human, rng)
@@ -1076,7 +1078,7 @@ def build(human, name="Human"):
         leg(skin, human, side, x, rng)
     skin.about, skin.scale, skin.stretch = Vector(HEAD_PIVOT), head_size(human), stretch_of(human)
     if human.style == "realistic":
-        portrait.draw(skin, human, rng)
+        portrait.draw(skin, human, rng, detail)
         hair_tail(skin, human, [rng.random() for _ in range(COLUMNS)], [shade(human.hair_color, 0.82 + 0.36 * rng.random()) for _ in range(COLUMNS)])
     else:
         head(skin, human, rng)
@@ -1096,8 +1098,8 @@ def build(human, name="Human"):
     return rig(skin.build(name, human.height / HEIGHT), joints_of(human))
 
 
-def generate(human, path):
+def generate(human, path, detail="game"):
     """One human in a file of their own, without clips."""
     reset()
-    build(human)
+    build(human, detail=detail)
     export(path)

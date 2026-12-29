@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { finest, pickLevels } from './levels.ts';
 
 export interface MoveOptions {
   /** With a waist, the two halves of the body can do different things. Without this, both do it. */
@@ -42,6 +43,7 @@ export class AnimatedModel {
       const copy = copies.get(original) ?? original.clone();
       copies.set(original, copy);
       child.material = copy;
+      pickLevels(child);
     });
     for (const copy of copies.values()) {
       const standard = copy instanceof THREE.MeshStandardMaterial;
@@ -278,8 +280,8 @@ export function cutOut(skin: THREE.SkinnedMesh, bone: THREE.Object3D): THREE.Mes
     return copies.size - 1;
   };
   const corners = geometry.getIndex();
-  const count = corners?.count ?? geometry.getAttribute('position').count;
-  for (let i = 0; i < count; i += 3) {
+  const { start, count } = finest(geometry);
+  for (let i = start; i < start + count; i += 3) {
     const a = corners?.getX(i) ?? i;
     const b = corners?.getX(i + 1) ?? i + 1;
     const c = corners?.getX(i + 2) ?? i + 2;

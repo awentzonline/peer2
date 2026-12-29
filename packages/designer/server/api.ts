@@ -45,13 +45,13 @@ export function createApi({ games, tools, openWorkshop }: ApiOptions): {
   /** Makes a character in a file that is gone again after `use`. */
   const making = async <T>(
     casting: Casting,
-    traits: unknown,
+    { traits, detail }: { traits: unknown; detail?: string | undefined },
     use: (path: string) => Promise<T>,
   ) => {
     const folder = await mkdtemp(join(tmpdir(), 'designer-'));
     try {
       const path = join(folder, 'character.glb');
-      await (await workshopOf(casting)).make(checkTraits(traits), path);
+      await (await workshopOf(casting)).make(checkTraits(traits), path, detail);
       return await use(path);
     } finally {
       await rm(folder, { recursive: true });
@@ -89,13 +89,15 @@ export function createApi({ games, tools, openWorkshop }: ApiOptions): {
       const wishes = checkTraits(leanings) as Record<string, boolean>;
       return (await workshopOf(casting)).random(seed as number, wishes);
     }
-    if (does === 'POST make') return making(casting, body, (file) => readFile(file));
+    if (does === 'POST make') return making(casting, { traits: body }, (file) => readFile(file));
     if (does === 'PUT characters') {
       const id = checkId(rest[0] ?? '');
-      const character = checkCharacter(body);
+      const { detail } = (await casting.read()).characters[id] ?? {};
+      // The page does not know about the detail, which is set in the file.
+      const character = checkCharacter({ ...(detail ? { detail } : {}), ...(body as object) });
       const model = await modelOf(casting, id);
       // The model first: what cannot be made does not get into the cast.
-      await making(casting, character.traits, async (file) => {
+      await making(casting, character, async (file) => {
         await mkdir(dirname(model), { recursive: true });
         await copyFile(file, model);
         await casting.change(({ characters }) => {

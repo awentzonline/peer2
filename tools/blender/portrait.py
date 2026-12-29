@@ -9,6 +9,7 @@ shows the same two, so that `spot` finds the place in it for any point.
 
 import math
 import random
+from typing import NamedTuple
 
 import numpy as np
 from mathutils import Vector
@@ -17,6 +18,8 @@ from skin import blend, bump, curve, mix, shade
 SIZE = 0.78
 """Of the head as `human.py` builds it. That of a caricature is 1.18."""
 CM = 0.0138
+AXIS, AXIS_Z = 0.0123, 1.69
+"""The middle of the skull, in the space of `at`."""
 EYE = (3.2, 7.05, 11.6)
 """The middle of the left eyeball. The bones of eyes and lids turn around this height and depth."""
 BALL = 1.35
@@ -32,10 +35,48 @@ PIXELS = 1024
 FACE_WIDE, HAIR_FROM = 0.75, 0.77
 WHITE = (0.875, 0.99)
 
-COLUMNS = 112
-UPPER = [5.3, 5.45, 5.65, 5.9, 6.2, 6.5, 6.8, 7.1, 7.35, 7.6, 7.85, 8.1, 8.35, 8.6, 8.9, 9.25, 9.7, 10.2, 10.7, 11.2, 11.7, 12.2, 12.7, 13.2, 13.7, 14.3, 15,
-         15.7, 16.5, 17.3, 18.2, 19, 19.8, 20.6, 21.3, 21.9, 22.4, 22.75, TOP]  # fmt: skip
-LOWER = [0, 0.06, 0.14, 0.24, 0.35, 0.46, 0.57, 0.68, 0.77, 0.85, 0.92, 0.97, 1]
+
+class Detail(NamedTuple):
+    """How finely a head is made."""
+
+    columns: int
+    """Around the head."""
+    upper: list
+    """Heights of the rows from the mouth to the crown."""
+    lower: list
+    """And from the jaw to the mouth, from 0 to 1."""
+    ball: int
+    lids: int
+    ears: int
+    shell: int
+    """Columns of the hair."""
+    locks: int
+    """How many hairs lie on that, and of how many points."""
+    points: int
+    moustache: int
+    beard: int
+    wide: float
+    """How wide a hair is."""
+    ribbons: bool
+    """Whether hairs are flat, and beards have a shell below them so that they need fewer."""
+
+
+# fmt: off
+DETAILS = {
+    # For crowds.
+    "game": Detail(
+        80, [5.3, 5.45, 5.65, 5.9, 6.2, 6.5, 6.8, 7.1, 7.35, 7.6, 7.85, 8.1, 8.35, 8.6, 8.9, 9.25, 9.7, 10.2, 10.7, 11.2, 11.7, 12.2, 12.7, 13.2, 13.8, 14.6,
+             15.5, 16.5, 17.6, 18.8, 20, 21, 21.8, 22.5, TOP],
+        [0, 0.07, 0.18, 0.31, 0.45, 0.59, 0.72, 0.83, 0.92, 1],
+        ball=26, lids=32, ears=24, shell=64, locks=1000, points=4, moustache=230, beard=850, wide=1.7, ribbons=True),
+    # For close-ups: two to three times as many triangles.
+    "full": Detail(
+        112, [5.3, 5.45, 5.65, 5.9, 6.2, 6.5, 6.8, 7.1, 7.35, 7.6, 7.85, 8.1, 8.35, 8.6, 8.9, 9.25, 9.7, 10.2, 10.7, 11.2, 11.7, 12.2, 12.7, 13.2, 13.7, 14.3,
+              15, 15.7, 16.5, 17.3, 18.2, 19, 19.8, 20.6, 21.3, 21.9, 22.4, 22.75, TOP],
+        [0, 0.06, 0.14, 0.24, 0.35, 0.46, 0.57, 0.68, 0.77, 0.85, 0.92, 0.97, 1],
+        ball=40, lids=44, ears=36, shell=88, locks=1500, points=5, moustache=330, beard=2300, wide=1.0, ribbons=False),
+}
+# fmt: on
 
 # Height, half width, front without the nose, back.
 SHAPE = [(-1, 4.6, 7.9, 4.0), (0, 5.0, 8.4, 4.6), (1.5, 5.3, 9.1, 5.4), (3.5, 5.75, 9.0, 6.4), (5.3, 6.15, 9.35, 7.2), (7.5, 6.65, 9.4, 8.2), (9.5, 7.0, 9.15, 9.0),
@@ -68,8 +109,9 @@ def smooth(t):
 class Face:
     """The surface of a head, for arrays of places."""
 
-    def __init__(self, h, rng):
+    def __init__(self, h, rng, detail):
         self.h = h
+        self.detail = detail
         self.crooked = rng.uniform(-0.12, 0.12)
         self.soft = 1 if h.skirt or h.bust else 0
         """Women have finer features."""
@@ -377,11 +419,12 @@ def scalp_cover(a, z):
 
 
 def head(skin, h, face):
-    half = COLUMNS // 2
+    columns, upper, lower = face.detail[:3]
+    half = columns // 2
     a = warp(np.arange(-half, half) / half)
     jaw = face.jawline(a)
-    z = np.array([jaw + (MOUTH - jaw) * t for t in LOWER] + [np.full(COLUMNS, z) for z in UPPER])
-    split = len(LOWER) - 1
+    z = np.array([jaw + (MOUTH - jaw) * t for t in lower] + [np.full(columns, z) for z in upper])
+    split = len(lower) - 1
     aa = np.broadcast_to(a, z.shape)
     x, f = face.surface(aa, z)
     ax = np.abs(x)
@@ -407,7 +450,7 @@ def head(skin, h, face):
     for j in range(len(z)):
         looks = face.normal(aa[j], z[j])
         points.append([points[split][i] if j == split + 1 and not mouth[j, i] else point(j, i, x[j, i], f[j, i], lifted[j, i], share[j, i])
-                       for i in range(COLUMNS)])  # fmt: skip
+                       for i in range(columns)])  # fmt: skip
         if 0 < j < len(z) - 1 and j not in (split, split + 1):
             skin.normals.update((vert, (Vector(way), 1)) for vert, way in zip(points[-1], looks))
     # Two parts, or the mouth would be sewn up.
@@ -417,15 +460,15 @@ def head(skin, h, face):
     under = [points[0]]
     for inwards, down in ((0.93, -0.25), (0.8, -0.35), (0.62, -0.2), (0.45, 0.4)):
         under.append([point(0, i, x[0, i] * inwards, f[0, i] * inwards - 0.3 * (1 - inwards), z[0, i] + down, share[0, i] * inwards**2)
-                      for i in range(COLUMNS)])  # fmt: skip
+                      for i in range(columns)])  # fmt: skip
     skin.grid(under[::-1], "#ffffff")
     # The lips turn inwards.
     for j, up in ((split, -1), (split + 1, 1)):
-        columns = [i for i in range(COLUMNS) if mouth[j, i]]
-        columns = [columns[0] - 1, *columns, columns[-1] + 1]
-        rows = [[points[j][i] for i in columns]]
+        within = [i for i in range(columns) if mouth[j, i]]
+        within = [within[0] - 1, *within, within[-1] + 1]
+        rows = [[points[j][i] for i in within]]
         for back, away in ((0.35, 0.1), (1.0, 0.25)):
-            rows.append([point(j, i, x[j, i] * 0.98, f[j, i] - back, lifted[j, i] + up * away, share[j, i]) for i in columns])
+            rows.append([point(j, i, x[j, i] * 0.98, f[j, i] - back, lifted[j, i] + up * away, share[j, i]) for i in within])
         skin.grid(rows, "#b08080", closed=False)
 
 
@@ -454,7 +497,7 @@ def inside_mouth(skin, h, face, rng):
         z, up = (MOUTH + 0.28, 1) if upper else (MOUTH - 0.35, -1)
         rings = [(at(x, f - back, z + up * away), Vector((0.34 * CM * size, -0.05 * x * CM, 0)), Vector((0, 0.17 * CM * size, 0)), {"head" if upper else "jaw": 1})
                  for away, back, size in ((0.75, 0.12, 0.8), (0.2, 0, 1.0), (-high * 0.5, 0, 0.9))]  # fmt: skip
-        skin.loft(rings, rng.choice(["#e6dcc4", "#ddd0b0", "#ebe3cf"]), 8)
+        skin.loft(rings, rng.choice(["#e6dcc4", "#ddd0b0", "#ebe3cf"]), 6)
 
 
 def opening(h):
@@ -467,17 +510,17 @@ def eyes(skin, h, face, rng):
     for side in (1, -1):
         eyeball(skin, h, face, rng, side)
         margin = lids(skin, h, face, side)
-        lashes(skin, h, rng, side, margin)
+        lashes(skin, h, face, rng, side, margin)
 
 
 def eyeball(skin, h, face, rng, side):
     """Pupil, iris with fibres and a dark rim, and a white with some red in the corners."""
-    ball, sides = (BALL - 0.05) * face.eye_size, 40
+    ball, sides = (BALL - 0.05) * face.eye_size, face.detail.ball
 
     def looking(t, b, r=1.0):
         return at(side * face.eye + math.cos(b) * math.sin(t) * ball * r, EYE[1] + math.cos(t) * ball * r, EYE[2] + math.sin(b) * math.sin(t) * ball * r)
 
-    rings = [0.0, 0.17, 0.2, 0.27, 0.35, 0.43, 0.475, 0.52, 0.75, 1.0, 1.3, 1.7]
+    rings = [0.02, 0.17, 0.2, 0.27, 0.35, 0.43, 0.475, 0.52, 0.8, 1.15, 1.6]
     fibre = [rng.uniform(0.75, 1.3) for _ in range(sides)]
     rows, tones = [], {}
     for j, t in enumerate(rings):
@@ -492,7 +535,7 @@ def eyeball(skin, h, face, rng, side):
             elif j == 6:
                 tone = shade(h.iris, 0.38)
             else:
-                tone = shade(blend("#e9e2d6", "#c98a80", (0.05, 0.12, 0.3, 0.6, 0.7)[j - 7]), 0.94 - 0.16 * max(0, math.sin(b)))
+                tone = shade(blend("#e9e2d6", "#c98a80", (0.05, 0.15, 0.45, 0.7)[j - 7]), 0.94 - 0.16 * max(0, math.sin(b)))
             vert = skin.point(looking(t, b), GAZE)
             tones[vert] = tone
             row.append(vert)
@@ -503,7 +546,7 @@ def eyeball(skin, h, face, rng, side):
 
 def lids(skin, h, face, side):
     """From the slit around the eyeball out to the face, on which they lie. Returns the edge."""
-    size, count = face.eye_size, 44
+    size, count = face.eye_size, face.detail.lids
     high, low = opening(h)
     steps = [-0.12, -0.05, 0.0, 0.06, 0.14, 0.22, 0.29, 0.35, 0.42, 0.52, 0.64, 0.78, 0.9, 1.0]
     s = np.array(steps)[:, None].repeat(count, 1)
@@ -550,7 +593,7 @@ def lids(skin, h, face, side):
     return rows[2]
 
 
-def lashes(skin, h, rng, side, margin):
+def lashes(skin, h, face, rng, side, margin):
     color = blend(shade(h.hair_color, 0.4), "#1a1210", 0.5)
     unit = skin.scale * CM
     for i in range(46):
@@ -561,7 +604,7 @@ def lashes(skin, h, rng, side, margin):
         long = ((0.95 if h.skirt or h.bust else 0.62) * (0.75 + 0.35 * c) if upper else 0.28) * unit
         way = Vector((side * c * 0.55, -0.75, 0.25 if upper else -0.45)) * long
         path = [root, root + way * 0.55, root + way + Vector((0, 0, 0.28 * long * upper))]
-        strand(skin, path, 0.028 * unit, color, {"lids": 0.9, "head": 0.1} if upper else {"head": 1}, placed=True)
+        strand(skin, face, path, 0.028 * unit, color, {"lids": 0.9, "head": 0.1} if upper else {"head": 1}, placed=True)
 
 
 def ears(skin, h, face):
@@ -574,8 +617,8 @@ def ears(skin, h, face):
         rows, tones = [], {}
         for j, r in enumerate(levels):
             row = []
-            for i in range(36):
-                t = 2 * math.pi * i / 36  # 0 behind, a quarter on top
+            for i in range(face.detail.ears):
+                t = 2 * math.pi * i / face.detail.ears  # 0 behind, a quarter on top
                 c, sn = math.cos(t), math.sin(t)
                 lobe, front = bump(t - 1.5 * math.pi, 0.55), max(0, -c) ** 2
                 back, up = c * r * 0.6 * (1 - 0.18 * lobe) * big, sn * r * big * (1 + 0.04 * lobe)
@@ -596,24 +639,36 @@ def ears(skin, h, face):
 # ---- Hair ----
 
 
-def strand(skin, path, thick, color, weights, placed=False):
-    """One hair, or a few that stick together: a blade with three sides that ends in a tip. With
-    `placed`, the path is where it will be, and not in the space of the head."""
+def strand(skin, face, path, thick, color, weights, placed=False):
+    """One hair, or a few that stick together, which end in a tip: a blade with three sides, or a
+    ribbon that is lit like the head below it. With `placed`, the path is where it will be, and not in
+    the space of the head."""
     space = skin.about, skin.scale, skin.stretch
     if placed:
         skin.about, skin.scale, skin.stretch = Vector((0, 0, 0)), 1.0, 1.0
+    thick *= face.detail.wide
+    ribbon = face.detail.ribbons
+    above = 0 if placed else path[0].z - AXIS_Z
+    # Not down below the middle, or beards would be dark.
+    looks = Vector((path[0].x, path[0].y - AXIS, 0.6 * max(0, above))).normalized()
     rows = []
     for i, p in enumerate(path[:-1]):
-        way = (path[i + 1] - p).normalized()
-        across = way.cross(Vector((0, 1, 0) if abs(way.y) < 0.8 else (0, 0, 1))).normalized()
-        other, r = way.cross(across), thick * (1 - 0.5 * i / len(path)) * (1 if i else 0.4)
-        rows.append([skin.point(p + (across * math.cos(t) + other * math.sin(t)) * r, weights) for t in (0, 2.1, 4.2)])
-        skin.fine.update(rows[-1])
+        way, r = (path[i + 1] - p).normalized(), thick * (1 - 0.5 * i / len(path)) * (1 if i else 0.45)
+        if ribbon:
+            across = way.cross(looks).normalized() * r
+            around = [across, -across]
+        else:
+            across = way.cross(Vector((0, 1, 0) if abs(way.y) < 0.8 else (0, 0, 1))).normalized() * r
+            around = [across * math.cos(t) + way.cross(across) * math.sin(t) for t in (0, 2.1, 4.2)]
+        rows.append([skin.point(p + side, weights) for side in around])
     tip = skin.point(path[-1], weights)
-    skin.fine.add(tip)
-    skin.grid(rows, color)
-    for i in range(3):
-        skin.face([rows[-1][i], rows[-1][(i + 1) % 3], tip], color)
+    skin.fine.update((tip, *(vert for row in rows for vert in row)))
+    if ribbon:
+        skin.normals.update((vert, (looks, 1)) for vert in (tip, *(vert for row in rows for vert in row)))
+    skin.grid(rows, color, closed=not ribbon)
+    last = rows[-1]
+    for i in range(1 if ribbon else 3):
+        skin.face([last[i], last[(i + 1) % len(last)], tip], color)
     skin.about, skin.scale, skin.stretch = space
 
 
@@ -627,7 +682,7 @@ def hair(skin, h, face, rng):
     """A thick shell with painted locks, and over it loose ones, which are combed."""
     if h.hair == "none":
         return
-    columns = 88
+    columns = face.detail.shell
     levels = [3.0, 4.2, 5.5, 7, 8.5, 10, 11.2, 12.4, 13.6, 14.8, 16, 17, 17.8, 18.6, 19.4, 20.2, 21, 21.7, 22.3, 22.7, TOP]
     hatted = h.hat not in ("none", "bonnet")
     if hatted:
@@ -679,7 +734,7 @@ def hair(skin, h, face, rng):
         skin.face(rows[-1], tone)
 
     # Loose locks: half of them where the hair begins, the others all over it.
-    count, dice = 1500, np.random.default_rng(h.seed + 5)
+    count, dice = face.detail.locks, np.random.default_rng(h.seed + 5)
     a = np.concatenate([dice.uniform(-math.pi, math.pi, count // 4), dice.uniform(-1.1, 1.1, count // 4), dice.uniform(-math.pi, math.pi, count // 2)])
     edge = np.arange(count) < count // 2
     z = np.where(edge, hairline(a) + dice.uniform(-0.3, 1.3, count), hairline(a) + (22.4 - hairline(a)) * dice.uniform(0, 1, count) ** 0.8)
@@ -689,7 +744,7 @@ def hair(skin, h, face, rng):
     if hatted:
         keep &= z < 14.5
     a, z = a[keep][:, None], z[keep][:, None]
-    t, ahead = np.linspace(0, 1, 5)[None, :], smooth((np.cos(a) - 0.35) / 0.4)
+    t, ahead = np.linspace(0, 1, face.detail.points)[None, :], smooth((np.cos(a) - 0.35) / 0.4)
     long = dice.uniform(1.2, 2.8, a.shape)
     # Swept hair rises from the forehead; other hair falls to one side there. Behind, all of it falls.
     back = h.hair in ("swept", "long", "bun", "braids")
@@ -703,7 +758,7 @@ def hair(skin, h, face, rng):
     x, f = outside(face, turn, level, lift)
     height = level + lift * np.maximum(0, (level - 14) / 9)
     for path in np.dstack([x, f, height]):
-        strand(skin, [at(*p) for p in path], rng.uniform(0.035, 0.085) * CM, shade(h.hair_color, rng.uniform(0.7, 1.2)), {"head": 1})
+        strand(skin, face, [at(*p) for p in path], rng.uniform(0.035, 0.085) * CM, shade(h.hair_color, rng.uniform(0.7, 1.2)), {"head": 1})
 
 
 def moustache(skin, h, face, rng):
@@ -723,32 +778,80 @@ def moustache(skin, h, face, rng):
         radii = [size(i / 11) for i in range(12)]
         middle = [at(side * x, face.on(x, z) + r * 0.35, z) for (x, z), r in zip(core, radii)]
         skin.tube(middle, [r * 0.68 * CM for r in radii], shade(h.hair_color, 0.75), {"head": 1}, 10, flat=0.8)
-        for _ in range(int(330 * (0.7 + 0.6 * h.moustache))):
+        for _ in range(int(face.detail.moustache * (0.7 + 0.6 * h.moustache))):
             start, around = rng.uniform(-0.05, 0.8), rng.uniform(-1.5, 2.5)
             reach, slip = rng.uniform(0.2, 0.34), rng.gauss(0, 0.015)
             path = []
-            for k in range(5):
+            for k in np.linspace(0, 4, face.detail.points).tolist():
                 t = min(max(0.0, start + reach * k / 4), 1.06)
                 x, z = line(t)
                 r = size(min(t, 1)) * (1.02 + 0.03 * k)
                 # They grow downwards first, and are then combed to the side.
                 turn = around - 0.5 * k / 4
                 path.append(at(side * (x + slip * k), depth[round(t * 40)] + r * (0.35 + 0.85 * math.cos(turn)), z + math.sin(turn) * r - 0.05 * k * big * (1 - t)))
-            strand(skin, path, rng.uniform(0.045, 0.08) * CM, shade(h.hair_color, rng.uniform(0.7, 1.45)), {"head": 1})
+            strand(skin, face, path, rng.uniform(0.045, 0.08) * CM, shade(h.hair_color, rng.uniform(0.7, 1.45)), {"head": 1})
+
+
+def beard_shell(skin, h, face, thick, drop):
+    """The body of a beard, which hangs from the jaw."""
+    columns = 44
+    a = np.linspace(-1.6, 1.6, columns)
+    jaw = face.jawline(a)
+    levels = [jaw + (10.4 - jaw) * t for t in (1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.34, 0.26, 0.18, 0.1, 0.03)]
+    rows, covers = [], []
+
+    def add(x, f, z, share, down):
+        row = []
+        for i in range(columns):
+            row.append(skin.point(at(x[i], f[i], z[i]), mix("head", "jaw", float(share[i]))))
+            skin.places[row[-1]] = (HAIR_FROM + (0.98 - HAIR_FROM) * i / columns, 0.9 - 0.8 * down)
+            # Lit like the hairs on it, which are gone when somebody is far away.
+            skin.normals[row[-1]] = (Vector((math.sin(a[i]), -math.cos(a[i]), 0)), 1)
+        rows.append(row)
+
+    for j, z in enumerate(levels):
+        x, f = face.surface(a, z)
+        cover = beard_cover(face, x, z, a)
+        grow = thick * cover * (0.8 + 0.2 * np.sin(np.arange(columns) * 2.1 + j)) - 0.35 * (1 - cover)
+        add(x + np.sin(a) * grow, f + np.cos(a) * grow, z + face.lifted(x, z), jaw_share(face, x, z, a), j / 16)
+        covers.append(cover > 0.12)
+    # Below the jaw it gets narrower, and longest in the middle.
+    x, f = face.surface(a, levels[-1])
+    ahead = np.maximum(0, np.cos(a))
+    for t in (0.35, 0.7, 1):
+        ragged = 1 + 0.12 * np.sin(np.arange(columns) * 2.7)
+        add(x * (1 - 0.45 * t), f * (1 - 0.18 * t) + thick * (1 - t), jaw - drop * t * ahead * ragged - 0.2, jaw_share(face, x, levels[-1], a), 0.75 + 0.25 * t)
+        covers.append(covers[len(levels) - 1])
+    tone = shade(h.hair_color, 1.12)
+    for j in range(len(rows) - 1):
+        for i in range(columns - 1):
+            if covers[j][i] or covers[j + 1][i] or covers[j][i + 1] or covers[j + 1][i + 1]:
+                skin.face([rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]], tone)
+    skin.sheets.append(([vert for row in rows[: len(levels)] for vert in row], Vector((0, -1, 0))))
 
 
 def beard(skin, h, face, rng):
-    """Single hairs all over the jaw."""
-    long, left = (1.7, 2300) if h.beard == "full" else (7.0, 2300)
-    x, z, luck = (np.array([rng.uniform(low, high) for _ in range(left * 6)]) for low, high in ((-6.2, 6.2), (0.3, 10), (0, 1)))
+    """Hairs all over the jaw."""
+    ribbons, left = face.detail.ribbons, face.detail.beard
+    long, thick = (1.7, 0.55) if h.beard == "full" else (7.0, 0.7)
+    if ribbons:
+        beard_shell(skin, h, face, thick, 0.9 if h.beard == "full" else 6.5)
+        # The shell is as long as the beard already.
+        long = min(long, 4.5)
+    x, z, luck = (np.array([rng.uniform(low, high) for _ in range(left * 8)]) for low, high in ((-6.2, 6.2), (0.3, 10), (0, 1)))
     a = face.angle(x, z)
     chosen = np.flatnonzero((z > face.jawline(a)) & ((np.abs(a) > 0.4) | (z < 6)) & (beard_cover(face, x, z, a) > luck))[:left]
     x, z, a = x[chosen], z[chosen], a[chosen]
-    for x, z, a, f, part in zip(*(v.tolist() for v in (x, z + face.lifted(x, z), a, face.on(x, z), jaw_share(face, x, z, a)))):
+    # Hairs lie on the shell, which is thin where it begins.
+    thicks = thick * beard_cover(face, x, z, a)
+    for x, z, a, f, part, thick in zip(*(v.tolist() for v in (x, z + face.lifted(x, z), a, face.on(x, z), jaw_share(face, x, z, a), thicks))):
         own = long * rng.uniform(0.7, 1.15) * (0.35 + 0.65 * max(0, math.cos(a)) * max(0, 1 - z / 9))
         out, root = Vector((math.sin(a), -math.cos(a), 0)), at(x, f, z)
-        path = [root + (out * (0.4 * (t * own) ** 0.6 * (1 - 0.35 * t)) - Vector((0.015 * x * t * own, 0, t * own * 0.9))) * CM for t in (0, 0.3, 0.65, 1)]
-        strand(skin, path, rng.uniform(0.05, 0.1) * CM, shade(h.hair_color, rng.uniform(0.65, 1.35)), mix("head", "jaw", part))
+        path = []
+        for t in (0, 0.35, 0.7, 1):
+            off = 0.08 + thick * (0.6 + 0.6 * min(1, 2 * t)) if ribbons else 0.4 * (t * own) ** 0.6 * (1 - 0.35 * t)
+            path.append(root + (out * off - Vector((0.03 * x * t * own, 0, t * own * 0.9))) * CM)
+        strand(skin, face, path, rng.uniform(0.05, 0.1) * CM, shade(h.hair_color, rng.uniform(0.7, 1.3)), mix("head", "jaw", part))
 
 
 def brows(skin, h, face, rng):
@@ -764,7 +867,7 @@ def brows(skin, h, face, rng):
         x, z = x + np.cos(lean) * own * k / 2, z + slip * bushy * (1 - 0.6 * t) + np.sin(lean) * own * k / 2
         f = face.on(x, z) + 0.03 + 0.09 * bushy * np.sin(k * 1.2)
         for path in np.dstack([side * x, f, z]):
-            strand(skin, [at(*p) for p in path], 0.028 * CM, shade(h.hair_color, rng.uniform(0.45, 0.95)), {"head": 1})
+            strand(skin, face, [at(*p) for p in path], 0.028 * CM, shade(h.hair_color, rng.uniform(0.45, 0.95)), {"head": 1})
 
 
 def mask(skin, h, face):
@@ -772,8 +875,8 @@ def mask(skin, h, face):
     rows = []
     for j, z in enumerate((-3.4, -1.8, -0.4, 1, 2.6, 4.2, 5.8, 7.2, 8.4, 9.4, 9.7)):
         row = []
-        for i in range(56):
-            a = 2 * math.pi * i / 56 - math.pi
+        for i in range(40):
+            a = 2 * math.pi * i / 40 - math.pi
             low, ahead = max(z, 0.4), max(0, math.cos(a))
             x, f = (float(v) for v in outside(face, a, low, 1.0 + 0.25 * math.sin(i * 1.9 + j * 0.8) - 0.5 * (j == 10)))
             # Over the nose it is a tent.
@@ -790,9 +893,9 @@ def glasses_at(h):
     return (EYE[0] + (h.eye_spacing - 0.5) * 0.7 + 0.1) * CM, 2.3 * CM, 0.0123 - 9.9 * CM
 
 
-def draw(skin, h, rng):
+def draw(skin, h, rng, detail):
     """Everything but hats and glasses. Tails and braids are those of `human.py`."""
-    face = Face(h, rng)
+    face = Face(h, rng, DETAILS[detail])
     skin.paint(painted(h, face, np.random.default_rng(h.seed)), WHITE)
     head(skin, h, face)
     inside_mouth(skin, h, face, rng)

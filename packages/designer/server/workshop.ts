@@ -42,8 +42,8 @@ export class Workshop {
     return this.#ask({ do: 'random', seed, leanings }) as Promise<Traits>;
   }
 
-  async make(traits: Traits, path: string): Promise<void> {
-    await this.#ask({ do: 'make', traits, path });
+  async make(traits: Traits, path: string, detail?: string): Promise<void> {
+    await this.#ask({ do: 'make', traits, path, detail });
   }
 
   close(): void {

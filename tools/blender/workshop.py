@@ -22,7 +22,7 @@ def answer(request):
         leanings = {name: bool(request["leanings"][name]) for name in generator.LEANINGS if name in request["leanings"]}
         return tidy(generator.Design.random(request["seed"], **leanings))
     if request["do"] == "make":
-        return make(generator, request["traits"], request["path"])
+        return make(generator, request["traits"], request["path"], request.get("detail"))
     raise ValueError("Unknown request")
 
 
