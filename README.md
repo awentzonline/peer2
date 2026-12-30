@@ -6,6 +6,7 @@ networking. `packages` holds the reusable engine and networking, `games` the gam
 - **Monsters vs. Mob**, a co-op beat-'em-up for one to four players: `npm run dev`
 - **Last Car Rolling**, a demolition derby for one to eight: `npm run dev:derby`
 - **Trailblazer**, a co-op trek along the Oregon Trail for one to six: `npm run dev:trailblazer`
+- **Tailgate**, guys in pickup trucks against aliens, for one to four (a prototype): `npm run dev:tailgate`
 
 ```bash
 nvm install
@@ -76,9 +77,25 @@ free, shared by everybody and come without guarantees. They see the names of roo
 not the game. Anybody who enters the same room name joins the same game. Some players will not be able to connect to
 each other, such as those behind strict company or mobile networks: that takes a TURN server, which nobody offers for free.
 
+## Tailgate
+
+They landed in the wrong county. You drive; three cousins in the back shoot at what you point at.
+
+| Key              | Action                                                   |
+| ---------------- | -------------------------------------------------------- |
+| A, D (or arrows) | Drive forwards and backwards; the other one brakes       |
+| Mouse            | Tell the crew where to aim. They get there when they can |
+| Click, Space     | Open fire                                                |
+| M                | Sound off and on                                         |
+| Enter            | Chat                                                     |
+
+- Keep moving, and run the grey ones over. Whoever stands still gets shot to pieces.
+- The violet bolts of saucers make heads swell until they pop. The end of a wave cures it, if you hurry.
+- Rough roads make people sick, and it is catching. The sick do not shoot.
+
 ## Character designer
 
-`npm run design` opens a designer for the people of Trailblazer on http://localhost:5180: pick somebody,
+`npm run design` opens a designer for the people of Trailblazer and Tailgate on http://localhost:5180: pick somebody,
 move the sliders or roll the dice, watch them in any of the game's animations, and save. It needs
 [Blender](https://www.blender.org) 4.2 or newer. Other games can use it as well.
 

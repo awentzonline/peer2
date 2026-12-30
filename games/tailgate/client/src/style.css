@@ -1,0 +1,121 @@
+@import "@peer/shell/shell.css";
+
+:root {
+  --accent: #ffb52e;
+}
+
+canvas {
+  /* Drawn by the browser, so that it never lags behind the mouse. */
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' fill='none' stroke-linecap='round'%3E%3Cg stroke='%23000' stroke-width='5' opacity='.55'%3E%3Ccircle cx='20' cy='20' r='11'/%3E%3Cpath d='M20 3v9M20 28v9M3 20h9M28 20h9'/%3E%3C/g%3E%3Cg stroke='%23ffcf4a' stroke-width='2.4'%3E%3Ccircle cx='20' cy='20' r='11'/%3E%3Cpath d='M20 3v9M20 28v9M3 20h9M28 20h9'/%3E%3C/g%3E%3Ccircle cx='20' cy='20' r='2' fill='%23ff4a2e'/%3E%3C/svg%3E")
+    20 20,
+    crosshair;
+}
+
+h1,
+#banner,
+#wave {
+  font-family: Impact, "Arial Narrow Bold", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+#players {
+  display: grid;
+  gap: 1px;
+  width: 200px;
+}
+
+#players li {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 1px 8px 1px 2px;
+  border-radius: 4px;
+  background: #14131c80;
+}
+
+#players li[data-you="true"] {
+  font-weight: 700;
+}
+
+#players li[data-wrecked="true"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+#players i {
+  align-self: stretch;
+  border-radius: 3px;
+  background: var(--paint);
+}
+
+#wave {
+  position: absolute;
+  top: 12px;
+  right: 18px;
+  font-size: 24px;
+}
+
+#banner {
+  position: absolute;
+  inset: 18vh 0 auto;
+  font-size: clamp(30px, 6vw, 64px);
+  line-height: 1.1;
+  text-align: center;
+  white-space: pre-line;
+}
+
+#truck {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+#truck > label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+#crew {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 6px;
+}
+
+#crew li {
+  display: grid;
+  width: 168px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #14131c80;
+}
+
+#crew small {
+  color: var(--dim);
+}
+
+#crew li[data-action="dead"] {
+  opacity: 0.55;
+}
+
+#crew li:not([data-action="fine"], [data-action="dead"]) small {
+  color: #c4e04a;
+}
+
+#crew li[data-venom="true"] {
+  background: #4a1f6acc;
+}
+
+#crew meter {
+  width: 100%;
+}
+
+#truck > label meter {
+  width: 190px;
+}

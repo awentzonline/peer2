@@ -7,23 +7,24 @@ and peer-to-peer. TypeScript everywhere, npm workspaces, no build step except fo
 
 Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machine default is too old.
 
-| Command                   | Purpose                                                                                                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`             | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                                                        |
-| `npm run dev:derby`       | The same for the derby game; one of them at a time, or set other ports                                                                                                  |
-| `npm run dev:trailblazer` | The same for Trailblazer                                                                                                                                                |
-| `npm run check`           | Lint, typecheck and unit tests in parallel (seconds)                                                                                                                    |
-| `npm run test:e2e`        | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project                                                                                |
-| `npm run fix`             | Format and apply safe lint fixes                                                                                                                                        |
-| `npm run build`           | Production clients in `games/*/client/dist`                                                                                                                             |
-| `npm run assets`          | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby` and `assets:trailblazer` for the others |
+| Command                   | Purpose                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`             | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                                                                           |
+| `npm run dev:derby`       | The same for the derby game; one of them at a time, or set other ports                                                                                                                     |
+| `npm run dev:trailblazer` | The same for Trailblazer                                                                                                                                                                   |
+| `npm run dev:tailgate`    | The same for Tailgate                                                                                                                                                                      |
+| `npm run check`           | Lint, typecheck and unit tests in parallel (seconds)                                                                                                                                       |
+| `npm run test:e2e`        | Both architectures in real Chrome. Stop `npm run dev` first: Vite allows one per project                                                                                                   |
+| `npm run fix`             | Format and apply safe lint fixes                                                                                                                                                           |
+| `npm run build`           | Production clients in `games/*/client/dist`                                                                                                                                                |
+| `npm run assets`          | Make models, textures and sounds of Monsters vs. Mob again with Blender (seconds); `-- props` makes only a part. `assets:derby`, `assets:trailblazer` and `assets:tailgate` for the others |
 
 `npm run design` opens the character designer on http://localhost:5180 (override with `PORT`): change the
 people of a game with sliders, see them move, and save them into the game. It needs Blender.
 
 `npm run people -- 12 500` makes up 12 rigged people from seed 500 on and a picture of them (in
 `$TMPDIR/people`, or a folder given third), to pick from or to see what a change of the generator does.
-With `STYLE=realistic` in front they are realistic, and with `DETAIL=full` as fine as possible.
+With `REDNECK=yes` in front they are the kind that Tailgate needs, with `STYLE=realistic` they are realistic, and with `DETAIL=full` as fine as possible.
 
 `npm run balance -w @game/trailblazer -- <scouts> <seed>` lets computer scouts play a whole journey
 (about half a minute) and prints who survived. Run it after changing numbers in its `tuning.ts`.
@@ -55,6 +56,9 @@ time refuses to run: together they are too slow and fail. The tests of Trailblaz
   model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh,
   `hit` finds where a ray meets the skin in its present pose, and `wound` leaves a hole there (`hits.ts`);
   with a `waist` it plays one clip above it and another below, such as aiming while running.
+  `Gore` (`gore.ts`) is everything disgusting: blood, wounds, limbs and innards flying about, illness, being eaten. Each
+  one has its own colour and set of parts, so a game can have several, such as for people and for aliens. `parts.ts`
+  takes parts off vehicles (`detach`) and gives them another colour (`repaint`).
   `addLevels` gives skinned models simpler versions of themselves, in a worker while the game has
   already started. Each `AnimatedModel` then picks one by its size on the screen, also in shadows. All
   levels are ranges of one index, so whoever reads the triangles of a model has to ask `finest` which.
@@ -110,7 +114,8 @@ dataclass, and turns up in the designer by itself.
 - The dead stay in the world as entities, with their `cause`: for graves and the list at the end.
 - Its theme is comic grossness: when in doubt, more of it. The rules only know that the ill stop to
   `vomit`, `cough` and `squat` (`ILLNESS` in `tuning.ts`). Everything else is decoration in
-  `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id.
+  `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id. How it looks is in
+  the engine's `gore.ts`.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a `Human`
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
   Its `style` is a caricature, or `realistic`: then `portrait.py` makes the head, a sculpted surface with
@@ -127,7 +132,7 @@ dataclass, and turns up in the designer by itself.
   clips place the feet and find the angles of the joints. Both draw on `skin.py`. Who is who is in
   `assets/cast.json`, which the designer writes; a test compares it with `names.ts` and the manifest.
 - Limbs are skins of their own that end inside each other, or `sever` would leave holes. When a clip's
-  timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in `gore.ts`; when a stride does,
+  timing changes, so must `HEAVES`, `BARKS` and `BURSTS` in the engine's `gore.ts`; when a stride does,
   so must `STRIDES` (animals) or `GAITS` (people) in `figure.ts`, or feet slide. All gaits of people start
   with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
 - `cough.wav`, `retch.wav`, `squits.wav` and `burp.wav` are recordings, cut to match `BARKS`, `HEAVES` and
@@ -148,10 +153,24 @@ dataclass, and turns up in the designer by itself.
   party gathers in Missouri after a journey.
   `pond-view.ts` lays finer ground with a shore over it at each water hole, and has the material of all water.
   `grass-view.ts` plants grass only around the camera, one square per frame, in the colour of the ground there.
-- Plants, rocks and mountains are made in `assets/lib/nature.py`, houses and forts in `assets/props.py`. Foliage is
+- Plants, rocks and mountains are made in `tools/blender/nature.py`, houses and forts in `assets/props.py`. Foliage is
   plain triangles with the normals of the whole crown, and light and dark painted into the colours: no
   transparent textures, which cost pixels. `SCENERY` in `land-view.ts` says how many of each a region has.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
+
+`games/tailgate` is Tailgate, a side-scroller for up to four pickup trucks with a crew of three each, against aliens:
+
+- `rules`: x runs along the road, y is up. Every truck has a lane of its own (`laneOf`) at another z, and trucks never
+  touch. `truck.ts` drives (springs, ramps, dents) and throws people off, `crew.ts` is what the NPCs do: aim roughly where
+  the driver points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
+  `stage.ts` the waves. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
+- The input has the point that the mouse is at, relative to the truck, so a late one still fits. The view
+  finds it (`#aimAt`), and moves it to an alien that is close to the mouse on the screen.
+- Bullets are never sent: the view sees a `cooldown` jump up, and asks the rules (`reachOf`) how far one went.
+- People are caricatures with the redneck traits of `human.py` (mullet, plaid, camouflage, trucker hat, overalls), which any
+  game can use; `Human.countrified` makes one of anybody. Who is who is in `assets/cast.json`; a test compares it with
+  `names.ts`. Greys have the same skeleton, so all clips fit them, and they can lose the same limbs.
+- `assets/gore.py` makes the innards twice with `tools/blender/innards.py`: red ones, and green ones for aliens.
 
 `.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files
 through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes it p2p only, introduced by the
