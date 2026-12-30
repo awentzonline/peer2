@@ -46,6 +46,7 @@ export class Screen {
     addEventListener('resize', this.#resize);
 
     let last = 0;
+    let workMs = 0;
     this.renderer.setAnimationLoop((now) => {
       const view = this.#view;
       const time = now / 1000;
@@ -59,12 +60,19 @@ export class Screen {
       if (time > last) this.framesPerSecond += (1 / (time - last) - this.framesPerSecond) * 0.02;
       const { signs, framesPerSecond } = this.#whenSlow ?? { signs: [], framesPerSecond: 0 };
       for (const sign of signs) {
-        if (sign.frame((time - last) * 1000)) this.frameLimit = framesPerSecond;
+        if (!sign.frame((time - last) * 1000, workMs)) continue;
+        this.frameLimit = framesPerSecond;
+        const reason = sign instanceof Throttling ? 'the processor slowed down' : 'it stayed slow';
+        console.info(`Drawing ${framesPerSecond} frames per second from now on, as ${reason}.`);
+        break;
       }
       last = time;
+      workMs = 0;
       if (!view) return;
+      const start = performance.now();
       view.update(delta, time);
       this.renderer.render(view.scene, view.camera);
+      workMs = performance.now() - start;
     });
   }
 
@@ -76,7 +84,7 @@ export class Screen {
   }
 
   /**
-   * Sets `frameLimit` to this once the game stays slow, or the processor does. That is mostly a
+   * Sets `frameLimit` to this once the game stays slow, or a busy processor does. That is mostly a
    * laptop that got too hot, and only drawing less cools it down: the sooner the better, as the
    * GPU slows down next. It stays that way, or it would soon be too hot again.
    */

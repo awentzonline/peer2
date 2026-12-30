@@ -158,8 +158,9 @@ shows round trip, loss and prediction corrections, and the frame rate and resolu
 
 Laptops that get hot slow their CPU down after a few minutes, and then everything seems slow at once
 (`pmset -g therm` on a Mac shows the limit). Drawing fewer frames keeps them cool, so Trailblazer goes down
-to 30 per second for good when the processor has slowed down (`Throttling`, which times a small calculation)
-or after ten slow seconds (`Screen.limitWhenSlow`). `&fps=30` in a room link does so
+to 30 per second for good when the processor has slowed down or after ten slow seconds
+(`Screen.limitWhenSlow`), and says why in the console. `Throttling` times a small calculation for this, which only counts
+while frames keep the processor busy: fast ones also slow down to save power. `&fps=30` in a room link does so
 from the start, and `&fps=60` never: use that to measure.
 
 ## Rules
