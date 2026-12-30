@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Meter } from './meter.ts';
 import { AdaptiveResolution } from './resolution.ts';
 import { Slowness } from './slowness.ts';
 import { Throttling } from './throttling.ts';
@@ -23,6 +24,7 @@ export class Screen {
   /** Smoothed over about a second. */
   framesPerSecond = 60;
   #view: View | undefined;
+  #meter: Meter | undefined;
   readonly #resolution: AdaptiveResolution;
   #frameLimit = Number.POSITIVE_INFINITY;
   #whenSlow: { signs: (Slowness | Throttling)[]; framesPerSecond: number } | undefined;
@@ -66,12 +68,18 @@ export class Screen {
         console.info(`Drawing ${framesPerSecond} frames per second from now on, as ${reason}.`);
         break;
       }
+      const sinceLast = (time - last) * 1000;
       last = time;
       workMs = 0;
       if (!view) return;
       const start = performance.now();
-      view.update(delta, time);
-      this.renderer.render(view.scene, view.camera);
+      const update = () => view.update(delta, time);
+      const render = () => this.renderer.render(view.scene, view.camera);
+      if (this.#meter) this.#meter.frame(sinceLast, update, render);
+      else {
+        update();
+        render();
+      }
       workMs = performance.now() - start;
     });
   }
@@ -90,6 +98,12 @@ export class Screen {
    */
   limitWhenSlow(framesPerSecond: number): void {
     this.#whenSlow = { signs: [new Slowness(), new Throttling()], framesPerSecond };
+  }
+
+  /** Finds out from now on where the time goes. That takes some time itself. */
+  measure(): Meter {
+    this.#meter ??= new Meter(this.renderer);
+    return this.#meter;
   }
 
   /** The part of the display's own resolution that is drawn, per direction, from 0 to 1. */

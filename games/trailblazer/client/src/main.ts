@@ -74,9 +74,11 @@ const view = new GameView(assets, sounds, {
 });
 await screen.warmUp(view);
 screen.show(view);
-// `&fps=30` in the link of a room, or 60, decides it from the start.
+// `&fps=30` in the link of a room, or 60, decides it from the start. `&measure` shows where the time
+// goes, and draws as many as there can be.
 const fps = Number(params.get('fps'));
-if (fps >= 10) screen.frameLimit = fps;
+if (params.has('measure')) overlay.showMeter(screen.measure());
+else if (fps >= 10) screen.frameLimit = fps;
 else screen.limitWhenSlow(30);
 // The game can start without: everybody is drawn in full until then.
 addLevels(models).catch(console.warn);

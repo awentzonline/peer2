@@ -1,4 +1,4 @@
-import type { Screen } from '@peer/engine';
+import type { Meter, Screen } from '@peer/engine';
 import type { ClientStats, ClientStatus } from '@peer/net';
 import { element } from './dom.ts';
 
@@ -58,6 +58,16 @@ export class Overlay {
           : status.state === 'reconnecting'
             ? 'Reconnecting…'
             : 'Connecting…';
+  }
+
+  /** Shows on top of everything where the time goes, large enough to read out or take a photo of. */
+  showMeter(meter: Meter): void {
+    const text = document.createElement('pre');
+    text.id = 'meter';
+    document.body.append(text);
+    setInterval(() => {
+      text.textContent = meter.report;
+    }, 500);
   }
 
   showStats({ stats }: Connection, screen: Screen): void {

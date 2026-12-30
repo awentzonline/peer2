@@ -5,6 +5,7 @@ export * from './debris.ts';
 export * from './deformable.ts';
 export * from './instances.ts';
 export * from './levels.ts';
+export { Meter } from './meter.ts';
 export * from './particles.ts';
 export * from './resolution.ts';
 export * from './retarget.ts';
