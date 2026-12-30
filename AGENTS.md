@@ -40,6 +40,8 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 - `packages/rooms`: how a browser gets into a room. `joinRoom` works for any game; an architecture is
   a `Connector` that opens transports (`websocket.ts`, `p2p.ts`). `signaling.ts` has the messages
   that introduce p2p peers, shared with the server as `@peer/rooms/signaling`.
+  `peerjs.ts` introduces them over a PeerJS server instead, where whoever holds the id of the room hosts it.
+  The public one only accepts what the PeerJS library would send, so nothing of our own may travel there.
 - `packages/server`: Node WebSocket server for any game. `rooms.ts` runs rooms for client-server
   mode; `signaling.ts` only introduces peers for p2p mode.
 - `packages/engine`: what any three.js game needs: `loadAssets` (typed manifest of models, textures,
@@ -133,8 +135,10 @@ dataclass, and turns up in the designer by itself.
   `pond-view.ts` lays finer ground with a shore over it at each water hole.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
-`.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with p2p only (`VITE_P2P_ONLY`) and a relative
-base: refer to files through `import.meta.env.BASE_URL`. The signaling server runs elsewhere, at the repository variable `TRAILBLAZER_SERVER_URL`.
+`.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files
+through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes it p2p only, introduced by the
+public PeerJS server. To try that, which needs the internet:
+`VITE_PEERJS_URL='wss://0.peerjs.com/peerjs?key=peerjs' npm run test:e2e -w @game/trailblazer -- -g p2p --workers=1`.
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
@@ -198,6 +202,10 @@ from the start, and `&fps=60` never: use that to measure.
   signaling server, the room can split in two.
 - p2p across the internet needs `STUN_URL`, and `TURN_URL` for strict NATs, on the server. Neither
   has been tried against real STUN or TURN servers yet.
+- p2p over PeerJS has no TURN, so players behind strict NATs cannot connect. A host that hangs is replaced only
+  once that server forgets it, after about a minute.
+- p2p over PeerJS: that server does not know who was in a room. Who enters after the host is gone, or lost its
+  connection to the server, and before a guest took over or the host is back, starts a new game there.
 - p2p on a local network relies on mDNS. If peers stay on "Connecting…", check that the OS lets
   the browser access the local network. The e2e tests turn mDNS off.
 - The loader has no Draco or KTX2 support; models may use meshopt compression.

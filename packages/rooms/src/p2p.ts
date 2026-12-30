@@ -1,9 +1,9 @@
 import { createLoopback, type HostedGame, type HostOptions, type Transport } from '@peer/net';
-import { joinSignaling, type Signaling } from './introduction.ts';
+import { type Introduce, randomId, type Signaling } from './introduction.ts';
 import type { Connector } from './session.ts';
 import { now, startTicker } from './ticker.ts';
 import { RtcTransport } from './webrtc.ts';
-import { HostLeftError, type RoomAddress, RoomTakenError } from './websocket.ts';
+import { HostLeftError, RoomTakenError } from './websocket.ts';
 
 const CONNECT_TIMEOUT_MS = 10_000;
 const SIGNALING_RETRY_MS = 2000;
@@ -13,40 +13,55 @@ const SIGNALING_RETRY_MS = 2000;
  * through a loopback; everybody else opens one WebRTC connection to it.
  *
  * When the host goes away, every guest gets here again through its normal reconnect. The
- * signaling server makes one of them the new host, which continues from what it last saw.
+ * signaling makes one of them the new host, which continues from what it last saw.
  */
 export function createP2PConnector<I, E, C, H>(
   hosted: HostedGame<I, E, C, H>,
-  address: RoomAddress,
+  introduce: Introduce,
 ): Connector<E> {
-  const key = randomToken();
+  const key = randomId();
   let hosting: Hosting | undefined;
   let current: Signaling | undefined;
+  let toHost: RtcTransport | undefined;
+  let hostLeft = false;
 
   return {
     async connect(handover) {
       if (hosting) return hosting.connect();
       current?.close(false);
-      const signaling = await joinSignaling(address, handover ? 'guest' : 'any', key);
+      const signaling = await introduce(handover ? 'guest' : 'any', key, hostLeft);
       current = signaling;
-      if (!signaling.hosting) return connectToHost(signaling);
-      hosting = startHosting(hosted, address, key, signaling, {
+      if (!signaling.hosting) {
+        const transport = await connectToHost(signaling);
+        toHost = transport;
+        hostLeft = false;
+        transport.onFarewell = () => {
+          hostLeft = true;
+        };
+        return transport;
+      }
+      hosting = startHosting(hosted, introduce, key, signaling, {
         ...(handover && { resume: { handover, hostLeft: signaling.hostLeft } }),
         onReplaced: () => {
           hosting = undefined;
         },
       });
+      hostLeft = false;
       return hosting.connect();
     },
     describe: () => (hosting ? 'Hosting (p2p)' : 'Connected to host (p2p)'),
     close() {
       if (hosting) hosting.close();
-      else current?.close(true);
+      else {
+        // Not left to the client, whose farewell may be held up by an imitated bad network.
+        toHost?.close(true);
+        current?.close(true);
+      }
     },
   };
 }
 
-async function connectToHost(signaling: Signaling): Promise<Transport> {
+async function connectToHost(signaling: Signaling): Promise<RtcTransport> {
   const transport = new RtcTransport(signaling.iceServers, (signal) => signaling.send('', signal));
   signaling.onSignal = (_from, signal) => ignoreBadSignals(transport.receiveSignal(signal));
   const failed = new Promise<never>((_resolve, reject) => {
@@ -56,14 +71,14 @@ async function connectToHost(signaling: Signaling): Promise<Transport> {
   try {
     await Promise.race([transport.offer().then(() => transport.ready), failed]);
   } catch (error) {
-    transport.close();
+    transport.close(false);
     signaling.close(false);
     throw error;
   }
   signaling.onClose = (error) => {
     // Losing the signaling server does not matter now, but the news that the host left does.
     if (!(error instanceof HostLeftError)) return;
-    transport.close();
+    transport.close(false);
     transport.onClose?.(true);
   };
   return transport;
@@ -76,14 +91,14 @@ interface Hosting {
 
 function startHosting<I, E, C, H>(
   hosted: HostedGame<I, E, C, H>,
-  address: RoomAddress,
+  introduce: Introduce,
   key: string,
   first: Signaling,
   { resume, onReplaced }: Pick<HostOptions<C, E>, 'resume'> & { onReplaced(): void },
 ): Hosting {
   const host = hosted.createHost({
     now,
-    createToken: randomToken,
+    createToken: randomId,
     migratable: true,
     ...(resume && { resume }),
   });
@@ -106,7 +121,7 @@ function startHosting<I, E, C, H>(
     signaling.onPeerLeft = (id, left) => {
       // Without `left`, only the signaling connection broke; the game goes on.
       if (left) guests.get(id)?.onClose?.(true);
-      if (left) guests.get(id)?.close();
+      if (left) guests.get(id)?.close(false);
       guests.delete(id);
     };
     signaling.onClose = reconnect;
@@ -117,7 +132,7 @@ function startHosting<I, E, C, H>(
     if (closed) return;
     setTimeout(async () => {
       try {
-        const next = await joinSignaling(address, 'host', key);
+        const next = await introduce('host', key, false);
         if (closed) return next.close(true);
         signaling = next;
         listen();
@@ -148,6 +163,7 @@ function startHosting<I, E, C, H>(
       return own;
     },
     close() {
+      for (const guest of guests.values()) guest.close(true);
       stop();
       signaling.close(true);
     },
@@ -157,11 +173,4 @@ function startHosting<I, E, C, H>(
 /** A malformed or outdated signal only means that this one connection will not open. */
 function ignoreBadSignals(result: Promise<void>): void {
   result.catch((error: unknown) => console.warn('Ignored a signal:', error));
-}
-
-/** Unlike `crypto.randomUUID`, this also works on pages without HTTPS. */
-function randomToken(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
 }

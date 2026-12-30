@@ -25,7 +25,25 @@ export interface Signaling {
   onClose: ((error: Error) => void) | null;
 }
 
-/** Rejects with GameOverError if the room cannot be joined at all. */
+/**
+ * Joins the signaling of a room; see SignalClientMessage for what `as` and `key` mean. Rejects with
+ * GameOverError if the room cannot be joined at all, and as `host` with RoomTakenError.
+ * `hostLeft`: the previous host said farewell to this player.
+ */
+export type Introduce = (
+  as: 'any' | 'host' | 'guest',
+  key: string,
+  hostLeft: boolean,
+) => Promise<Signaling>;
+
+/** Unlike `crypto.randomUUID`, this also works on pages without HTTPS. */
+export function randomId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+/** Introduces players over a @peer/server. */
 export async function joinSignaling(
   address: RoomAddress,
   as: 'any' | 'host' | 'guest',

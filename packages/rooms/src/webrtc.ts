@@ -2,6 +2,9 @@ import type { Transport } from '@peer/net';
 import type { Signal } from './introduction.ts';
 import type { IceServer } from './signaling.ts';
 
+/** The only text that travels; everything of the game is binary. */
+const FAREWELL = 'farewell';
+
 /**
  * One WebRTC connection with two data channels: one that never loses anything, and one that
  * never waits. Both sides create the channels with fixed ids, so neither has to announce them.
@@ -10,6 +13,8 @@ export class RtcTransport implements Transport {
   readonly ordered = false;
   onPacket: Transport['onPacket'] = null;
   onClose: Transport['onClose'] = null;
+  /** The other side left for good. `onClose` follows. */
+  onFarewell: (() => void) | null = null;
   /** Resolves once both channels are open; rejects if the connection fails first. */
   readonly ready: Promise<void>;
   readonly #connection: RTCPeerConnection;
@@ -42,6 +47,10 @@ export class RtcTransport implements Transport {
         channel.binaryType = 'arraybuffer';
         channel.onmessage = ({ data }) => {
           if (data instanceof ArrayBuffer) this.onPacket?.(new Uint8Array(data));
+          else if (data === FAREWELL) {
+            this.onFarewell?.();
+            this.#lost(true);
+          }
         };
         channel.onopen = () => {
           if (channels.every(({ readyState }) => readyState === 'open')) resolve();
@@ -81,8 +90,9 @@ export class RtcTransport implements Transport {
     if (channel.readyState === 'open') channel.send(packet);
   }
 
-  close(): void {
+  close(leaving: boolean): void {
     this.#closed = true;
+    if (leaving && this.#reliable.readyState === 'open') this.#reliable.send(FAREWELL);
     this.#reliable.close(); // sends what is still waiting, such as the reason
     this.#fast.close();
     setTimeout(() => this.#connection.close(), 500);
@@ -93,10 +103,10 @@ export class RtcTransport implements Transport {
     if (description) this.#sendSignal({ description: description.toJSON() });
   }
 
-  #lost(): void {
+  #lost(left = false): void {
     if (this.#closed) return;
     this.#closed = true;
     this.#connection.close();
-    this.onClose?.(false);
+    this.onClose?.(left);
   }
 }

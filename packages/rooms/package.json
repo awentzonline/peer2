@@ -9,5 +9,9 @@
   },
   "dependencies": {
     "@peer/net": "*"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "ws": "^8.23.4"
   }
 }

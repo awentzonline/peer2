@@ -7,7 +7,9 @@ import {
   type Transport,
   withConditions,
 } from '@peer/net';
+import { joinSignaling } from './introduction.ts';
 import { createP2PConnector } from './p2p.ts';
+import { introduceOverPeerJs, type PeerJsAddress } from './peerjs.ts';
 import { now, startTicker } from './ticker.ts';
 import { connectToServer, type RoomAddress } from './websocket.ts';
 
@@ -29,6 +31,8 @@ export interface JoinOptions<HostMessage> {
   room: string;
   /** WebSocket origin of the server, such as wss://example.com. Default: that of the page. */
   server?: string | undefined;
+  /** Introduces p2p players over a PeerJS server, such as the public one, instead of `server`. */
+  peerjs?: PeerJsAddress | undefined;
   /** Imitates a bad network. */
   conditions?: NetworkConditions | undefined;
   onStatus(status: ClientStatus): void;
@@ -46,12 +50,15 @@ export function joinRoom<Input, Entity, ClientMessage, HostMessage>(
   hosted: HostedGame<Input, Entity, ClientMessage, HostMessage>,
   options: JoinOptions<HostMessage>,
 ): Session<Input, Entity, ClientMessage, HostMessage> {
-  const { mode, room, conditions } = options;
+  const { mode, room, peerjs, conditions } = options;
   const server = options.server || location.origin.replace(/^http/, 'ws');
   const address: RoomAddress = { server, room };
   const connector: Connector<Entity> =
     mode === 'p2p'
-      ? createP2PConnector(hosted, address)
+      ? createP2PConnector(
+          hosted,
+          peerjs ? introduceOverPeerJs(peerjs, room) : (as, key) => joinSignaling(address, as, key),
+        )
       : { connect: () => connectToServer(address), describe: () => 'Connected to server' };
 
   const connect = async (handover: Handover<Entity> | undefined) => {
