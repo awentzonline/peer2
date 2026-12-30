@@ -1,14 +1,14 @@
 import { defineConfig } from '@playwright/test';
 
 // Separate ports from `npm run dev`, so tests never attach to a running dev server.
-const CLIENT_PORT = 5275;
-const SERVER_PORT = 8889;
+// All games share them, so that only one suite can run at a time: together they are too slow to pass.
+const CLIENT_PORT = 5273;
+const SERVER_PORT = 8887;
 
 export default defineConfig({
   testDir: 'e2e',
-  fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  workers: 2,
+  workers: 1, // each test loads the game twice, and four at once take too long
   expect: { timeout: 10_000 }, // a busy computer takes a while to load the game
   use: {
     // WebGL is rendered in software here: a small canvas keeps the CPU free for the test itself.

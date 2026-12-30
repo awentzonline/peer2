@@ -30,6 +30,9 @@ With `STYLE=realistic` in front they are realistic, and with `DETAIL=full` as fi
 
 One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
 
+The e2e suites of the games run one after another. They share their ports, so a second one started at the same
+time refuses to run: together they are too slow and fail. The tests of Trailblazer also run one by one.
+
 ## Layout
 
 `packages` is the reusable part and knows no game; the linter rejects imports from `games` there.
@@ -153,11 +156,11 @@ dataclass, and turns up in the designer by itself.
 `.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files
 through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes it p2p only, introduced by the
 public PeerJS server. To try that, which needs the internet:
-`VITE_PEERJS_URL='wss://0.peerjs.com/peerjs?key=peerjs' npm run test:e2e -w @game/trailblazer -- -g p2p --workers=1`.
+`VITE_PEERJS_URL='wss://0.peerjs.com/peerjs?key=peerjs' npm run test:e2e -w @game/trailblazer -- -g p2p`.
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
-each game: add it to `typecheck`, `build` and `test:e2e`, with ports of its own in
+each game: add it to `typecheck`, `build` and `test:e2e`, with the same ports as the others in
 `playwright.config.ts`.
 
 `NetHost` is the central idea: the same class is the authority in the Node process

@@ -1,8 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
 // Separate ports from `npm run dev`, so tests never attach to a running dev server.
-const CLIENT_PORT = 5274;
-const SERVER_PORT = 8888;
+// All games share them, so that only one suite can run at a time: together they are too slow to pass.
+const CLIENT_PORT = 5273;
+const SERVER_PORT = 8887;
 
 export default defineConfig({
   testDir: 'e2e',
