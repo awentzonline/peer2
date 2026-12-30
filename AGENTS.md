@@ -129,6 +129,11 @@ dataclass, and turns up in the designer by itself.
   with the same foot, as changing between them goes on from the same moment of the step (`inStep`).
 - `cough.wav`, `retch.wav`, `squits.wav` and `burp.wav` are recordings, cut to match `BARKS`, `HEAVES` and
   `BURSTS`; `assets/SOUNDS.md` has their sources. `npm run assets:trailblazer` does not make them.
+- The covered wagon is `assets/wagon.py`, made with `tools/blender/craft.py`: planks, turned wood, hoops, ropes
+  and cloth that share one painted texture, with soft shadows and dust baked into the colours. Its size has to
+  match `WAGON_PARTS` in `solid.ts`; a test compares them. `wagon-view.ts` puts the parts together: `gear`, with
+  the yoke, stays with the oxen, while the bed tilts when a rear wheel comes off. The material `Paint` gets
+  another colour for each `slot`. The yoke lies where the necks are in the clips of the ox.
 - Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
 - Shots hit what is drawn: `aim.ts` asks the models (`AnimatedModel.hit`) what is in the cross hairs, down to
   the bone, and sends that along as `target` and `wound`. `shoot` in `harm.ts` only checks that it can be true,

@@ -16,6 +16,7 @@ const files = {
   ox: asset.model(media('ox.glb')),
 
   props: asset.model(media('props.glb')),
+  wagon: asset.model(media('wagon.glb')),
   gore: asset.model(media('gore.glb')),
   scenery: asset.model(media('scenery.glb')),
 

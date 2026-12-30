@@ -251,13 +251,19 @@ export class GameView implements View {
       case 'wagon': {
         let wagon = this.#wagons.get(id);
         if (!wagon) {
-          wagon = new WagonView(this.#assets);
+          wagon = new WagonView(this.#assets, entity.slot);
           this.#wagons.set(id, wagon);
           this.scene.add(wagon.object);
         }
         wagon.update(entity, this.#heightAt, delta);
         if (entity.broken) this.#mark('broken', entity, 3.4);
-        if (last?.kind === 'wagon' && entity.broken && !last.broken) this.#play('thump', entity, 1);
+        if (last?.kind === 'wagon' && entity.broken && !last.broken) {
+          this.#play('thump', entity, 1);
+          this.#dust.burst({
+            ...{ at: wagon.corner, color: '#a8906c', count: 16, size: 1.1, life: 1.6 },
+            ...{ speed: 1.3, gravity: -0.15 },
+          });
+        }
         if (Math.random() < delta * 0.012) this.#play('moo', entity, 0.35);
         break;
       }

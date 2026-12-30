@@ -4,68 +4,16 @@ import os
 import random
 import sys
 
-from modeling import Model, export, reset, sheet
+from modeling import Model, export, reset
 
 OUT = sys.argv[sys.argv.index("--") + 1]
-WOOD, DARK, PALE, IRON = "#8a6238", "#4f3621", "#b89468", "#5c6066"
+WOOD, DARK, PALE = "#8a6238", "#4f3621", "#b89468"
 CANVAS, STONE = "#ece2ca", "#8d877c"
 random.seed(1848)
 
 
-def wheel(name, radius):
-    """Turns around the origin, along x."""
-    m = Model(name)
-    for i in range(14):
-        a = (i + 0.5) / 14 * 2 * math.pi
-        size = (0.09, radius * 0.47, 0.09)
-        at = (0, math.sin(a) * radius, -math.cos(a) * radius)
-        m.box(size, at, DARK, turn=(math.degrees(a), 0, 0), bevel=0)
-        m.box((0.1, radius * 0.48, 0.02), [v * 1.07 for v in at], IRON, turn=(math.degrees(a), 0, 0), bevel=0)
-    for i in range(6):
-        m.box((0.05, 0.05, radius * 1.9), (0, 0, 0), WOOD, turn=(i * 30, 0, 0), bevel=0)
-    m.tube(0.12, 0.2, (0, 0, 0), DARK, turn=(0, 90, 0), sides=8)
-    m.build()
-
-
 def props():
     reset()
-    wagon = Model("wagon")  # without wheels; the oxen go in front, at negative y
-    wagon.box((1.3, 3.3, 0.1), (0, 0, 0.95), WOOD, bevel=0)
-    for x in (0.64, -0.64):
-        wagon.box((0.07, 3.4, 0.55), (x, 0, 1.2), "#4d7285", bevel=0.01)
-        wagon.box((0.09, 3.4, 0.06), (x, 0, 1.49), PALE, bevel=0)
-    for y in (1.68, -1.68):
-        wagon.box((1.3, 0.07, 0.6), (0, y, 1.22), "#4d7285", bevel=0.01)
-    for y in (1.05, -1.1):
-        wagon.box((1.75, 0.12, 0.12), (0, y, 0.68 if y > 0 else 0.55), DARK, bevel=0)
-    wagon.box((0.1, 3.4, 0.1), (0, -3.1, 0.72), PALE, bevel=0)  # the tongue
-    # The yoke lies on the necks of the oxen, with a bow around each.
-    wagon.box((1.6, 0.13, 0.12), (0, -4.36, 1.54), WOOD)
-    wagon.box((0.06, 0.06, 0.8), (0, -4.36, 1.12), PALE, bevel=0)
-    for x in (0.52, -0.52):
-        for side in (0.22, -0.22):
-            wagon.box((0.035, 0.035, 0.62), (x + side, -4.36, 1.24), PALE, bevel=0)
-        wagon.box((0.475, 0.035, 0.035), (x, -4.36, 0.93), PALE, bevel=0)
-    wagon.box((1.0, 0.36, 0.06), (0, -1.25, 1.62), WOOD, bevel=0.01)
-    rows = []
-    for i in range(9):  # the bonnet, sagging between its hoops, open at both ends
-        t = i / 8
-        y = -1.75 + 3.5 * t
-        flare = 1 + 0.1 * abs(2 * t - 1) ** 3
-        sag = 0.045 if i % 2 else 0
-        rows.append([
-            (0.72 * math.cos(a) * flare, y + (2 * t - 1) * 0.22 * math.sin(a), 1.5 + (1.28 - sag) * math.sin(a) ** 0.8 * flare)
-            for a in [j / 10 * math.pi for j in range(11)]
-        ])  # fmt: skip
-    sheet(wagon, rows, CANVAS)
-    sheet(wagon, [[(x * 0.96, y, 1.5 + (z - 1.5) * 0.96) for x, y, z in reversed(row)] for row in rows], "#b8ab8c")
-    wagon.tube(0.2, 0.5, (0.86, 0.35, 1.05), WOOD, sides=9)  # the water barrel
-    for z in (0.9, 1.2):
-        wagon.tube(0.21, 0.05, (0.86, 0.35, z), IRON, sides=9)
-    wagon.build()
-    wheel("wheel_front", 0.52)
-    wheel("wheel_rear", 0.68)
-
     fire = Model("campfire")
     for i in range(9):
         a = i / 9 * 2 * math.pi

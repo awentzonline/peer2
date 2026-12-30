@@ -4,6 +4,7 @@ import { Box3, type Mesh, Quaternion, Ray, SkinnedMesh, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import cast from '../../../assets/cast.json' with { type: 'json' };
 import {
+  bulletReach,
   FORTS,
   fortAt,
   groundHeight,
@@ -20,7 +21,7 @@ const crowd = (kind: string, count: number) =>
   Array.from({ length: count }, (_, i) => `people/${kind}_${i}`);
 const PEOPLE = [...crowd('pioneer', PARTY.length), ...crowd('scout', 6), ...crowd('bandit', 3)];
 const BEASTS = ['bison', 'deer', 'rabbit', 'wolf', 'bear', 'ox'];
-const names = [...PEOPLE, ...BEASTS, 'snake', 'people/moves', 'props', 'scenery', 'gore'];
+const names = [...PEOPLE, ...BEASTS, 'snake', 'people/moves', 'props', 'wagon', 'scenery', 'gore'];
 let models: Record<string, AssetTypes['model']>;
 
 beforeAll(async () => {
@@ -217,10 +218,51 @@ test('the walls of a fort are where the rules have them', () => {
   );
 });
 
+test('the wagon stops the bullets that would hit it, and no others', () => {
+  const box = new Box3().setFromObject(getPart(model('wagon'), 'wagon'));
+  const land = landOf(1);
+  const wagon = {
+    kind: 'wagon',
+    x: 30,
+    z: 0,
+    yaw: 0,
+    slot: 0,
+    health: 100,
+    broken: false,
+  } as const;
+  const ground = groundHeight(land, wagon.x, wagon.z);
+  // From the side, at a place and a height of the wagon.
+  const isStopped = (along: number, height: number) =>
+    bulletReach(
+      ...([land, [wagon]] as const),
+      { x: wagon.x + 5, y: ground + height, z: wagon.z + along },
+      ...([{ x: -1, y: 0, z: 0 }, 10] as const),
+    ) < 10;
+  expect(isStopped(0, box.max.y - 0.12)).toBe(true);
+  expect(isStopped(0, box.max.y + 0.12)).toBe(false);
+  for (const end of [box.min.z, box.max.z]) {
+    expect(isStopped(end - Math.sign(end) * 0.15, 2)).toBe(true);
+  }
+  expect(isStopped(box.min.z - 0.15, 2)).toBe(false);
+  for (const side of [-box.min.x, box.max.x]) expect(Math.abs(side - 0.95)).toBeLessThan(0.15);
+});
+
+test('wheels stand on the ground, and turn around their middle', () => {
+  for (const [name, radius] of [
+    ['wheel_front', 0.52],
+    ['wheel_rear', 0.68],
+  ] as const) {
+    const { min, max } = new Box3().setFromObject(getPart(model('wagon'), name));
+    for (const reach of [-min.y, max.y, -min.z, max.z]) expect(reach).toBeCloseTo(radius, 1);
+  }
+});
+
 test('the props and the scenery are complete', () => {
   const bits = ['stump', 'guts', 'gut_rope', 'eyeball', 'bone', 'ribs', 'brain', 'chunk', 'steak'];
   for (const name of [...bits, 'heart', 'tooth', 'carrot']) getPart(model('gore'), name);
-  const props = ['wagon', 'wheel_front', 'wheel_rear', 'campfire', 'flag', 'sign_good', 'sign_bad'];
+  const parts = ['wagon', 'gear', 'wheel_front', 'wheel_rear', 'wheel_broken'];
+  for (const name of parts) getPart(model('wagon'), name);
+  const props = ['campfire', 'flag', 'sign_good', 'sign_bad'];
   const small = ['crate', 'medicine', 'grave', 'remains', 'rifle', 'knife', 'meat'];
   for (const name of [...props, ...small]) getPart(model('props'), name);
   const plants = [
