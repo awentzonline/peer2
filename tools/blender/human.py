@@ -242,6 +242,13 @@ def belly_of(human):
     return 0.145 - slim + 0.1 * human.fat, 0.1 + 0.24 * human.fat**1.5
 
 
+def neck_of(human):
+    """Its radius."""
+    if human.style == "realistic":
+        return 0.045 - 0.006 * bool(human.skirt or human.bust) + 0.014 * human.muscle + 0.013 * human.fat
+    return 0.052 + 0.016 * human.muscle + 0.014 * human.fat
+
+
 def flushed(skin, amount):
     """Skin with more blood in it. What is red on pale skin is hardly warmer on dark skin."""
     light = sum(int(skin[i : i + 2], 16) for i in (1, 3, 5)) / 765
@@ -420,7 +427,7 @@ def torso(skin, h, rng):
             z = 1.27 + i * 0.03
             skin.tube([surface(z, -0.12, 0.007), surface(z + 0.018, 0.12, 0.007)], [0.003, 0.003], "#e0cfa4", shares(z), 4)
     real = h.style == "realistic"
-    neck = 0.045 - 0.006 * bool(h.skirt or h.bust) + 0.014 * h.muscle + 0.013 * h.fat if real else 0.052 + 0.016 * h.muscle + 0.014 * h.fat
+    neck = neck_of(h)
     if h.scarf:
         rings = [(1.375, 0.135), (1.4, 0.128), (1.425, 0.112), (1.45, 0.095), (1.47, neck + 0.018), (1.462, neck + 0.004)]
         rows = [[skin.point((math.sin(a) * r * (1 + 0.05 * math.sin(i * 2.1 + j)), 0.008 - math.cos(a) * r * 0.95, z), {"chest": 1})
@@ -453,14 +460,16 @@ def torso(skin, h, rng):
         skin.grid(rows, tone, closed=False)
         if h.skirt:
             skin.ball((0, -neck - 0.028, 1.435), (0.014, 0.008, 0.017), "#c9a24a", {"chest": 1}, 8, 4)
-    # A real neck leans forwards, from below the back of the head.
-    skin.loft([((0, 0.012 + (0.012 if real else -0.006 * (z > 1.5)), z), (neck * f, 0, 0), (0, neck * f, 0), w) for z, f, w in (
+    if real:
+        # The neck is part of the head. See `portrait.neck`.
+        return
+    skin.loft([((0, 0.012 - 0.006 * (z > 1.5), z), (neck * f, 0, 0), (0, neck * f, 0), w) for z, f, w in (
         (1.39, 1.25, {"chest": 1}), (1.42, 1.1, {"chest": 0.6, "neck": 0.4}), (1.45, 1.0, {"neck": 1}), (1.48, 0.98, mix("neck", "head", 0.3)),
-        (1.51, 1.0, mix("neck", "head", 0.75)), (1.56, 0.9 if real else 1.05, {"head": 1}),
+        (1.51, 1.0, mix("neck", "head", 0.75)), (1.56, 1.05, {"head": 1}),
     )], h.skin, 14)  # fmt: skip
     if h.beard != "none" or h.fat < 0.4:
         # An Adam's apple. Only on those who are not too soft for one.
-        if not h.skirt and not h.bust and h.style == "cartoon":
+        if not h.skirt and not h.bust:
             skin.ball((0, 0.01 - neck * 0.97, 1.485), (0.012, 0.012, 0.014), h.skin, {"neck": 1}, 6, 4)
 
 
@@ -1078,7 +1087,7 @@ def build(human, name="Human", detail="game"):
         leg(skin, human, side, x, rng)
     skin.about, skin.scale, skin.stretch = Vector(HEAD_PIVOT), head_size(human), stretch_of(human)
     if human.style == "realistic":
-        portrait.draw(skin, human, rng, detail)
+        portrait.draw(skin, human, rng, detail, neck_of(human))
         hair_tail(skin, human, [rng.random() for _ in range(COLUMNS)], [shade(human.hair_color, 0.82 + 0.36 * rng.random()) for _ in range(COLUMNS)])
     else:
         head(skin, human, rng)

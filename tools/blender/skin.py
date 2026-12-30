@@ -28,6 +28,7 @@ class Skin:
         self.sheets = []
         """Open surfaces and the way that their outer side looks, which cannot be found out by itself."""
         self.pixels = self.plain = None
+        self.around = 1.0
         self.places = {}
         self.normals = {}
         """For points of surfaces that are known exactly: the way they look, and how much that counts."""
@@ -42,10 +43,11 @@ class Skin:
                 vert[self.weights][self.bones.index(bone)] = weight / total
         return vert
 
-    def paint(self, pixels, plain):
+    def paint(self, pixels, plain, around=1.0):
         """Gives the model a texture, which multiplies its colours: rows of (red, green, blue) from 0 to
-        1, from the bottom up. Points are where `places` says, or else at `plain`, which is white."""
-        self.pixels, self.plain = pixels, plain
+        1, from the bottom up. Points are where `places` says, or else at `plain`, which is white.
+        The first `around` of its width goes all around something, so that its edges meet."""
+        self.pixels, self.plain, self.around = pixels, plain, around
 
     def face(self, corners, color, smooth=True):
         """`color` is one for the face, or a dict from point to colour, which blends."""
@@ -163,8 +165,12 @@ class Skin:
         if self.pixels is not None:
             layer = self.mesh.loops.layers.uv.new("UVMap")
             for face in self.mesh.faces:
-                for loop in face.loops:
-                    loop[layer].uv = self.places.get(loop.vert, self.plain)
+                spots = [self.places.get(loop.vert, self.plain) for loop in face.loops]
+                if max(u for u, _ in spots) - min(u for u, _ in spots) > 0.6 * self.around and max(u for u, _ in spots) <= self.around:
+                    # Where the edges meet, or the whole picture would be on this face.
+                    spots = [(self.around - u if u < 0.5 * self.around else u, v) for u, v in spots]
+                for loop, spot in zip(face.loops, spots):
+                    loop[layer].uv = spot
         data = bpy.data.meshes.new(name)
         normals = []
         if self.normals:

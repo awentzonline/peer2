@@ -23,11 +23,13 @@ AXIS, AXIS_Z = 0.0123, 1.69
 EYE = (3.2, 7.05, 11.6)
 """The middle of the left eyeball. The bones of eyes and lids turn around this height and depth."""
 BALL = 1.35
+NECK_STEPS = (0.15, 0.38, 0.68, 1)
 CLOSED = math.radians(62)
 """How far the clips turn the lids to close an eye."""
 MOUTH = 5.3
 TOP = 22.92
-LOWEST = -1.0
+LOWEST = -5.0
+"""Where the texture ends. Below the jaw it shows the neck."""
 GAZE = {"eyes": 0.3, "head": 0.7}
 """Clips let eyes pop out of the head, which suits caricatures. Here they only bulge."""
 # The texture: skin on the left, locks of hair on the right, and a white strip on top.
@@ -68,13 +70,13 @@ DETAILS = {
         80, [5.3, 5.45, 5.65, 5.9, 6.2, 6.5, 6.8, 7.1, 7.35, 7.6, 7.85, 8.1, 8.35, 8.6, 8.9, 9.25, 9.7, 10.2, 10.7, 11.2, 11.7, 12.2, 12.7, 13.2, 13.8, 14.6,
              15.5, 16.5, 17.6, 18.8, 20, 21, 21.8, 22.5, TOP],
         [0, 0.07, 0.18, 0.31, 0.45, 0.59, 0.72, 0.83, 0.92, 1],
-        ball=26, lids=32, ears=24, shell=64, locks=1000, points=4, moustache=230, beard=850, wide=1.7, ribbons=True),
+        ball=26, lids=32, ears=26, shell=64, locks=1000, points=4, moustache=230, beard=850, wide=1.7, ribbons=True),
     # For close-ups: two to three times as many triangles.
     "full": Detail(
         112, [5.3, 5.45, 5.65, 5.9, 6.2, 6.5, 6.8, 7.1, 7.35, 7.6, 7.85, 8.1, 8.35, 8.6, 8.9, 9.25, 9.7, 10.2, 10.7, 11.2, 11.7, 12.2, 12.7, 13.2, 13.7, 14.3,
               15, 15.7, 16.5, 17.3, 18.2, 19, 19.8, 20.6, 21.3, 21.9, 22.4, 22.75, TOP],
         [0, 0.06, 0.14, 0.24, 0.35, 0.46, 0.57, 0.68, 0.77, 0.85, 0.92, 0.97, 1],
-        ball=40, lids=44, ears=36, shell=88, locks=1500, points=5, moustache=330, beard=2300, wide=1.0, ribbons=False),
+        ball=40, lids=44, ears=44, shell=88, locks=1500, points=5, moustache=330, beard=2300, wide=1.0, ribbons=False),
 }
 # fmt: on
 
@@ -264,12 +266,15 @@ def hairs(picture, face, dice, roots, ways, long, color, strength, bend=0.0):
     size = (long * dice.uniform(0.6, 1.2, count))[:, None] / 25
     x = roots[:, :1] + np.cumsum(np.cos(turn) * size, axis=1)
     z = roots[:, 1:] + np.cumsum(np.sin(turn) * size, axis=1)
-    u, v = spot(face.angle(x, z), z)
+    around = face.angle(x, z)
+    u, v = spot(around, z)
     high, wide, _ = picture.shape
     i = np.clip((u * PIXELS * 2).astype(int), 0, 2 * wide - 1)
     j = np.clip((v * PIXELS * 2).astype(int), 0, 2 * high - 1)
     tones = color * dice.uniform(0.6, 1.35, (count, 1, 1))
     cover = (strength * (1 - 0.75 * steps**2) * dice.uniform(0.6, 1, (count, 1)))[:, :, None]
+    # Nothing beyond the side of the head, where all points would be in one line.
+    cover = cover * (np.abs(around) < 1.5)[:, :, None]
     layer = np.zeros((2 * high, 2 * wide, 4), np.float32)
     layer[j, i, :3] = np.clip(tones, 0, 1) * cover
     layer[j, i, 3:] = cover
@@ -356,11 +361,12 @@ def painted(h, face, dice):
     if h.hair != "none":
         bald = smooth((17.4 - z) / 2.6) if h.hair == "fringe" else 1
         tint(dye * 0.75 + color * 0.1, 0.94 * smooth(scalp_cover(a, z) / 0.7 + 0.25 * cloudy(dice, shape, (60, 200))) * bald)
-    area = beard_cover(face, x, z, a)
+    area = stubble_cover(face, x, z, a)
     if h.beard in ("stubble", "full", "long"):
         tint(color * 0.45 + dye * 0.4, (0.42 if h.beard == "stubble" else 0.5) * area)
-        roots = np.column_stack([dice.uniform(-6.5, 6.5, 9000), dice.uniform(0, 8.5, 9000)])
-        roots = roots[beard_cover(face, roots[:, 0], roots[:, 1], face.angle(roots[:, 0], roots[:, 1])) > dice.uniform(0, 1, 9000)]
+        roots = np.column_stack([dice.uniform(-6.5, 6.5, 12000), dice.uniform(-2.8, 8.5, 12000)])
+        grown = stubble_cover(face, roots[:, 0], roots[:, 1], face.angle(roots[:, 0], roots[:, 1]))
+        roots = roots[grown > dice.uniform(0, 1, 12000)]
         ways = np.column_stack([roots[:, 0] * 0.12, -np.ones(len(roots))])
         hairs(tone, face, dice, roots, ways, 0.22 if h.beard == "stubble" else 0.5, dye * 0.8, 0.75)
     elif not h.skirt and not h.bust:
@@ -377,6 +383,13 @@ def painted(h, face, dice):
         ways = np.column_stack([side * np.cos(lean), np.sin(lean)])
         roots = np.column_stack([side * px, pz + dice.normal(0, 0.42, count) * thick])
         hairs(tone, face, dice, roots, ways, 0.62, dye * 0.62, 0.9, side * -0.2)
+
+    # Both edges meet at the back of the head.
+    seam = 60
+    fade = (0.5 * (1 - smooth(np.arange(seam) / seam)))[None, :, None]
+    left, right = tone[:, :seam].copy(), tone[:, ::-1][:, :seam].copy()
+    tone[:, :seam] = left + (right - left) * fade
+    tone[:, ::-1][:, :seam] = right + (left - right) * fade
 
     # Locks of hair: streaks along v, which the colour of the points dyes.
     out = np.ones((PIXELS, PIXELS, 3))
@@ -406,6 +419,12 @@ def beard_cover(face, x, z, a):
     return cover * (1 - smooth(lips * 4)) * (1 - 0.8 * hill(ax - 1.5, 0.5) * hill(z - 3.6, 0.5))
 
 
+def stubble_cover(face, x, z, a):
+    """The same for what is painted, which thins out on the neck."""
+    side = 1.62 - 0.9 * smooth((3.2 - z) / 5)
+    return beard_cover(face, x, z, a) * smooth((z + 3) / 3.5) * smooth((side - np.abs(a)) / 0.4)
+
+
 def hairline(a):
     return np.interp(np.abs(a), [p[0] for p in HAIRLINE], [p[1] for p in HAIRLINE])
 
@@ -418,7 +437,7 @@ def scalp_cover(a, z):
 # ---- Shape ----
 
 
-def head(skin, h, face):
+def head(skin, h, face, thick):
     columns, upper, lower = face.detail[:3]
     half = columns // 2
     a = warp(np.arange(-half, half) / half)
@@ -438,7 +457,8 @@ def head(skin, h, face):
     share = jaw_share(face, x, z, aa)
     # The lower lip, the upper one, and between them the corner that both share.
     share[split + 1] = 0
-    share[split] = np.where(mouth[split], share[split], 0.5 * share[split])
+    both = (jaw_share(face, x[split], MOUTH + up, a) for up in (-0.001, 0.001))
+    share[split] = np.where(mouth[split], share[split], 0.5 * sum(both))
     pu, pv = spot(aa, z)
 
     def point(j, i, px, pf, pz, part):
@@ -456,12 +476,7 @@ def head(skin, h, face):
     # Two parts, or the mouth would be sewn up.
     skin.grid(points[: split + 1], "#ffffff")
     skin.grid(points[split + 1 :], "#ffffff", caps=(False, True))
-    # Below the jaw, into the neck.
-    under = [points[0]]
-    for inwards, down in ((0.93, -0.25), (0.8, -0.35), (0.62, -0.2), (0.45, 0.4)):
-        under.append([point(0, i, x[0, i] * inwards, f[0, i] * inwards - 0.3 * (1 - inwards), z[0, i] + down, share[0, i] * inwards**2)
-                      for i in range(columns)])  # fmt: skip
-    skin.grid(under[::-1], "#ffffff")
+    neck(skin, face, points[0], points[1], a, share[0], thick)
     # The lips turn inwards.
     for j, up in ((split, -1), (split + 1, 1)):
         within = [i for i in range(columns) if mouth[j, i]]
@@ -472,13 +487,69 @@ def head(skin, h, face):
         skin.grid(rows, "#b08080", closed=False)
 
 
+def neck_weights(z):
+    """The bones that the neck follows at a height of the body."""
+    if z < 1.45:
+        return mix("chest", "neck", (z - 1.4) / 0.05)
+    return mix("neck", "head", (z - 1.46) / 0.066)
+
+
+def neck(skin, face, edge, above, angles, share, thick):
+    """Goes on from the lower edge of the head, below the chin and down into the collar, with the same
+    points and texture, so that there is no seam. `above` is the row over that edge. A neck is as big
+    whatever the size of the head: this is in the space of the body, and `thick` its radius."""
+    space = skin.about, skin.scale, skin.stretch
+    skin.about, skin.scale, skin.stretch = Vector((0, 0, 0)), 1.0, 1.0
+    # It leans forwards, from below the back of the head, and thick ones do not stick out there.
+    middle = min(0.024, 0.076 - thick)
+
+    def centre(z):
+        """The collar is further in front."""
+        return 0.012 + (middle - 0.012) * min(1, max(0, (z - 1.47) / 0.03))
+
+    columns = []
+    for vert, over, a, jaw in zip(edge, above, angles.tolist(), share.tolist()):
+        start, ahead = vert.co.copy(), float(smooth((math.cos(a) + 0.35) / 0.9))
+
+        def around(z, wide=1.0, a=a):
+            return Vector((math.sin(a) * thick * wide, centre(z) - math.cos(a) * thick * wide, z))
+
+        # Not wider than the head where it begins, or it would have a ledge.
+        slim = min(1, 0.97 * math.hypot(start.x, start.y - middle) / thick)
+        end = around(start.z - 0.03 + 0.012 * ahead, slim)
+        far = (end - start).length
+        # The jaw has an edge in front; behind, the head runs straight on into the neck.
+        inwards = Vector((end.x - start.x, end.y - start.y, -0.12 * far)).normalized()
+        way = (start - over.co).normalized().lerp(inwards, 0.75 * ahead).normalized()
+        one, two = start + way * 0.4 * far, end + Vector((0, 0, 0.3 * far))
+        path = [start * (1 - t) ** 3 + one * 3 * t * (1 - t) ** 2 + two * 3 * t * t * (1 - t) + end * t**3 for t in NECK_STEPS]
+        # Its end is inside the shirt.
+        path += [around(end.z + (1.45 - end.z) * 0.5, (1 + slim) / 2), around(1.45), around(1.405, 0.75)]
+        long = np.cumsum([(q - p).length for p, q in zip([start, *path], path)])
+        top = float(face.jawline(a))
+        column = []
+        for i, (p, down) in enumerate(zip(path, (long / long[-1]).tolist())):
+            own = float(smooth((i + 1) / len(NECK_STEPS)))
+            weights = {bone: part * own for bone, part in neck_weights(p.z).items()}
+            for bone, part in mix("head", "jaw", jaw).items():
+                weights[bone] = weights.get(bone, 0) + part * (1 - own)
+            made = skin.point(p, weights)
+            u, v = spot(a, top + (LOWEST + 0.1 - top) * down)
+            skin.places[made] = (float(u), float(v))
+            column.append(made)
+        columns.append(column)
+    skin.grid([*[list(row) for row in zip(*columns)][::-1], edge], "#ffffff")
+    skin.about, skin.scale, skin.stretch = space
+
+
 def jaw_share(face, x, z, a):
     """How much of a point belongs to the lower jaw."""
     front = np.clip(np.clip(np.cos(a * 0.82), 0, 1) ** 0.7 * 1.25, 0, 1)
     soft = 1 - smooth((z - 3.4) / 5)
     hard = np.where(z < MOUTH + 1e-6, 1.0, 0.0)
     away = smooth((np.abs(x) - face.mouth) / 1.3)
-    return front * (hard * (1 - away) + soft * away) * (np.cos(a) > 0)
+    # It ends gently below the ears, or the skin would fold there when the mouth opens.
+    return front * (hard * (1 - away) + soft * away) * smooth((1.8 - np.abs(a)) / 0.8)
 
 
 def inside_mouth(skin, h, face, rng):
@@ -607,33 +678,93 @@ def lashes(skin, h, face, rng, side, margin):
         strand(skin, face, path, 0.028 * unit, color, {"lids": 0.9, "head": 0.1} if upper else {"head": 1}, placed=True)
 
 
+# An ear from the side, half as high as one: how far behind the middle, and how far above it.
+# fmt: off
+EAR = [(-0.4, 0.12), (-0.42, 0.42), (-0.4, 0.68), (-0.25, 0.9), (0, 1), (0.29, 0.94), (0.51, 0.72), (0.6, 0.4), (0.55, 0.06), (0.42, -0.29), (0.27, -0.6),
+       (0.13, -0.88), (-0.1, -1), (-0.29, -0.86), (-0.35, -0.6), (-0.39, -0.36), (-0.43, -0.12)]
+HELIX = [(-0.12, 0.03), (-0.3, 0.14), (-0.36, 0.42), (-0.33, 0.65), (-0.2, 0.82), (0.01, 0.9), (0.26, 0.84), (0.44, 0.65), (0.51, 0.38), (0.46, 0.06),
+         (0.35, -0.25), (0.23, -0.52)]
+"""The rolled rim, which begins in the bowl."""
+# fmt: on
+ANTIHELIX = [(-0.04, -0.5), (0.1, -0.44), (0.21, -0.24), (0.25, 0.04), (0.21, 0.3), (0.08, 0.6)]
+"""The fold around the bowl, up from the notch below it."""
+BRANCH = [(0.21, 0.3), (0.05, 0.42), (-0.2, 0.46)]
+EAR_MIDDLE = (-0.03, -0.08)
+
+
+def near(p, q, line):
+    """How far points are from a line, and where on it that is, from 0 to 1."""
+    best, where = np.full(p.shape, 9.0), np.zeros(p.shape)
+    for i, ((x0, y0), (x1, y1)) in enumerate(zip(line, line[1:])):
+        dx, dy = x1 - x0, y1 - y0
+        t = np.clip(((p - x0) * dx + (q - y0) * dy) / (dx * dx + dy * dy), 0, 1)
+        far = np.hypot(p - x0 - t * dx, q - y0 - t * dy)
+        where = np.where(far < best, (i + t) / (len(line) - 1), where)
+        best = np.minimum(best, far)
+    return best, where
+
+
+def ear_relief(p, q):
+    """How far an ear stands out from its plane, in the unit of `EAR`."""
+    rim, along = near(p, q, HELIX)
+    out = 0.17 * hill(rim, 0.095) * smooth(0.25 + along * 6) * smooth((1.08 - along) / 0.3)
+    fold, along = near(p, q, ANTIHELIX)
+    out = np.maximum(out, 0.15 * hill(fold, 0.1) * smooth((1.15 - along) / 0.5))
+    out = np.maximum(out, 0.09 * hill(near(p, q, BRANCH)[0], 0.09))
+    # The bowl, with the way into the head behind the small flap in front.
+    out -= 0.24 * hill(np.hypot((p + 0.06) / 0.24, (q + 0.12) / 0.3), 1) + 0.12 * hill(np.hypot((p + 0.1) / 0.17, (q - 0.24) / 0.13), 1)
+    out += 0.24 * hill(np.hypot((p + 0.34) / 0.11, (q + 0.14) / 0.16), 1)
+    return out + 0.06 * hill(np.hypot((p + 0.06) / 0.2, (q + 0.76) / 0.18), 1)
+
+
+def side_of(face, f, z):
+    """How far out the side of the head is, at a depth and a height."""
+    half, front, back = face.section(z)
+    n = np.where(f > 0, 2.3, 2.05)
+    return half * np.maximum(0, 1 - (np.abs(f) / np.where(f > 0, front, back)) ** n) ** (1 / n)
+
+
 def ears(skin, h, face):
-    """Seen from the side they are egg-shaped: rings around the middle, with a height for each point."""
+    """Rings around the bowl, out to the rim, and from there back to the head."""
     big = (0.8 + 0.4 * h.ears) * 2.95
-    half = float(face.section(np.array(10.0))[0])
-    warm = blend(h.skin, "#b04a3c", 0.55)
-    levels = [0, 0.18, 0.34, 0.44, 0.54, 0.64, 0.74, 0.83, 0.9, 0.96, 1.0, 1.0]
+    count = face.detail.ears
+    # Evenly spread along the outline.
+    outline = [(i, *pair) for i, pair in enumerate([*EAR, EAR[0]])]
+    fine = np.array([curve(outline, t) for t in np.linspace(0, len(EAR), 400)])
+    walked = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(fine, axis=0).T))])
+    edge = np.array([np.interp(np.linspace(0, walked[-1], count, endpoint=False), walked, fine[:, k]) for k in (0, 1)])
+    middle = np.array(EAR_MIDDLE)[:, None]
+    # How far out, and how far behind the front.
+    front = [0.05, 0.24, 0.4, 0.52, 0.62, 0.71, 0.79, 0.86, 0.93, 0.98]
+    rings = [(r, 0) for r in front] + [(1.0, 0.07), (0.9, 0.17), (0.6, 0.3)]
+    r, behind = (np.array(v)[:, None] for v in zip(*rings))
+    p, q = (middle[k] + (edge[k] - middle[k]) * r for k in (0, 1))
+    seen = np.arange(len(rings))[:, None] < len(front)
+    relief = np.where(seen, ear_relief(p, q), ear_relief(*(middle + (edge - middle) * front[-1])) - behind)
+    # It leans back, and is hinged on the head in front, from where it stands off.
+    f, z = -0.75 - (p + 0.16 * q) * big * 0.98, 10.3 + (q - 0.16 * p) * big * 0.98
+    hinge = side_of(face, -0.75 + 0.42 * big - 0.16 * q * big, z)
+    x = hinge + (p + 0.42) * big * (0.17 + 0.32 * h.ears) + relief * big * smooth((p + 0.5) / 0.14)
+    # The bowl does not go into the head, only the edge in front does.
+    x = np.where(seen, np.maximum(x, side_of(face, f, z) + 0.15 - 0.25 * smooth((r - 0.7) / 0.3)), x)
+    # The last ring is inside the head.
+    x[-1] = side_of(face, f[-1], z[-1]) - 0.25
+    red = blend(h.skin, "#b04a3c", 0.5)
+    # Blood shines through where it is thin, and little light gets into the bowl.
+    thin = 0.16 + 0.3 * smooth((r - 0.5) / 0.5) * smooth((p + 0.4) / 0.25)
+    deep = np.where(seen, np.clip(-relief / 0.3, 0, 1), 0)
     for side in (1, -1):
         rows, tones = [], {}
-        for j, r in enumerate(levels):
+        for j in range(len(rings)):
             row = []
-            for i in range(face.detail.ears):
-                t = 2 * math.pi * i / face.detail.ears  # 0 behind, a quarter on top
-                c, sn = math.cos(t), math.sin(t)
-                lobe, front = bump(t - 1.5 * math.pi, 0.55), max(0, -c) ** 2
-                back, up = c * r * 0.6 * (1 - 0.18 * lobe) * big, sn * r * big * (1 + 0.04 * lobe)
-                rim = (1 - 0.85 * lobe) * (1 - 0.55 * front)
-                # A bowl, the fold around it, a groove, and the rolled rim.
-                deep = -0.62 * bump(r, 0.36) + 0.34 * bump(r - 0.58, 0.12) * (1 - front) * (1 - lobe) - 0.12 * bump(r - 0.78, 0.09) * rim
-                deep += 0.36 * bump(r - 0.93, 0.08) * rim + 0.1 * lobe * bump(r - 0.8, 0.2) + 0.4 * front * bump(r - 0.62, 0.2) * bump(sn + 0.15, 0.35)
-                deep -= 0.45 * (j == len(levels) - 1)
-                away = half + 0.2 + (back + 0.6 * big) * 0.27 * (0.6 + 0.8 * h.ears) + deep * 1.15
-                vert = skin.point(at(side * away, -0.75 - back * 0.99 - up * 0.16, 10.3 + up * 0.99 - back * 0.16), {"head": 1})
-                tones[vert] = shade(blend(h.skin, warm, 0.45 + 0.25 * lobe), 0.55 + 0.9 * r if r < 0.5 else 0.86 if 0.7 < r < 0.85 else 1)
+            for i in range(count):
+                vert = skin.point(at(side * x[j, i], f[j, i], z[j, i]), {"head": 1})
+                tones[vert] = shade(blend(h.skin, red, float(thin[j, i] + 0.35 * deep[j, i])), 1 - 0.5 * float(deep[j, i]))
                 row.append(vert)
             rows.append(row)
         skin.grid(rows, tones)
-        skin.sheets.append(([vert for row in rows[:-1] for vert in row], Vector((side, 0, 0))))
+        skin.face(rows[0], tones)
+        skin.sheets.append(([vert for row in rows for vert in row], Vector((side, 0, 0))))
 
 
 # ---- Hair ----
@@ -900,11 +1031,11 @@ def glasses_at(h):
     return (EYE[0] + (h.eye_spacing - 0.5) * 0.7 + 0.1) * CM, 2.3 * CM, 0.0123 - 9.9 * CM
 
 
-def draw(skin, h, rng, detail):
-    """Everything but hats and glasses. Tails and braids are those of `human.py`."""
+def draw(skin, h, rng, detail, neck_thick):
+    """Everything but hats and glasses, with the neck down to the collar. Tails and braids are those of `human.py`."""
     face = Face(h, rng, DETAILS[detail])
-    skin.paint(painted(h, face, np.random.default_rng(h.seed)), WHITE)
-    head(skin, h, face)
+    skin.paint(painted(h, face, np.random.default_rng(h.seed)), WHITE, FACE_WIDE)
+    head(skin, h, face, neck_thick)
     inside_mouth(skin, h, face, rng)
     eyes(skin, h, face, rng)
     ears(skin, h, face)

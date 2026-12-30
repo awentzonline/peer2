@@ -110,7 +110,8 @@ dataclass, and turns up in the designer by itself.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a `Human`
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
   Its `style` is a caricature, or `realistic`: then `portrait.py` makes the head, a sculpted surface with
-  a painted texture (which multiplies the colours of the points) and single hairs. Such a model is about
+  a painted texture (which multiplies the colours of the points) and single hairs. That surface goes on
+  as the neck down into the collar, so that no seam shows. Such a model is about
   1 MB and 27,000 triangles, a caricature a third of that. `DETAILS` there also has `full`, for close-ups:
   2 to 3 times the triangles. A character gets it with `"detail": "full"` in the cast, next to its `traits`.
   The skeleton is always the same, so clips, hats and `sever` work for all. `Human.toned_down` turns a
