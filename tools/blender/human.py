@@ -32,9 +32,9 @@ EARTHS = ["#4b5a6e", "#54483a", "#6b5236", "#3a3a44", "#5d5140", "#46543f"]
 
 
 STYLES = ["cartoon", "realistic"]
-HAIRSTYLES = ["none", "fringe", "short", "swept", "curly", "long", "bun", "braids"]
-PATTERNS = ["plain", "stripes", "pinstripes", "checks"]
-HATS = ["none", "wide", "cap", "bonnet", "coonskin", "top"]
+HAIRSTYLES = ["none", "fringe", "short", "swept", "curly", "long", "bun", "braids", "mullet"]
+PATTERNS = ["plain", "stripes", "pinstripes", "checks", "plaid", "camouflage"]
+HATS = ["none", "wide", "cap", "bonnet", "coonskin", "top", "trucker"]
 
 
 @dataclass
@@ -86,20 +86,24 @@ class Human:
     pattern: str = choice("plain", "Clothes", PATTERNS)
     collar: str = choice("folded", "Clothes", ["folded", "band"], "Not visible under a scarf")
     rolled: bool = flag(False, "Clothes", "Sleeves up. Not with a skirt or fringes")
+    sleeveless: bool = flag(False, "Clothes", "Bare arms, up to the shoulders. Not with a skirt or fringes")
     trousers: str = color("#4b5a6e", "Clothes", EARTHS)
     boots: str = color("#33241a", "Clothes", ["#33241a", "#1f1a18", "#5a3d26"])
     patches: int = count(2, "Clothes", 8)
 
     hat: str = choice("none", "Extras", HATS)
     hat_color: str = color("#7a5c3a", "Extras", HAT_COLORS)
+    hat_front: str = color("#e9e3d2", "Extras", ["#e9e3d2", "#d8a53a", "#c8683a"], "The front of a trucker hat")
     vest: str | None = color(None, "Extras", EARTHS)
     braces: str | None = color(None, "Extras", EARTHS, "Not visible under a vest")
+    overalls: str | None = color(None, "Extras", ["#4a6486", "#38495f", "#6b5a42"], "A bib with straps, for trousers of the same colour")
     scarf: str | None = color(None, "Extras", CLOTHS)
     skirt: str | None = color(None, "Extras", CLOTHS, "Makes a dress, with the shirt in the same colour")
     apron: str | None = color(None, "Extras", ["#e6dcc4", "#b9a98a"], "Only over a skirt")
     fringe: str | None = color(None, "Extras", ["#8f6535", "#6b4a2b"], "On shirt and trousers, as on buckskin")
     mask: str | None = color(None, "Extras", CLOTHS)
     glasses: str | None = color(None, "Extras", ["#c9a24a", "#8c8880", "#2a2628"], "The colour of the wire")
+    lenses: str | None = color(None, "Extras", ["#15171a", "#4a3a1c", "#2c4a5c"], "Makes sunglasses, if there are glasses")
 
     seed: int = count(1, "Quirks", 9999, "For everything not worth a number: crooked noses, tempers, where warts and patches are")
 
@@ -110,6 +114,7 @@ class Human:
         woman = fixed.pop("woman", rng.random() < 0.45)
         old = fixed.pop("old", rng.random() < 0.25)
         realistic = fixed.pop("realistic", random.Random(seed + 31).random() < 0.5)
+        redneck = fixed.pop("redneck", False)
         around = lambda middle, spread: min(1, max(0, rng.gauss(middle, spread)))  # noqa: E731
         hair = rng.choice(HAIRS[-2:] if old else HAIRS[:-2])
         person = Human(
@@ -166,9 +171,36 @@ class Human:
         person.collar = face.choice(["folded", "folded", "band"])
         if face.random() < (0.35 if old else 0.08):
             person.glasses = face.choice(["#c9a24a", "#8c8880", "#2a2628"])
+        if redneck:
+            person = person.countrified(woman)
         if realistic:
             person = person.toned_down()
         return replace(person, **fixed)
+
+    def countrified(self, woman=False):
+        """The same person, had they grown up with pickup trucks."""
+        dice = random.Random(self.seed + 6151)
+        denim, loud = ["#4a6486", "#38495f", "#5c7391"], ["#a8322a", "#2f5a3c", "#c07a2c", "#3b4f7a", "#7a2f3a"]
+        sleeveless = dice.random() < 0.45
+        shirt = dice.choice(["#e6e0d0", "#b9b4a6", *loud]) if sleeveless else dice.choice(loud)
+        person = replace(
+            self, skirt=None, apron=None, vest=None, braces=None, scarf=None, collar="band" if sleeveless else "folded",
+            shirt=shirt, sleeveless=sleeveless, rolled=dice.random() < 0.6,
+            pattern=dice.choice(["plain", "plain", "camouflage"] if sleeveless else ["plaid", "plaid", "camouflage", "checks"]),
+            trousers=dice.choice(denim), overalls=dice.choice([None, None, *denim]),
+            hat=dice.choice(["trucker", "trucker", "trucker", "none", "wide", "coonskin"]),
+            hat_color=dice.choice(["#a8322a", "#2f4a3a", "#2b3550", "#23211f", "#7a5a2c"]),
+            hat_front=dice.choice(["#e9e3d2", "#e9e3d2", "#d8a53a", "#c8683a"]),
+            hair=dice.choice(["long", "braids", "curly"] if woman else ["mullet", "mullet", "long", "short", "none"]),
+            beard="none" if woman else dice.choice(["stubble", "moustache", "full", "long", "long"]),
+            moustache_droop=dice.uniform(0.6, 1),
+            missing_teeth=max(self.missing_teeth, dice.choice([1, 2, 4])),
+            glasses="#2a2628" if (shades := dice.random() < 0.3) else self.glasses,
+            lenses="#15171a" if shades else None,
+        )  # fmt: skip
+        if person.pattern == "camouflage":
+            person.shirt = "#6f7350"
+        return person
 
     def toned_down(self):
         """The realistic version of a caricature, which exaggerates what people have."""
@@ -179,7 +211,7 @@ class Human:
 
 # What the character designer asks a generator for; see casting.py.
 Design = Human
-LEANINGS = {"woman": ("Man", "Woman"), "old": ("Young", "Old"), "realistic": ("Cartoon", "Realistic")}
+LEANINGS = {"woman": ("Man", "Woman"), "old": ("Young", "Old"), "realistic": ("Cartoon", "Realistic"), "redneck": ("Townsfolk", "Redneck")}
 ROOT, FACE = "hips", "eyes"
 
 # ---- Skeleton ----
@@ -266,7 +298,22 @@ def cloth(color, pattern, row, column):
         return shade(color, 0.76) if column % 3 == 0 else color
     if pattern == "checks":
         return shade(color, 1.12 - 0.2 * ((row % 2) + (column % 2)))
+    if pattern == "plaid":
+        # Dark bands both ways, darkest where they cross, and a thin pale line between them.
+        across, along = row % 4 < 2, column % 4 < 2
+        if across and along:
+            return shade(color, 0.3)
+        if across or along:
+            return shade(color, 0.62)
+        return blend(color, "#efe6d2", 0.3) if (row + column) % 4 == 1 else color
+    if pattern == "camouflage":
+        spot = math.sin(row * 1.9 + column * 0.8) + math.sin(column * 1.7 - row * 0.6 + 2) + 0.6 * math.sin(row * 3.1 + column * 2.3)
+        return blend(color, "#2f2a20", 0.75) if spot > 1.05 else blend(color, "#3f5230", 0.8) if spot > 0.1 else blend(color, "#b3a57c", 0.55) if spot < -1.2 else color
     return color
+
+
+def bare_arms(h):
+    return h.sleeveless and not h.fringe and not h.skirt
 
 
 def shares(z):
@@ -350,7 +397,7 @@ def torso(skin, h, rng):
 
     def dyed(row, column):
         if heights[row] < 0.925 and not h.skirt:
-            return h.trousers
+            return h.overalls or h.trousers
         return cloth(h.shirt, pattern, row, column)
 
     skin.grid(rows, dyed, caps=(True, True))
@@ -366,15 +413,33 @@ def torso(skin, h, rng):
         tone = rng.choice([blend(h.shirt, "#8a7a5c", 0.6), shade(h.shirt, 0.7), "#8d6f4a"])
         strip([z - 0.035, z, z + 0.035], between(a - 0.24, a + 0.24, 3), tone, 0.008, thick=0.01)
 
-    # Belt, buckle and loops.
-    strip([0.922, 0.93, 0.962, 0.97], circle, "#3b2616", 0.012, True)
-    if not h.skirt:
-        front = surface(0.946, 0, 0.014).y
-        skin.tube([(x * 0.024, front - 0.004, 0.946 + z * 0.02) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))],
-                  [0.0045] * 5, "#d0a94c", {"spine": 1}, 5)  # fmt: skip
-        skin.tube([(0, front - 0.004, 0.948), (0.022, front - 0.007, 0.946)], [0.003, 0.003], "#d0a94c", {"spine": 1}, 4)
-        for a in (0.5, 1.6, 2.6, -0.5, -1.6, -2.6):
-            strip([0.915, 0.976], between(a - 0.05, a + 0.05, 1), shade(h.trousers, 0.85), 0.017)
+    if h.overalls and not h.skirt:
+        # A bib with a pocket, and straps that cross on the back.
+        denim, brass, seam = h.overalls, "#c9a24a", shade(h.overalls, 1.35)
+        strip([0.9, 0.93, 0.965, 0.985], circle, denim, 0.012, True)
+        strip([0.98, 1.02, 1.06, 1.1, 1.14, 1.18, 1.215, 1.24], lambda z: [x * (0.86 - 1.05 * (z - 0.98)) for x in (-1, -0.66, -0.33, 0, 0.33, 0.66, 1)],
+              lambda row, _column: seam if row == 6 else denim, 0.014, thick=0.006)  # fmt: skip
+        strip([1.1, 1.14, 1.18, 1.2], between(-0.3, 0.3, 4), lambda row, _column: seam if row == 2 else shade(denim, 0.86), 0.02, thick=0.004)
+        for sign in (1, -1):
+            for ends in (((1.2, 0.5), (1.393, 0.62)), ((0.97, math.pi + 0.12), (1.393, math.pi - 0.62))):
+                (low, start), (high, end) = ends
+
+                def band(z, low=low, high=high, start=start, end=end, sign=sign):
+                    middle = start + (end - start) * (z - low) / (high - low)
+                    return [sign * (middle + side * 0.1) for side in (-1, 0, 1)]
+
+                strip([low + (high - low) * i / 7 for i in range(8)], band, shade(denim, 0.9), 0.019, thick=0.005)
+            skin.ball(surface(1.215, sign * 0.5, 0.026), (0.013, 0.006, 0.013), brass, shares(1.215), 8, 3)
+    else:
+        # Belt, buckle and loops.
+        strip([0.922, 0.93, 0.962, 0.97], circle, "#3b2616", 0.012, True)
+        if not h.skirt:
+            front = surface(0.946, 0, 0.014).y
+            skin.tube([(x * 0.024, front - 0.004, 0.946 + z * 0.02) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))],
+                      [0.0045] * 5, "#d0a94c", {"spine": 1}, 5)  # fmt: skip
+            skin.tube([(0, front - 0.004, 0.948), (0.022, front - 0.007, 0.946)], [0.003, 0.003], "#d0a94c", {"spine": 1}, 4)
+            for a in (0.5, 1.6, 2.6, -0.5, -1.6, -2.6):
+                strip([0.915, 0.976], between(a - 0.05, a + 0.05, 1), shade(h.trousers, 0.85), 0.017)
 
     buttons = "#e6dcc4"
     if h.vest:
@@ -405,13 +470,13 @@ def torso(skin, h, rng):
 
                 strip([0.955, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.34, 1.37, 1.393], band, h.braces, 0.011, thick=0.006)
                 skin.ball(surface(0.985, sign * near, 0.014), (0.01, 0.006, 0.01), "#c9a24a", {"spine": 1}, 6, 3)
-    if not h.vest and not h.fringe:
+    if not h.vest and not h.fringe and not bare_arms(h):
         # The strip that the buttons are on.
         strip([0.99, 1.06, 1.12, 1.18, 1.24, 1.3, 1.36, 1.4], between(-0.12, 0.12, 2), shade(h.shirt, 0.88), 0.006, thick=0.004)
         for i in range(5):
             z = 1.05 + i * 0.075
             skin.ball(surface(z, 0, 0.009), (0.008, 0.005, 0.008), buttons, shares(z), 6, 3)
-        if not h.skirt and not h.braces:
+        if not h.skirt and not h.braces and not h.overalls:
             a = 0.62
             strip([1.17, 1.2, 1.245], between(a - 0.24, a + 0.24, 3), shade(h.shirt, 0.9), 0.007, thick=0.006)
             strip([1.228, 1.25], between(a - 0.26, a + 0.26, 3), shade(h.shirt, 0.78), 0.011, thick=0.006)
@@ -531,8 +596,9 @@ def arm(skin, h, side, x):
     thick = (0.044 if h.style == "realistic" else 0.05) + 0.02 * h.muscle + 0.022 * h.fat
     up, low, hand = f"arm_{side}", f"fore_{side}", f"hand_{side}"
     puff = 0.16 if h.skirt else 0
-    rolled = h.rolled and not h.fringe and not h.skirt
-    cuff = 0.965 if rolled else 0.81
+    bared = bare_arms(h)
+    rolled = bared or (h.rolled and not h.fringe and not h.skirt)
+    cuff = 9 if bared else 0.965 if rolled else 0.81
     # Height, size, how far inwards.
     shape = [(1.4, 0.3, -0.085), (1.385, 0.62, -0.062), (1.36, 0.86, -0.034), (1.32, 0.99 + puff, -0.012), (1.27, 1.06 + puff, -0.002),
              (1.21, 1.06 + puff * 0.7, 0), (1.14, 0.98, 0), (1.05, 0.93, 0), (0.98, 0.95, 0), (0.88, 0.84, 0), (0.8, 0.76, 0), (0.75, 0.7, 0)]  # fmt: skip
@@ -565,7 +631,7 @@ def arm(skin, h, side, x):
         rows.append(ring(z, -0.006 if bare else crease * (1 if j % 2 else -1), 0 if bare else 0.0025 + crease * 0.5, j * 1.9))
     skin.grid(rows, lambda row, column: h.skin if rolled and heights[row] < cuff + 0.01 else cloth(h.shirt, "plain" if h.fringe else h.pattern, row, column),
               caps=(True, True))  # fmt: skip
-    if h.pattern == "pinstripes" and not h.fringe:
+    if h.pattern == "pinstripes" and not h.fringe and not bared:
         for i in range(8):
             line = [rows[j][(i * 3 // 2) % 12].co for j, z in enumerate(heights) if (not rolled or z > cuff + 0.03) and j > 1]
             away = [p + (p - Vector((far + curve(shape, z)[1] * out, 0, p.z))).normalized() * 0.0015 for p, z in zip(line, heights[2:])]
@@ -575,7 +641,8 @@ def arm(skin, h, side, x):
         edge = [ring(z, grow) for z, grow in ((0.995, 0.004), (0.99, 0.013), (0.965, 0.015), (0.945, 0.013), (0.943, 0.002))]
     else:
         edge = [ring(z, grow) for z, grow in ((0.832, 0.002), (0.828, 0.008), (0.79, 0.011), (0.762, 0.012), (0.76, 0.002))]
-    skin.grid(edge, tone)
+    if not bared:
+        skin.grid(edge, tone)
     if not rolled and not h.fringe:
         skin.ball((far + out * (thick * 0.74 + 0.011), 0.01, 0.795), (0.004, 0.008, 0.008), "#e6dcc4", {low: 1}, 6, 3)
     if h.fringe:
@@ -631,7 +698,7 @@ def leg(skin, h, side, x, rng):
             row.append(skin.point((at + math.cos(a) * r, math.sin(a) * r * 1.05 + back, z), weights))
         rows.append(row)
     # Under a skirt: pantaloons, which show when somebody sits down.
-    skin.grid(rows, "#ddd3bd" if h.skirt else h.trousers, caps=(True, True))
+    skin.grid(rows, "#ddd3bd" if h.skirt else h.overalls or h.trousers, caps=(True, True))
     if rng.random() < h.patches * 0.2 and not h.skirt:
         tone = rng.choice(["#8a7a5c", "#7d5a3a", blend(h.trousers, "#c9b68c", 0.4)])
         knee = [[skin.point((at + math.sin(a) * (thick * 0.9 + 0.011), -math.cos(a) * (thick * 0.9 * 1.05 + 0.012), z), mix(up, low, (0.505 - z) / 0.13))
@@ -928,6 +995,19 @@ def hair_tail(skin, h, locks, tones):
                 row.append(skin.point((math.sin(a) * r * (0.98 - 0.02 * j), 0.012 + behind * (r + 0.012 * bump(j - 5, 2)), z - drop), {"head": 1}))
             rows.append(row)
         skin.grid(rows, lambda _row, column: tones[column], closed=False)
+    elif h.hair == "mullet":
+        # Business in front, and a party that hangs over the collar and turns up at the ends.
+        rows = []
+        for j, z in enumerate((1.66, 1.615, 1.57, 1.525, 1.48, 1.435, 1.395, 1.365)):
+            row = []
+            for i in range(15):
+                side = i / 7 - 1
+                a = math.pi + side * (1.3 - 0.04 * j)
+                r = 0.118 + 0.022 * min(j, 4) / 4 + 0.008 * math.sin(i * 2.3 + j * 0.6) + (0.006 if i % 2 else 0) + 0.004 * max(0, j - 4) ** 2
+                drop = (0.03 * locks[i] + (0.02 if i % 2 else 0)) * max(0, j - 4) / 3
+                row.append(skin.point((math.sin(a) * r * 0.98, 0.012 - math.cos(a) * (r + 0.01), z - drop), {"head": 1}))
+            rows.append(row)
+        skin.grid(rows, lambda _row, column: tones[column * 2 % COLUMNS], closed=False)
     elif h.hair == "bun" and h.hat != "bonnet":
         skin.ball((0, 0.145, 1.7), (0.052, 0.047, 0.052), lambda _row, column: tones[column], {"head": 1}, 12, 7)
         skin.ball((0, 0.115, 1.695), (0.034, 0.03, 0.034), "#7a2f2a", {"head": 1}, 10, 4)
@@ -1006,6 +1086,39 @@ def hat(skin, h, rng):
         rows = [[skin.point((math.sin(a) * r, 0.012 - math.cos(a) * r * 1.12, z), on) for a in (-0.95 + 1.9 * i / 12 for i in range(13))]
                 for z, r in ((1.724, 0.122), (1.72, 0.16), (1.705, 0.19), (1.7, 0.186), (1.714, 0.158), (1.718, 0.122))]  # fmt: skip
         skin.grid(rows, dark, closed=False)
+    elif h.hat == "trucker":
+        # A stiff front of foam, a net behind, and a bill that has been bent by hand.
+        sides, rows = 28, []
+        for z, r in ((1.706, 0.125), (1.722, 0.13), (1.75, 0.137), (1.778, 0.138), (1.806, 0.13), (1.828, 0.108), (1.84, 0.075), (1.845, 0.03)):
+            row = []
+            for i in range(sides):
+                a = 2 * math.pi * i / sides
+                ahead = max(0, math.cos(a)) ** 0.7 * min(1, max(0, (z - 1.72) / 0.06))
+                row.append(skin.point((math.sin(a) * r, 0.012 - math.cos(a) * r * (1.1 + 0.05 * ahead), z + 0.026 * ahead), on))
+            rows.append(row)
+
+        def cloth_of(row, column):
+            if row == 0:
+                return dark
+            if math.cos(2 * math.pi * (column + 0.5) / sides) > 0.32:
+                return h.hat_front
+            return shade(h.hat_color, 0.72 if (row + column) % 2 else 1)
+
+        skin.grid(rows, cloth_of, caps=(False, True))
+        skin.ball((0, 0.0, 1.86), (0.012, 0.012, 0.007), h.hat_color, on, 8, 4)
+        badge = [[skin.point((math.sin(a) * r, 0.012 - math.cos(a) * r * 1.15 - 0.004, z), on) for a in (-0.42, -0.21, 0, 0.21, 0.42)]
+                 for z, r in ((1.752, 0.1385), (1.775, 0.141), (1.8, 0.1395), (1.815, 0.135))]  # fmt: skip
+        skin.grid(badge, lambda row, column: h.hat_front if row == 1 and column in (1, 2) else h.hat_color, closed=False)
+        bill = []
+        for reach, z, r in ((0, 1.724, 0.124), (0.5, 1.732, 0.175), (1, 1.728, 0.228), (1, 1.721, 0.228), (0.5, 1.724, 0.175), (0, 1.716, 0.124)):
+            line = []
+            for i in range(15):
+                side = i / 7 - 1
+                a = side * (1.0 - 0.18 * reach)
+                out = r - reach * 0.03 * side**4
+                line.append(skin.point((math.sin(a) * out, 0.012 - math.cos(a) * out * 1.12, z - 0.042 * reach * side**2 - 0.006 * reach), on))
+            bill.append(line)
+        skin.grid(bill, h.hat_color, closed=False)
     elif h.hat == "coonskin":
         fur = ["#6e5a45", "#7d6850", "#5e4c3a", "#8a7458", "#54432f"]
 
@@ -1051,6 +1164,8 @@ def glasses(skin, h, spread, big, front):
         middle = Vector((x * spread, front, 1.647))
         rim = [middle + Vector((math.cos(t) * big, 0.12 * abs(math.cos(t)) * big, math.sin(t) * big * 0.92)) for t in (2 * math.pi * i / 20 for i in range(21))]
         skin.tube(rim, [wire] * 21, h.glasses, on, 5)
+        if h.lenses:
+            skin.face([skin.point(p, on) for p in rim[:-1]], h.lenses, False)
         temple = [middle + Vector((x * big, 0.12 * big, 0.008)), (x * (0.112 + 0.02 * (h.style == "cartoon") * h.ears), -0.02, 1.657), (x * 0.115, 0.03, 1.65)]
         skin.tube(temple, [wire] * 3, h.glasses, on, 5)
     bridge = [Vector((x * (spread - big), front, 1.652 + up)) for x, up in ((-1, 0), (-0.4, 0.007), (0.4, 0.007), (1, 0))]

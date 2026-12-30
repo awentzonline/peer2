@@ -81,3 +81,23 @@ def save_sound(name, signal, peak=0.9, fade=True):
         file.setsampwidth(2)
         file.setframerate(RATE)
         file.writeframes((signal * 32767).astype("<i2").tobytes())
+
+
+# ---- Building blocks of sounds ----
+
+
+def loop(signal, overlap=2500):
+    """Blends the end into the beginning."""
+    t = np.linspace(0, 1, overlap)
+    signal = signal.copy()
+    signal[:overlap] = signal[:overlap] * t + signal[-overlap:] * (1 - t)
+    return signal[:-overlap]
+
+
+def hiss(t, cutoff):
+    return filtered(rng.normal(size=t.size), cutoff)
+
+
+def ring(t, partials):
+    """Struck metal: a list of (pitch, decay, loudness)."""
+    return sum(np.sin(2 * np.pi * f * t + f) * np.exp(-t * d) * g for f, d, g in partials)

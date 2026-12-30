@@ -12,6 +12,7 @@ from motions import (
     add_common,
     add_illness,
     add_violence,
+    armed,
     going,
     idling,
     merge,
@@ -19,25 +20,9 @@ from motions import (
     wave,
 )
 from shrink import shrink
-from stance import face, grasp, support
+from stance import grasp
 
 OUT = sys.argv[sys.argv.index("--") + 1]
-
-
-FORESTOCK = (0, -0.11, 0.36)
-"""Where the left hand holds a rifle that is in the right one."""
-
-
-def armed(pose, grip, pitch, yaw=0.0, roll=0.0, bone="chest", left=FORESTOCK):
-    """The right hand holds a rifle at `grip`, in the frame of `bone`, which points up by `pitch` and
-    to the left by `yaw`. The left hand is on it as well, or where `left` says."""
-    pose = merge(pose, {"arm_R": (-20, 0, -16), "fore_R": (-70, 0, 10), "arm_L": (-44, 0, 10), "fore_L": (-60, 0, -20)})
-    # Moving the arm turns the hand, and turning the hand moves the palm.
-    for _ in range(3):
-        pose = face(grasp(pose, "R", grip, bone), "R", pitch, yaw, roll)
-    for _ in range(3 if left else 0):
-        pose = support(grasp(pose, "L", left, "hand_R"), "L", "hand_R", 0.9)
-    return pose
 
 
 def add_rifle(motions):

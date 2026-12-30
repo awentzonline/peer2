@@ -238,14 +238,14 @@ export class GameView implements View {
       case 'animal': {
         const figure = this.#figure(id, () => new AnimalFigure(this.#assets, entity));
         if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last);
-        else this.#gore.scar(figure.model, entity.wound);
+        else this.#gore.scarAt(figure.model, entity.wound);
         figure.update(entity as never, this.#footing(entity.x, entity.z, 0.6), delta);
         break;
       }
       case 'bandit': {
         const figure = this.#figure(id, () => new BanditFigure(this.#assets, entity, id));
         if (last?.kind === 'bandit') this.#reactBandit(figure as BanditFigure, entity, last, id);
-        else this.#gore.scar(figure.model, entity.wound);
+        else this.#gore.scarAt(figure.model, entity.wound);
         figure.update(entity as never, this.#footing(entity.x, entity.z), delta);
         break;
       }
@@ -306,8 +306,8 @@ export class GameView implements View {
     else if (buried && !lost) this.#thing(`grave${id}`, 'grave', pioneer);
     if (last?.kind === 'pioneer') this.#reactPioneer(figure, pioneer, last, id, delta);
     else {
-      this.#gore.scar(figure.model, pioneer.wound);
-      if (dead) this.#gore.settle(figure.model, pioneer, id);
+      this.#gore.scarAt(figure.model, pioneer.wound);
+      if (dead) this.#gore.settlePioneer(figure.model, pioneer, id);
     }
     if (!figure.model.object.visible) return;
 
@@ -484,9 +484,9 @@ export class GameView implements View {
     if (action === 'squat') {
       // After the grimace.
       if (before < 0.2 && fraction >= 0.2) this.#play(sounds.squat, now, 1);
-      this.#gore.relieve(figure.model, now, before, fraction, delta);
+      this.#gore.squat(figure.model, now, before, fraction, delta);
     } else if (action === 'cough') this.#gore.cough(figure.model, before, fraction);
-    else this.#gore.vomit(figure.model, now, before, fraction, delta);
+    else this.#gore.throwUp(figure.model, now, before, fraction, delta);
   }
 
   #reactAnimal(figure: AnyFigure, now: Animal, last: Animal): void {
@@ -583,7 +583,7 @@ export class GameView implements View {
   ): void {
     const { part, x, y, z } = now.wound;
     const isNew = part !== old.part || x !== old.x || y !== old.y || z !== old.z;
-    if (isNew && this.#gore.shoot(model, now.wound)) return;
+    if (isNew && this.#gore.shootAt(model, now.wound)) return;
     this.#bleed(now, height, amount);
   }
 

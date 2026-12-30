@@ -17,7 +17,7 @@ import math
 import bpy
 from human import HEIGHT, JOINTS
 from modeling import export, reset
-from stance import gait, grasp, share, stand
+from stance import face, gait, grasp, share, stand, support
 
 
 def merge(*poses):
@@ -140,6 +140,22 @@ def kneeling(*poses, low=0.0):
     """On the right knee, bent over something on the ground."""
     pose = merge(REST, {"move": (0, -0.41 - low, -0.02), "hips": (12, 0, 0), "spine": (36, 0, 0), "head": (6, 0, 0)}, *poses)
     return stand(pose, {"ahead": 0.3, "out": 0.13, "knee": 16}, {"ankle": (-0.36, 0.115), "out": 0.12, "pitch": 62, "yaw": 0})
+
+
+FORESTOCK = (0, -0.11, 0.36)
+"""Where the left hand holds a rifle that is in the right one."""
+
+
+def armed(pose, grip, pitch, yaw=0.0, roll=0.0, bone="chest", left=FORESTOCK):
+    """The right hand holds a rifle at `grip`, in the frame of `bone`, which points up by `pitch` and
+    to the left by `yaw`. The left hand is on it as well, or where `left` says."""
+    pose = merge(pose, {"arm_R": (-20, 0, -16), "fore_R": (-70, 0, 10), "arm_L": (-44, 0, 10), "fore_L": (-60, 0, -20)})
+    # Moving the arm turns the hand, and turning the hand moves the palm.
+    for _ in range(3):
+        pose = face(grasp(pose, "R", grip, bone), "R", pitch, yaw, roll)
+    for _ in range(3 if left else 0):
+        pose = support(grasp(pose, "L", left, "hand_R"), "L", "hand_R", 0.9)
+    return pose
 
 
 # ---- Gaits: the length of a stride in metres, and in frames. The game has to know both. ----

@@ -1,4 +1,4 @@
-import { Deformable, getPart } from '@peer/engine';
+import { Deformable, detach, getPart, repaint } from '@peer/engine';
 import * as THREE from 'three';
 import {
   type Car,
@@ -69,7 +69,7 @@ export class CarModel {
     const part = (name: string) => {
       const mesh = getPart(assets.car, name).clone() as THREE.Mesh;
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.geometry = paint(mesh.geometry, paintOf(slot));
+      mesh.geometry = repaint(mesh.geometry, paintOf(slot));
       mesh.material = this.#material;
       return mesh;
     };
@@ -140,7 +140,7 @@ export class CarModel {
     const wasAttached = plate.attached;
     plate.attached = attached || (wasAttached && plate.offFor < CERTAIN_AFTER);
     plate.body.mesh.visible = plate.attached;
-    if (wasAttached && !plate.attached) this.shed.push(this.#detach(plate.body.mesh));
+    if (wasAttached && !plate.attached) this.shed.push(detach(plate.body.mesh));
   }
 
   #updateWheels(car: Car, delta: number): void {
@@ -158,7 +158,7 @@ export class CarModel {
       wheel.offFor = state === 'gone' ? wheel.offFor + delta : 0;
       const wasAttached = wheel.attached;
       wheel.attached = state !== 'gone' || (wasAttached && wheel.offFor < CERTAIN_AFTER);
-      if (wasAttached && !wheel.attached) this.shed.push(this.#detach(tyre as THREE.Mesh));
+      if (wasAttached && !wheel.attached) this.shed.push(detach(tyre as THREE.Mesh));
       tyre.visible = wheel.attached;
       hub.visible = !wheel.attached;
 
@@ -192,24 +192,6 @@ export class CarModel {
     }
   }
 
-  /** A copy of a part at its place in the world, with its origin in its middle. */
-  #detach(part: THREE.Mesh): THREE.Object3D {
-    const copy = part.clone();
-    copy.visible = true;
-    part.updateWorldMatrix(true, false);
-    copy.geometry = part.geometry.clone();
-    copy.geometry.computeBoundingBox();
-    const middle = copy.geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
-    copy.geometry.translate(-middle.x, -middle.y, -middle.z);
-    for (const child of copy.children) {
-      child.position.sub(middle);
-      if (child instanceof THREE.Mesh) child.geometry = child.geometry.clone();
-    }
-    part.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
-    copy.position.copy(part.localToWorld(middle.clone()));
-    return copy;
-  }
-
   #addNumber(
     parent: THREE.Object3D,
     [x, y, z]: [number, number, number],
@@ -224,21 +206,6 @@ export class CarModel {
     this.#fixed.push(body);
     parent.add(sign);
   }
-}
-
-/** Replaces the magenta that the model uses for "the colour of the car". */
-function paint(geometry: THREE.BufferGeometry, color: string): THREE.BufferGeometry {
-  const painted = geometry.clone();
-  const colors = painted.getAttribute('color');
-  const result = new Float32Array(colors.count * 3);
-  const { r, g, b } = new THREE.Color(color);
-  for (let i = 0; i < colors.count; i++) {
-    const own = [colors.getX(i), colors.getY(i), colors.getZ(i)] as const;
-    const isPaint = own[0] > 0.9 && own[1] < 0.1 && own[2] > 0.9;
-    result.set(isPaint ? [r, g, b] : own, i * 3);
-  }
-  painted.setAttribute('color', new THREE.BufferAttribute(result, 3));
-  return painted;
 }
 
 const numberMaterials = new Map<number, THREE.MeshLambertMaterial>();

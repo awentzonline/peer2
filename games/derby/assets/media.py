@@ -1,6 +1,6 @@
 """Paints the textures and synthesizes the sounds."""
 import numpy as np
-from media_tools import filtered, noise, rng, save_image, save_sound, seconds, tone
+from media_tools import filtered, hiss, loop, noise, ring, rng, save_image, save_sound, seconds, tone
 
 # ---- Textures ----
 
@@ -27,22 +27,6 @@ save_image("dirt.jpg", dirt())
 save_image("sky.jpg", sky())
 
 # ---- Sounds ----
-
-
-def loop(signal, overlap=2500):
-    """Blends the end into the beginning."""
-    t = np.linspace(0, 1, overlap)
-    signal = signal.copy()
-    signal[:overlap] = signal[:overlap] * t + signal[-overlap:] * (1 - t)
-    return signal[:-overlap]
-
-
-def ring(t, partials):
-    return sum(np.sin(2 * np.pi * f * t + f) * np.exp(-t * d) * g for f, d, g in partials)
-
-
-def hiss(t, cutoff):
-    return filtered(rng.normal(size=t.size), cutoff)
 
 
 # A V8 at 40 firings per second: uneven bangs through an open pipe. Exactly 1 s, so it repeats.

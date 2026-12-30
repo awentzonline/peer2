@@ -1,6 +1,6 @@
 """Paints the textures and synthesizes the sounds. Runs in Blender only for its numpy."""
 import numpy as np
-from media_tools import filtered, noise, rng, save_image, save_sound, seconds, tone, voice
+from media_tools import filtered, hiss, loop, noise, rng, save_image, save_sound, seconds, tone, voice
 
 # ---- Textures: the first two are multiplied with the colours that the game gives the land and water ----
 
@@ -35,18 +35,6 @@ save_image("clouds.jpg", clouds())
 save_image("ripples.jpg", ripples())
 
 # ---- Sounds ----
-
-
-def loop(signal, overlap=2500):
-    """Blends the end into the beginning."""
-    t = np.linspace(0, 1, overlap)
-    signal = signal.copy()
-    signal[:overlap] = signal[:overlap] * t + signal[-overlap:] * (1 - t)
-    return signal[:-overlap]
-
-
-def hiss(t, cutoff):
-    return filtered(rng.normal(size=t.size), cutoff)
 
 
 def notes(length, melody, decay=2.2):
