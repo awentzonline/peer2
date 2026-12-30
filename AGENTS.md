@@ -143,7 +143,11 @@ dataclass, and turns up in the designer by itself.
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: at
   once for whoever enters a room, which takes half a second, and a few milliseconds per frame when another
   party gathers in Missouri after a journey.
-  `pond-view.ts` lays finer ground with a shore over it at each water hole.
+  `pond-view.ts` lays finer ground with a shore over it at each water hole, and has the material of all water.
+  `grass-view.ts` plants grass only around the camera, one square per frame, in the colour of the ground there.
+- Plants, rocks and mountains are made in `assets/lib/nature.py`, houses and forts in `assets/props.py`. Foliage is
+  plain triangles with the normals of the whole crown, and light and dark painted into the colours: no
+  transparent textures, which cost pixels. `SCENERY` in `land-view.ts` says how many of each a region has.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
 `.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files

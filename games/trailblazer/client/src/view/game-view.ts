@@ -67,7 +67,7 @@ export class GameView implements View {
   readonly #assets: GameAssets;
   readonly #sounds: Sounds<SoundName>;
   readonly #stage: Stage;
-  readonly #sky = new Sky();
+  readonly #sky: Sky;
   readonly #markers = new Markers();
   readonly #sparks = new Particles(500);
   readonly #dust = new Particles(700, 'smoke');
@@ -91,6 +91,7 @@ export class GameView implements View {
     this.#assets = assets;
     this.#sounds = sounds;
     this.#stage = stage;
+    this.#sky = new Sky(assets.clouds);
     this.#landView = new LandView(assets, landOf(0));
     this.#landView.build();
     this.#campfire = createProp(assets, 'campfire');
@@ -144,7 +145,7 @@ export class GameView implements View {
     const focus = player
       ? { x: player.x, y: player.y, z: player.z }
       : { x: 5, y: this.#heightAt(5, 0), z: 0 };
-    this.#sky.update(journey?.clock ?? 0, focus, this.camera.position);
+    this.#sky.update(journey?.clock ?? 0, focus, this.camera.position, time);
     this.#landView.update(time, this.camera.position);
     this.#snow(focus, delta);
     this.#sparks.update(delta);

@@ -276,8 +276,19 @@ test('the props and the scenery are complete', () => {
     'cactus',
     'cattail',
     'lily',
+    'bush',
+    'flowers',
   ];
-  const stones = ['rock_grey', 'rock_red', 'bones', 'chimney_rock', 'mesa', 'peak'];
+  const stones = [
+    'rock_grey',
+    'rock_red',
+    'stone_grey',
+    'stone_red',
+    'bones',
+    'chimney_rock',
+    'mesa',
+    'peak',
+  ];
   for (const name of [...plants, ...stones, 'deadfish', 'house', 'fort', 'arch']) {
     getPart(model('scenery'), name);
   }

@@ -4,6 +4,7 @@ import os
 import random
 import sys
 
+import nature
 from modeling import Model, export, reset
 
 OUT = sys.argv[sys.argv.index("--") + 1]
@@ -95,54 +96,9 @@ def props():
     export(os.path.join(OUT, "props.glb"))
 
 
-def tree(name, trunk, height, crowns):
-    m = Model(name)
-    m.tube(0.17, height, (0, 0, height / 2), trunk, sides=6, taper=0.6)
-    for kind, size, at, color in crowns:
-        if kind == "cone":
-            m.tube(size[0], size[1], at, color, sides=7, taper=0.05)
-        else:
-            m.ball(size, at, color)
-    m.build()
-
-
-def rock(name, color, blocks):
-    m = Model(name)
-    for size, at, turn in blocks:
-        m.box(size, at, color, turn=turn, bevel=min(size) * 0.22, taper=0.72)
-    m.build()
-
-
 def scenery():
     reset()
-    green = ("#5f7f3a", "#6d8f42", "#567535")
-    tree("oak", "#5b4530", 2.6, [("ball", (2.6, 2.4, 1.9), (0, 0, 3.4), green[0]), ("ball", (1.8, 1.9, 1.5), (0.9, 0.3, 2.9), green[1]),
-                                ("ball", (1.7, 1.7, 1.4), (-0.8, -0.4, 3.0), green[2]), ("ball", (1.5, 1.5, 1.3), (0.1, 0.2, 4.3), green[1])])  # fmt: skip
-    for name, low, high in (("pine", "#2f5138", "#3d6746"), ("snowpine", "#3a5a4a", "#e8eef2")):
-        tree(name, "#4a3626", 2.0, [("cone", (1.55, 1.9), (0, 0, 2.0), low), ("cone", (1.25, 1.8), (0, 0, 3.1), low if name == "pine" else high),
-                                    ("cone", (0.92, 1.6), (0, 0, 4.2), high), ("cone", (0.55, 1.3), (0, 0, 5.2), high)])  # fmt: skip
-    tree("fir", "#4f3b2a", 4.0, [("cone", (1.9, 2.8), (0, 0, 3.2), "#234a34"), ("cone", (1.6, 2.7), (0, 0, 5.0), "#2b5a3e"),
-                                 ("cone", (1.2, 2.5), (0, 0, 6.8), "#2f6444"), ("cone", (0.7, 2.2), (0, 0, 8.6), "#387250")])  # fmt: skip
-    dead = Model("deadtree")
-    dead.tube(0.16, 2.4, (0, 0, 1.2), "#8a7a68", sides=6, taper=0.5)
-    for i, (z, tilt, length) in enumerate(((1.3, 50, 1.1), (1.7, 42, 0.9), (2.1, 35, 0.9), (2.3, 60, 0.7))):
-        a = math.radians(i * 125)
-        r = math.sin(math.radians(tilt)) * length / 2
-        at = (r * math.cos(a), r * math.sin(a), z + math.cos(math.radians(tilt)) * length / 2)
-        dead.tube(0.06, length, at, "#8a7a68", turn=(0, tilt, math.degrees(a)), sides=5, taper=0.3)
-    dead.build()
-    sage = Model("sage")
-    for i in range(6):
-        a = i * 1.05
-        sage.ball((0.5, 0.5, 0.42), (0.26 * math.cos(a), 0.26 * math.sin(a), 0.2 + (i % 2) * 0.1), ("#8a9472", "#9aa37e", "#7b8565")[i % 3])
-    sage.build()
-    grass = Model("grass")
-    for i in range(9):
-        a = i * 2.4
-        r = 0.05 + 0.022 * i
-        grass.box((0.055, 0.012, random.uniform(0.35, 0.62)), (r * math.cos(a), r * math.sin(a), 0.2), "#ffffff",
-                  turn=(random.uniform(-24, 24), random.uniform(-24, 24), math.degrees(a)), taper=0.1, bevel=0)  # fmt: skip
-    grass.build()
+    nature.everything()
     cattail = Model("cattail")
     reeds = random.Random(7)  # of its own, or everything after this would change
     for i in range(5):
@@ -182,14 +138,6 @@ def scenery():
         fish.ball((0.055, 0.055, 0.055), (x * 0.065, -0.165, 0.02), "#f4f1e6")
         fish.ball((0.026, 0.026, 0.026), (x * 0.09, -0.175, 0.03), "#1c1a18")
     fish.build()
-    cactus = Model("cactus")
-    cactus.tube(0.2, 1.9, (0, 0, 0.95), "#5f7d4a", sides=8, taper=0.85)
-    for x, z in ((1, 1.0), (-1, 0.75)):
-        cactus.tube(0.12, 0.5, (x * 0.35, 0, z), "#5f7d4a", turn=(0, 90, 0), sides=7)
-        cactus.tube(0.12, 0.7, (x * 0.56, 0, z + 0.3), "#69894f", sides=7, taper=0.8)
-    cactus.build()
-    rock("rock_grey", "#8a8a88", [((1.4, 1.1, 1.0), (0, 0, 0.4), (4, 8, 20)), ((0.8, 0.9, 0.7), (0.75, 0.3, 0.25), (10, -6, 50))])
-    rock("rock_red", "#b5764c", [((1.5, 1.2, 1.1), (0, 0, 0.45), (6, -5, 10)), ((0.9, 0.8, 1.6), (-0.7, 0.3, 0.6), (-5, 7, 60))])
     bones = Model("bones")
     for i in range(6):
         for x in (1, -1):
@@ -200,27 +148,41 @@ def scenery():
         bones.tube(0.04, 0.34, (0.12 + x * 0.26, -0.78, 0.22), "#c9bc9e", turn=(0, x * 70, 0), sides=5, taper=0.2)
     bones.build()
 
-    house = Model("house")
-    house.box((5, 4, 2.7), (0, 0, 1.35), "#b98a5c", bevel=0)
-    for i in range(6):
-        house.box((5.06, 4.06, 0.04), (0, 0, 0.3 + i * 0.45), "#94693f", bevel=0)
+    house = Model("house")  # of logs, with a porch over the door
+    logs = ("#c79a6a", "#b98a5a", "#cfa577")
+    house.box((4.9, 3.9, 2.7), (0, 0, 1.35), "#8a6540", bevel=0)
+    for i in range(9):
+        z = 0.15 + i * 0.3
+        for side in (1, -1):
+            house.tube(0.16, 5.4, (0, side * 1.93, z), logs[i % 3], turn=(0, 90, 0), sides=7)
+            house.tube(0.16, 4.4, (side * 2.43, 0, z + 0.03), logs[(i + 1) % 3], turn=(90, 0, 0), sides=7)
     for side in (1, -1):
-        house.box((5.6, 2.75, 0.14), (0, side * 1.15, 3.35), "#6b4a38", turn=(-side * 32, 0, 0), bevel=0)
+        for i in range(6):  # shingles
+            house.box((5.9, 0.52, 0.07), (0, side * (0.2 + i * 0.4), 4.12 - i * 0.25), ("#80604a", "#75563f", "#8b6a52")[i % 3], turn=(-side * 28, 0, 0), bevel=0)
     for x in (2.44, -2.44):
         for i in range(6):
             t = (i + 0.5) / 6
-            house.box((0.12, 4 * (1 - t), 0.23), (x, 0, 2.7 + 1.3 * t), "#a97c50", bevel=0)
-    house.box((1, 0.1, 1.9), (0, -2.02, 0.95), DARK, bevel=0)
+            house.box((0.14, 4 * (1 - t), 0.23), (x, 0, 2.7 + 1.3 * t), ("#c09465", "#b38655")[i % 2], bevel=0)
+    house.box((1.2, 0.2, 2.1), (0, -2.05, 1.05), PALE, bevel=0)
+    house.box((0.96, 0.24, 1.94), (0, -2.05, 0.97), "#6d4a2e", bevel=0)
     for x in (1.55, -1.55):
-        house.box((0.8, 0.1, 0.8), (x, -2.02, 1.5), "#e6dcc4", bevel=0)
-        house.box((0.64, 0.12, 0.64), (x, -2.02, 1.5), "#ffb347", glow=True, bevel=0)
-    house.box((0.7, 0.7, 1.8), (1.6, 0.6, 3.9), STONE, bevel=0.03)
+        house.box((0.96, 0.2, 0.96), (x, -2.05, 1.5), "#e6dcc4", bevel=0)
+        house.box((0.72, 0.24, 0.72), (x, -2.05, 1.5), "#ffb347", glow=True, bevel=0)
+        for offset in ((0.05, 0.74), (0.74, 0.05)):
+            house.box((offset[0], 0.27, offset[1]), (x, -2.05, 1.5), "#e6dcc4", bevel=0)
+    for x in (1.0, -1.0):
+        house.tube(0.07, 2.35, (x, -3.2, 1.17), PALE, sides=6)
+    house.box((2.5, 1.5, 0.08), (0, -2.65, 2.5), "#80604a", turn=(14, 0, 0), bevel=0)
+    house.box((2.4, 1.3, 0.14), (0, -2.7, 0.05), "#a07b52", bevel=0)
+    for i in range(7):
+        size = 0.86 - 0.03 * i
+        house.box((size, size, 0.5), (1.6 + 0.02 * (i % 2), 0.6, 2.2 + i * 0.46), ("#9b9488", "#8a8478", "#a59e91")[i % 3], turn=(0, 0, i * 5 % 7), bevel=0.05)
     house.build()
 
     fort = Model("fort")  # 20 m square, gate towards +y, where the trail is
     def palisade(x, y):
         height = 3 + random.uniform(-0.12, 0.12)
-        fort.tube(0.21, height, (x, y, height / 2), random.choice((WOOD, "#7d5932", "#966c40")), sides=6)
+        fort.tube(0.21, height, (x, y, height / 2), random.choice(("#a87c4c", "#94693f", "#b78b5a")), sides=6)
         fort.tube(0.21, 0.3, (x, y, height + 0.14), PALE, sides=6, taper=0.05)
     for i in range(48):
         at = -9.8 + i * 0.417
@@ -230,33 +192,28 @@ def scenery():
         if abs(at) > 2:
             palisade(at, 9.8)
     for x, y in ((9.5, 9.5), (-9.5, -9.5)):
-        fort.box((3.4, 3.4, 4.6), (x, y, 2.3), "#7d5932", bevel=0.03)
-        fort.box((4, 4, 1.4), (x, y, 5), WOOD, bevel=0.03)
-        fort.tube(3, 1.6, (x, y, 6.5), "#5a4030", sides=4, taper=0.05, turn=(0, 0, 45))
-    fort.box((5, 0.3, 0.5), (0, 9.8, 4), DARK, bevel=0.02)
+        fort.box((3.4, 3.4, 4.6), (x, y, 2.3), "#80603c", bevel=0.03)
+        fort.box((4, 4, 1.4), (x, y, 5), "#9a7146", bevel=0.03)
+        for i in range(11):  # logs, up to where the upper floor sticks out
+            for side in (1, -1):
+                tone = ("#a87c4c", "#9a7146", "#b78b5a")[i % 3]
+                fort.tube(0.2, 3.7, (x, y + side * 1.6, 0.2 + i * 0.4), tone, turn=(0, 90, 0), sides=6)
+                fort.tube(0.2, 3.7, (x + side * 1.6, y, 0.24 + i * 0.4), tone, turn=(90, 0, 0), sides=6)
+        for side in (1, -1):  # loopholes
+            for off in (-1, 0, 1):
+                fort.box((0.5, 0.06, 0.16), (x + off * 1.15, y + side * 2, 5.1), "#241a12", bevel=0)
+                fort.box((0.06, 0.5, 0.16), (x + side * 2, y + off * 1.15, 5.1), "#241a12", bevel=0)
+        fort.tube(3, 1.6, (x, y, 6.5), "#7a5a45", sides=4, taper=0.05, turn=(0, 0, 45))
+    fort.box((5, 0.3, 0.5), (0, 9.8, 4), "#7a5636", bevel=0.02)
     for x in (2.2, -2.2):
-        fort.box((0.4, 0.4, 4.2), (x, 9.8, 2.1), DARK, bevel=0.02)
+        fort.box((0.4, 0.4, 4.2), (x, 9.8, 2.1), "#7a5636", bevel=0.02)
     fort.box((8, 5, 2.8), (-3, -5, 1.4), PALE, bevel=0.02)
-    fort.box((8.6, 5.6, 0.3), (-3, -5, 2.95), "#5a4030", bevel=0.02)
+    fort.box((8.6, 5.6, 0.3), (-3, -5, 2.95), "#7a5a45", bevel=0.02)
     fort.tube(0.06, 9, (4, 3, 4.5), PALE, sides=6)
     fort.box((0.04, 2.2, 1.2), (4, 4.15, 8.2), "#b83a2e", bevel=0)
     fort.box((0.05, 0.9, 0.6), (4, 3.5, 8.5), "#2f4a78", bevel=0)
     fort.build()
 
-    chimney = Model("chimney_rock")
-    chimney.tube(26, 13, (0, 0, 6), "#b98f63", sides=11, taper=0.42)
-    chimney.tube(11, 6, (0, 0, 14), "#c49a6c", sides=9, taper=0.42)
-    chimney.box((4.6, 4, 15), (0, 0, 23), "#cda679", bevel=0.8, taper=0.7)
-    chimney.box((3.0, 2.8, 4), (0.2, 0, 31.5), "#d6b185", bevel=0.6, taper=0.6)
-    chimney.build()
-    mesa = Model("mesa")
-    for r, z, h, c, t in ((17, 3, 7, "#a5643c", 0.8), (13, 8, 6, "#b87548", 0.93), (11.8, 12.5, 3.4, "#c9875a", 0.95), (11.4, 14.6, 1, "#a5643c", 1)):
-        mesa.tube(r, h, (0, 0, z), c, sides=10, taper=t)
-    mesa.build()
-    peak = Model("peak")
-    peak.tube(34, 34, (0, 0, 14), "#6f737c", sides=8, taper=0.38)
-    peak.tube(13.2, 20, (0, 0, 40.9), "#eef2f6", sides=8, taper=0.04)
-    peak.build()
     arch = Model("arch")  # across the end of the trail
     for x in (4.5, -4.5):
         arch.box((0.7, 0.7, 6), (x, 0, 3), WOOD, bevel=0.06)

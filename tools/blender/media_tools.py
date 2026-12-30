@@ -22,8 +22,8 @@ def save_image(name, rgb):
     image.save(filepath=os.path.join(OUT, name), quality=85)
 
 
-def noise(size, cells):
-    """Smooth noise that repeats seamlessly."""
+def noise(size, cells, rng=rng):
+    """Smooth noise that repeats seamlessly. With an `rng` of its own, everything after it stays the same."""
     grid = rng.random((cells, cells))
     at = np.arange(size) * cells / size
     low = at.astype(int)

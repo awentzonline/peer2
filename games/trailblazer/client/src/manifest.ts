@@ -22,6 +22,7 @@ const files = {
 
   ground: asset.texture(media('ground.jpg')),
   ripples: asset.texture(media('ripples.jpg')),
+  clouds: asset.dataTexture(media('clouds.jpg')),
 
   shot: asset.sound(media('shot.wav')),
   reload: asset.sound(media('reload.wav')),

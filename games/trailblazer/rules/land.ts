@@ -181,9 +181,10 @@ export function landOf(seed: number): Land {
   return land;
 }
 
-/** Rivers wind a little. */
+/** Rivers wind a little, by this much to each side. */
+const WINDS = 9;
 export const riverX = (river: Pick<River, 'x'>, z: number): number =>
-  river.x + 9 * Math.sin(z / 34 + river.x);
+  river.x + WINDS * Math.sin(z / 34 + river.x);
 
 /** Depth of the water in the middle of the river. */
 function channel(river: River, z: number): number {
@@ -192,7 +193,11 @@ function channel(river: River, z: number): number {
 }
 
 export function riverAt(land: Land, x: number, z: number, margin = 0): River | undefined {
-  return land.rivers.find((river) => Math.abs(x - riverX(river, z)) < river.half + margin);
+  return land.rivers.find((river) => {
+    const reach = river.half + margin;
+    // Most places are far from any river, which is quicker to find out.
+    return Math.abs(x - river.x) < reach + WINDS && Math.abs(x - riverX(river, z)) < reach;
+  });
 }
 
 /** How deep the river is here; 0 on land. Water holes are too shallow to matter. */

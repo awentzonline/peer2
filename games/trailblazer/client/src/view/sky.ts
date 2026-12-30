@@ -23,7 +23,9 @@ export class Sky {
   readonly #ambient = new THREE.HemisphereLight('#ffffff', '#8a7a58', 1.4);
   readonly #dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
 
-  constructor() {
+  /** `clouds` tells how thick they are; without, the sky is clear. */
+  constructor(clouds?: THREE.Texture) {
+    if (clouds) clouds.wrapS = clouds.wrapT = THREE.RepeatWrapping;
     this.#light.castShadow = true;
     this.#light.shadow.mapSize.set(2048, 2048);
     this.#light.shadow.normalBias = 0.06;
@@ -41,6 +43,9 @@ export class Sky {
           sun: { value: new THREE.Color() },
           sunAt: { value: new THREE.Vector3() },
           stars: { value: 0 },
+          clouds: { value: clouds ?? null },
+          cover: { value: clouds ? 1 : 0 },
+          time: { value: 0 },
         },
         vertexShader: `
           varying vec3 way;
@@ -51,7 +56,8 @@ export class Sky {
           }`,
         fragmentShader: `
           uniform vec3 top, low, sun, sunAt;
-          uniform float stars;
+          uniform float stars, cover, time;
+          uniform sampler2D clouds;
           varying vec3 way;
           float random(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
           void main() {
@@ -62,6 +68,14 @@ export class Sky {
             vec3 cell = floor(at * 130.0);
             float star = step(0.9965, random(cell)) * smoothstep(0.5, 0.1, length(fract(at * 130.0) - 0.5));
             sky += star * stars * clamp(at.y * 4.0, 0.0, 1.0);
+            // They lie on a plane high above, and get lost in the haze.
+            vec2 over = at.xz / (max(at.y, 0.0) + 0.22);
+            float thick = texture2D(clouds, over * 0.13 + time * vec2(0.0009, 0.0003)).r * 0.6
+              + texture2D(clouds, over * 0.41 + time * vec2(0.0013, 0.0002)).r * 0.4;
+            float cloud = smoothstep(0.56, 0.74, thick) * smoothstep(0.03, 0.2, at.y) * cover;
+            // Darker where they are thick, and at night.
+            vec3 lit = mix(low, sun, 0.55) * (1.1 - 0.28 * smoothstep(0.64, 0.86, thick)) * (1.0 - 0.65 * stars);
+            sky = mix(sky, lit, cloud * 0.8);
             gl_FragColor = vec4(sky, 1.0);
             #include <colorspace_fragment>
           }`,
@@ -73,7 +87,7 @@ export class Sky {
     this.object.add(this.#light, this.#light.target, this.#ambient, this.#dome);
   }
 
-  update(clock: number, focus: THREE.Vector3Like, camera: THREE.Vector3): void {
+  update(clock: number, focus: THREE.Vector3Like, camera: THREE.Vector3, time = 0): void {
     const day = clock / DAY_TICKS;
     const dark = smooth((day - 0.62) / 0.09) * (1 - smooth((day - 0.92) / 0.07));
     // Around sunset and sunrise, which is where a day begins.
@@ -108,6 +122,7 @@ export class Sky {
     set('sun', blend('sun').multiplyScalar(shine));
     set('sunAt', at);
     set('stars', dark * 0.9);
+    set('time', time);
     this.#dome.position.copy(camera);
     this.fog.color.copy(low);
     this.fog.near = 70 - 30 * dark;

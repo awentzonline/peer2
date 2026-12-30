@@ -185,12 +185,20 @@ function rings(
   return geometry;
 }
 
-/** Still water: slow ripples, the sky at a flat angle, and bubbles where it is foul. */
-export function pondMaterial(ripples: THREE.Texture, time: { value: number }): THREE.Material {
+/**
+ * Water: ripples, the sky at a flat angle, and bubbles where it is foul. Ponds are still; rivers
+ * `flow` along z, in metres per second, as the rules let them carry swimmers away.
+ */
+export function waterMaterial(
+  ripples: THREE.Texture,
+  time: { value: number },
+  flow = 0,
+): THREE.Material {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.time = time;
     shader.uniforms.ripples = { value: ripples };
+    shader.uniforms.flow = { value: flow };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -205,6 +213,7 @@ export function pondMaterial(ripples: THREE.Texture, time: { value: number }): T
         '#include <common>',
         `#include <common>
         uniform float time;
+        uniform float flow;
         uniform sampler2D ripples;
         varying vec3 vPlace;
         // Rings that grow and burst, each in its own cell and at its own time.
@@ -221,8 +230,12 @@ export function pondMaterial(ripples: THREE.Texture, time: { value: number }): T
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float wave = texture2D( ripples, vPlace.xy * 0.13 + time * vec2( 0.006, 0.011 ) ).g
-          + texture2D( ripples, vPlace.yx * 0.17 - time * vec2( 0.009, 0.004 ) ).g - 1.6;
+        // Running water has smaller waves, which glitter less.
+        float runs = step( 0.01, flow );
+        vec2 drift = ( vPlace.xy - vec2( 0.0, time * flow ) ) * ( 1.0 + 0.9 * runs );
+        vec2 slower = ( vPlace.xy - vec2( 0.0, time * flow * 0.6 ) ) * ( 1.0 + 0.9 * runs );
+        float wave = texture2D( ripples, drift * 0.13 + time * vec2( 0.006, 0.011 ) ).g
+          + texture2D( ripples, slower.yx * 0.17 - time * vec2( 0.009, 0.004 ) ).g - 1.6;
         // Scum drifts together in patches.
         float scum = vPlace.z * smoothstep( 0.02, 0.14, texture2D( ripples, vPlace.yx * 0.045 + time * 0.0015 ).g - 0.74 );
         diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 + 0.35 * wave ), vec3( 0.32, 0.36, 0.1 ), scum * 0.65 );
@@ -238,7 +251,7 @@ export function pondMaterial(ripples: THREE.Texture, time: { value: number }): T
           float flat_ = pow( 1.0 - max( dot( normalize( vViewPosition ), up ), 0.0 ), 4.0 );
           float mirror = flat_ * ( 0.75 - 0.4 * vPlace.z ) * ( 1.0 - 0.7 * scum );
           outgoingLight = mix( outgoingLight, sky, mirror );
-          outgoingLight += sky * 0.22 * smoothstep( 0.12, 0.36, wave ) * ( 1.0 - scum );
+          outgoingLight += sky * ( 0.22 - 0.14 * runs ) * smoothstep( 0.12, 0.36, wave ) * ( 1.0 - scum );
         #endif
         #include <opaque_fragment>`,
       );
@@ -247,7 +260,7 @@ export function pondMaterial(ripples: THREE.Texture, time: { value: number }): T
 }
 
 export interface Growth {
-  name: 'cattail' | 'lily' | 'deadfish' | 'rock_grey';
+  name: 'cattail' | 'lily' | 'deadfish' | 'stone_grey';
   at: THREE.Matrix4;
   tone: THREE.Color;
 }
@@ -310,7 +323,13 @@ export function lifeOf(land: Land, index: number, pond: Pond): Growth[] {
   }
   for (let i = 0; i < 9; i++) {
     const id = 140 + i;
-    add('rock_grey', dice(id, 4) * 6.3, dice(id, 5) * 1.6 - 0.9, 0.12 + dice(id, 6) ** 2 * 0.3, id);
+    add(
+      'stone_grey',
+      dice(id, 4) * 6.3,
+      dice(id, 5) * 1.6 - 0.9,
+      0.15 + dice(id, 6) ** 2 * 0.3,
+      id,
+    );
   }
   return life;
 }

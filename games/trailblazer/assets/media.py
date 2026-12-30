@@ -2,13 +2,16 @@
 import numpy as np
 from media_tools import filtered, noise, rng, save_image, save_sound, seconds, tone, voice
 
-# ---- Textures: both are multiplied with the colours that the game gives the land and water ----
+# ---- Textures: the first two are multiplied with the colours that the game gives the land and water ----
 
 
-def ground(size=512):
+def ground(size=1024):
     n = noise(size, 5) * 0.2 + noise(size, 20) * 0.25 + noise(size, 80) * 0.3 + noise(size, 250) * 0.25
     pebbles = np.clip(noise(size, 170) - 0.88, 0, 1) * 2.5
-    return np.repeat((0.62 + n * 0.5 + pebbles)[..., None], 3, axis=2)
+    own = np.random.default_rng(1843)
+    fine = noise(size, 330, own) * 0.4 + noise(size, 500, own) * 0.6 - 0.5
+    clods = np.clip(noise(size, 60, own) - 0.6, 0, 1) * noise(size, 210, own)
+    return np.repeat((0.6 + n * 0.5 + pebbles + fine * 0.3 - clods * 0.35)[..., None], 3, axis=2)
 
 
 def ripples(size=512):
@@ -19,7 +22,16 @@ def ripples(size=512):
     return np.repeat((0.7 + 0.2 * noise(size, 9) + glint)[..., None], 3, axis=2)
 
 
+def clouds(size=512):
+    """How thick they are, for the shader of the sky."""
+    own = np.random.default_rng(1846)
+    layers = [noise(size, 4 * 2**i, own) * 0.55**i for i in range(6)]
+    n = sum(layers) / sum(0.55**i for i in range(6))
+    return np.repeat(((n - n.min()) / (n.max() - n.min()))[..., None], 3, axis=2)
+
+
 save_image("ground.jpg", ground())
+save_image("clouds.jpg", clouds())
 save_image("ripples.jpg", ripples())
 
 # ---- Sounds ----

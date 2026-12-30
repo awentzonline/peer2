@@ -7,6 +7,7 @@ import {
   groundHeight,
   type Land,
   LENGTH,
+  noise,
   type Region,
   regionAt,
   regionMix,
@@ -18,7 +19,8 @@ import {
   waterDepth,
 } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
-import { lifeOf, PondShape, pondMaterial, type Sample, sinkAt } from './pond-view.ts';
+import { GrassView } from './grass-view.ts';
+import { lifeOf, PondShape, type Sample, sinkAt, waterMaterial } from './pond-view.ts';
 
 const COLUMN = 2.5;
 const FROM = -90;
@@ -38,16 +40,21 @@ const ROWS = (() => {
   ];
 })();
 
-const GRASS: Record<Region['name'], [string, string]> = {
-  prairie: ['#7d9448', '#97a558'],
-  plains: ['#aa9c58', '#bfae6c'],
-  badlands: ['#bd8658', '#cf9f70'],
-  mountains: ['#dfe6ea', '#f2f5f7'],
-  valley: ['#5c8445', '#739a52'],
+const tones = (...hexes: [string, string]) =>
+  hexes.map((hex) => new THREE.Color(hex)) as [THREE.Color, THREE.Color];
+const GRASS: Record<Region['name'], [THREE.Color, THREE.Color]> = {
+  prairie: tones('#7d9448', '#97a558'),
+  plains: tones('#aa9c58', '#bfae6c'),
+  badlands: tones('#bd8658', '#cf9f70'),
+  mountains: tones('#dfe6ea', '#f2f5f7'),
+  valley: tones('#5c8445', '#739a52'),
 };
-const ROCKY: Record<Region['name'], string> = {
-  ...{ prairie: '#8d8266', plains: '#96825e', badlands: '#8f5a3c', mountains: '#7f8288' },
-  valley: '#7a7a62',
+const ROCKY: Record<Region['name'], THREE.Color> = {
+  prairie: new THREE.Color('#8d8266'),
+  plains: new THREE.Color('#96825e'),
+  badlands: new THREE.Color('#8f5a3c'),
+  mountains: new THREE.Color('#7f8288'),
+  valley: new THREE.Color('#7a7a62'),
 };
 const DIRT = new THREE.Color('#8a6a48');
 const RUT = new THREE.Color('#5f4630');
@@ -55,13 +62,21 @@ const SAND = new THREE.Color('#a8946c');
 
 /** What grows and lies around, and how many of them per 100 m of the valley. */
 const SCENERY: Record<Region['name'], Record<string, number>> = {
-  prairie: { grass: 620, oak: 9, rock_grey: 5, sage: 8 },
-  plains: { grass: 460, oak: 3, rock_grey: 9, sage: 26, bones: 1 },
-  badlands: { sage: 60, cactus: 16, rock_red: 22, deadtree: 5, bones: 3 },
-  mountains: { snowpine: 48, pine: 14, rock_grey: 24, deadtree: 4 },
-  valley: { fir: 40, pine: 16, oak: 9, grass: 420, rock_grey: 6 },
+  prairie: { oak: 15, bush: 26, flowers: 130, rock_grey: 5, stone_grey: 10, sage: 8 },
+  plains: { oak: 5, bush: 14, flowers: 30, rock_grey: 7, stone_grey: 18, sage: 40, bones: 1 },
+  badlands: { sage: 80, cactus: 16, rock_red: 16, stone_red: 40, deadtree: 5, bones: 3 },
+  mountains: { snowpine: 80, pine: 22, rock_grey: 20, stone_grey: 22, deadtree: 5 },
+  valley: { fir: 72, pine: 26, oak: 14, bush: 34, flowers: 90, rock_grey: 6, stone_grey: 8 },
+};
+/** How much of the ground has grass on it. */
+const GRASSY: Record<Region['name'], number> = {
+  ...{ prairie: 1, plains: 0.8, badlands: 0.05, mountains: 0, valley: 0.9 },
 };
 const TREES = ['oak', 'pine', 'snowpine', 'fir', 'deadtree', 'cactus'];
+/** These stand together in groves, so some of the number above are left out in between. */
+const GROVES = ['oak', 'pine', 'snowpine', 'fir'];
+/** Too small for a shadow that anybody would miss. */
+const FLAT = ['flowers', 'lily'];
 
 /**
  * Everything that stands still. It is built again for each journey, as the land changes. That takes
@@ -71,12 +86,12 @@ export class LandView {
   readonly object = new THREE.Group();
   readonly land: Land;
   readonly #chunks: { object: THREE.Object3D; x: number }[] = [];
-  readonly #waters: THREE.Texture[] = [];
   readonly #time = { value: 0 };
   readonly #ripples: THREE.Texture;
   /** Made here, and not shared with the next one. */
   readonly #own: { dispose(): void }[] = [];
   readonly #work: Iterator<void>;
+  #grass: GrassView | undefined;
 
   constructor(assets: GameAssets, land: Land) {
     this.land = land;
@@ -97,14 +112,13 @@ export class LandView {
 
   update(time: number, camera: THREE.Vector3): void {
     this.#time.value = time;
-    this.#waters.forEach((water, i) => {
-      water.offset.set(Math.sin(time * 0.2 + i) * 0.02, -time * 0.11);
-    });
+    this.#grass?.grow(camera.x, camera.z);
     for (const { object, x } of this.#chunks) object.visible = Math.abs(x - camera.x) < 330;
   }
 
   dispose(): void {
     this.object.removeFromParent();
+    this.#grass?.dispose();
     for (const thing of this.#own) thing.dispose();
     this.object.traverse((child) => {
       if (child instanceof THREE.InstancedMesh) child.dispose();
@@ -113,13 +127,13 @@ export class LandView {
 
   /** Pauses after every piece of work, each of which takes a few milliseconds at most. */
   *#buildAll(assets: GameAssets): Generator<void> {
-    yield* this.#buildGround(assets.ground);
-    yield* this.#buildRivers(assets.ripples);
+    yield* this.#buildGround(assets);
+    yield* this.#buildRivers();
     yield* this.#scatter(assets);
     this.#buildLandmarks(assets);
   }
 
-  *#buildGround(texture: THREE.Texture): Generator<void> {
+  *#buildGround(assets: GameAssets): Generator<void> {
     const columns = Math.round((TO - FROM) / COLUMN);
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -165,7 +179,7 @@ export class LandView {
     yield;
     const sample = this.#sampler(attributes);
 
-    const map = texture.clone();
+    const map = assets.ground.clone();
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({ map, vertexColors: true });
@@ -184,6 +198,22 @@ export class LandView {
       mesh.receiveShadow = true;
       this.#own.push(geometry);
       this.#addChunk(mesh, x);
+      yield;
+    }
+    yield* this.#growGrass(assets, sample);
+  }
+
+  /** The first squares, and so its shader, are there from the beginning: where every journey starts. */
+  *#growGrass(assets: GameAssets, sample: (x: number, z: number) => Sample): Generator<void> {
+    const tuft = getPart(assets.scenery, 'grass');
+    if (!(tuft instanceof THREE.Mesh)) throw new Error('The grass has to be a single mesh');
+    this.#grass = new GrassView(this.land, tuft.geometry, this.#time, sample, (x) => {
+      const { from, to, t } = regionMix(x);
+      return GRASSY[from.name] * (1 - t) + GRASSY[to.name] * t;
+    });
+    this.object.add(this.#grass.object);
+    for (let i = 0; i < 6; i++) {
+      this.#grass.grow(4, 3);
       yield;
     }
   }
@@ -222,19 +252,21 @@ export class LandView {
     const patch = hash(Math.floor(x / 5), Math.floor(z / 5), 21);
     const grass = (region: Region) => {
       const [dark, light] = GRASS[region.name];
-      return new THREE.Color(dark).lerp(new THREE.Color(light), patch);
+      return dark.clone().lerp(light, patch);
     };
-    const result = grass(from).lerp(grass(to), t);
+    const result = grass(from);
+    if (t > 0) result.lerp(grass(to), t);
     const slope =
       Math.abs(groundHeight(this.land, x + 1, z) - y) +
       Math.abs(groundHeight(this.land, x, z + 1) - y);
     const rocky = Math.max(roughness(x, z) * 0.8, smooth((slope - 0.55) / 0.5));
-    result.lerp(new THREE.Color(ROCKY[(t < 0.5 ? from : to).name]), rocky);
+    result.lerp(ROCKY[(t < 0.5 ? from : to).name], rocky);
     // The trail: a worn strip with two ruts. It ends at the last houses.
     const off = Math.abs(z - trailZ(x));
     const worn = 1 - smooth((off - 2) / 2.2);
     result.lerp(DIRT, worn * 0.72);
-    if (off > 0.6 && off < 1.3) result.lerp(RUT, 0.75);
+    if (off > 0.6 && off < 1.3)
+      result.lerp(RUT, 0.4 + 0.4 * noise(x / 6, z < trailZ(x) ? 0 : 9, 34));
     const river = riverAt(this.land, x, z, 5);
     if (river) {
       const across = Math.abs(x - riverX(river, z)) - river.half;
@@ -243,46 +275,39 @@ export class LandView {
     return result;
   }
 
-  *#buildRivers(texture: THREE.Texture): Generator<void> {
-    const waterOf = (repeatX: number, repeatZ: number) => {
-      const map = texture.clone();
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(repeatX, repeatZ);
-      this.#waters.push(map);
-      const material = new THREE.MeshLambertMaterial({
-        ...{ map, vertexColors: true, transparent: true, opacity: 0.86 },
-      });
-      this.#own.push(map, material);
-      return material;
-    };
-    const shallow = new THREE.Color('#9cc6bd');
-    const deep = new THREE.Color('#2f5f80');
+  *#buildRivers(): Generator<void> {
+    const water = waterMaterial(this.#ripples, this.#time, 1.1);
+    this.#own.push(water);
+    const shallow = new THREE.Color('#8fbdb0');
+    const deep = new THREE.Color('#1f5270');
+    // From bank to bank, close together where it gets deep.
+    const across = [-1, -0.94, -0.86, -0.74, -0.5, 0, 0.5, 0.74, 0.86, 0.94, 1];
     for (const river of this.land.rivers) {
       const positions: number[] = [];
-      const uvs: number[] = [];
       const colors: number[] = [];
       const index: number[] = [];
-      const across = 8;
       let row = 0;
       for (let z = -190; z <= 190; z += 2.5, row++) {
-        for (let i = 0; i <= across; i++) {
-          const x = riverX(river, z) + (i / across - 0.5) * 2 * river.half;
+        across.forEach((share, i) => {
+          const x = riverX(river, z) + share * river.half;
           positions.push(x, river.level, z);
-          uvs.push(i / across, z / 40);
-          const tone = shallow.clone().lerp(deep, smooth((waterDepth(this.land, x, z) - 0.3) / 1));
-          colors.push(tone.r, tone.g, tone.b);
-          if (row === 0 || i === across) continue;
-          const at = row * (across + 1) + i;
-          index.push(at - across - 1, at, at + 1, at - across - 1, at + 1, at - across);
-        }
+          const depth = waterDepth(this.land, x, z);
+          const tone = shallow.clone().lerp(deep, smooth((depth - 0.3) / 1));
+          colors.push(tone.r, tone.g, tone.b, 0.25 + 0.68 * smooth(depth / 0.35));
+          if (row === 0 || i === across.length - 1) return;
+          const at = row * across.length + i;
+          const before = at - across.length;
+          index.push(before, at, at + 1, before, at + 1, before + 1);
+        });
       }
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+      const clean = new Float32Array(positions.length / 3);
+      geometry.setAttribute('foul', new THREE.BufferAttribute(clean, 1));
       geometry.setIndex(index);
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, waterOf(river.half / 8, 3));
+      const mesh = new THREE.Mesh(geometry, water);
       mesh.receiveShadow = true;
       this.#own.push(geometry);
       this.#addChunk(mesh, river.x);
@@ -291,8 +316,7 @@ export class LandView {
   }
 
   *#buildPonds(sample: (x: number, z: number) => Sample, ground: THREE.Material): Generator<void> {
-    const ripples = this.#ripples;
-    const water = pondMaterial(ripples, this.#time);
+    const water = waterMaterial(this.#ripples, this.#time);
     this.#own.push(water);
     for (const [i, pond] of this.land.ponds.entries()) {
       const shape = new PondShape(this.land, i, pond);
@@ -323,10 +347,14 @@ export class LandView {
           for (let i = 0; i < count * share; i++) {
             const id = start * 1000 + i;
             const x = start + hash(id, salt, 1) * 100;
-            const wide = name === 'grass' ? 55 : 125;
+            const wide = name === 'flowers' ? 45 : 125;
             const z = trailZ(x) + (hash(id, salt, 2) - 0.5) * 2 * wide;
             const tree = TREES.includes(name);
-            if (!this.#isFree(x, z, tree ? 9 : name === 'grass' ? 3 : 5)) continue;
+            if (!this.#isFree(x, z, tree ? 9 : 5)) continue;
+            if (GROVES.includes(name)) {
+              const grove = smooth((noise(x / 32, z / 32, 33) - 0.25) / 0.4);
+              if (hash(id, salt, 6) > 0.12 + 0.88 * grove) continue;
+            }
             const scale = (tree ? 0.8 : 0.7) + hash(id, salt, 3) * 0.75;
             const y = groundHeight(this.land, x, z) - (tree ? 0.15 : 0.03);
             const at = new THREE.Matrix4().compose(
@@ -334,12 +362,9 @@ export class LandView {
               new THREE.Quaternion().setFromAxisAngle(up, hash(id, salt, 4) * 6.3),
               new THREE.Vector3(scale, scale, scale),
             );
-            const [dark, light] = GRASS[regionAt(x).name];
-            const shade = new THREE.Color(dark).lerp(new THREE.Color(light), hash(id, salt, 5));
-            const tone =
-              name === 'grass'
-                ? shade.multiplyScalar(1.7) // its blades stand upright and get little light
-                : new THREE.Color().setScalar(0.85 + hash(id, salt, 5) * 0.3);
+            // Some are yellower than others.
+            const [bright, warm] = [0.85 + hash(id, salt, 5) * 0.3, hash(id, salt, 7) * 0.16];
+            const tone = new THREE.Color(bright * (1 + warm), bright, bright * (1 - warm));
             const list = places.get(name) ?? [];
             list.push({ at, tone });
             places.set(name, list);
@@ -348,6 +373,7 @@ export class LandView {
         }
       }
       this.#addStones(start, places);
+      this.#addReeds(start, places);
       yield;
       this.land.ponds.forEach((pond, i) => {
         if (pond.x < start || pond.x >= start + 100) return;
@@ -364,7 +390,7 @@ export class LandView {
           list.map(({ tone }) => tone),
         );
         for (const mesh of copies.children) {
-          mesh.castShadow = name !== 'grass';
+          mesh.castShadow = !FLAT.includes(name);
           mesh.receiveShadow = true;
         }
         this.#addChunk(copies, start + 50);
@@ -385,11 +411,36 @@ export class LandView {
         .makeRotationY(hash(id, 60, 5) * 6)
         .scale(new THREE.Vector3(scale, scale, scale))
         .setPosition(x, groundHeight(this.land, x, z) - 0.05, z);
-      const name = regionAt(x).name === 'badlands' ? 'rock_red' : 'rock_grey';
+      const name = regionAt(x).name === 'badlands' ? 'stone_red' : 'stone_grey';
       const list = places.get(name) ?? [];
       list.push({ at, tone: new THREE.Color().setScalar(0.8 + hash(id, 60, 6) * 0.3) });
       places.set(name, list);
     }
+  }
+
+  /** Along the rivers, but not where they can be crossed: that has to be easy to see. */
+  #addReeds(start: number, places: Map<string, { at: THREE.Matrix4; tone: THREE.Color }[]>): void {
+    const list = places.get('cattail') ?? [];
+    for (const river of this.land.rivers) {
+      if (river.x < start || river.x >= start + 100 || regionAt(river.x).name === 'mountains') {
+        continue;
+      }
+      for (let i = 0; i < 420; i++) {
+        const dice = (salt: number) => hash(river.x * 1000 + i, salt, 61);
+        const z = (dice(1) - 0.5) * 240;
+        const side = dice(2) < 0.5 ? -1 : 1;
+        if (Math.abs(z - river.ford) < 14 || Math.abs(z - trailZ(river.x)) < 10) continue;
+        if (noise(z / 9, side * 5, river.x) < 0.52) continue;
+        const x = riverX(river, z) + side * (river.half + 0.5 - dice(3) * 1.5);
+        const scale = 0.75 + dice(4) * 0.55;
+        const at = new THREE.Matrix4()
+          .makeRotationY(dice(5) * 6.3)
+          .scale(new THREE.Vector3(scale, scale, scale))
+          .setPosition(x, groundHeight(this.land, x, z) - 0.06, z);
+        list.push({ at, tone: new THREE.Color().setScalar(0.8 + dice(6) * 0.4) });
+      }
+    }
+    if (list.length > 0) places.set('cattail', list);
   }
 
   #isFree(x: number, z: number, fromTrail: number): boolean {
