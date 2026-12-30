@@ -29,6 +29,16 @@ def add_guns(motions):
     clip("bazooka", 40, [(i / 8, shouldering(breath=0.007 * wave(i / 8))) for i in range(8)], loop=True)
     clip("bazooka_shoot", 18, [(0, shouldering()), (0.12, shouldering(back=0.12)), (0.4, shouldering(back=0.06)), (1, shouldering())])
 
+    # A big revolver in one hand, which takes the arm along when it goes off.
+    def showing_off(up=0.0, back=0.0, breath=0.0):
+        looks = {"move": (0, -0.06, 0), "hips": (0, 12, 0), "spine": (2 - back * 90, 22, 0), "head": (2, -28, -4), "lids": 8 - back * 200,
+                 "jaw": back * 160, "arm_R": (-80, 0, 8), "fore_R": (-10, 0, 0), "arm_L": (20, 0, 30), "fore_L": (-74, 0, -30)}  # fmt: skip
+        pose = standing(looks, left={**feet["right"], "yaw": 40}, right={**feet["left"], "yaw": 4})
+        return face(grasp(pose, "R", (-0.12, 1.4 + breath + up * 0.006, 0.56 - back)), "R", up)
+
+    clip("pistol", 40, [(i / 8, showing_off(breath=0.007 * wave(i / 8))) for i in range(8)], loop=True)
+    clip("pistol_shoot", 15, [(0, showing_off()), (0.14, showing_off(62, 0.2)), (0.36, showing_off(44, 0.13)), (0.7, showing_off(8, 0.02)), (1, showing_off())])
+
     # Greys hold theirs out in front, with one hand.
     def pointing(up=0.0, back=0.0, breath=0.0):
         pose = standing({"spine": (4, 24, 0), "head": (4, -20, 0), "arm_R": (-80, 0, 8), "fore_R": (-10, 0, 0), "arm_L": (14, 0, 14), "fore_L": (-34, 0, 0)},

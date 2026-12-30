@@ -1,6 +1,6 @@
 import type { EntityId } from '@peer/net';
 import type { Draft } from './draft.ts';
-import type { Alien, Part, World } from './entities.ts';
+import type { Alien, Part, Weapon, World } from './entities.ts';
 import { groundHeight } from './land.ts';
 import { hurtTruck, isDriving, laneOf, partAt, throwOff, toTruck } from './truck.ts';
 import {
@@ -92,7 +92,7 @@ export function fireBullet(
   shooter: EntityId,
   from: Point,
   angle: number,
-  { range, damage }: (typeof WEAPONS)['rifle' | 'shotgun' | 'launcher'],
+  { range, damage }: (typeof WEAPONS)[Weapon],
   salt: number,
 ): void {
   const { id, distance } = reachOf(draft.entities, from, angle, range);

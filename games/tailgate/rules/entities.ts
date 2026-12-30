@@ -41,10 +41,12 @@ const partName = oneOf(
   ...['fore_L', 'fore_R', 'leg_L', 'leg_R', 'shin_L', 'shin_R'],
 );
 
+const WEAPON_NAMES = ['rifle', 'shotgun', 'launcher', 'ak', 'revolver'] as const;
+
 const member = struct({
   /** Which of the people in the cast. */
   look: uint(3),
-  weapon: oneOf('rifle', 'shotgun', 'launcher'),
+  weapon: oneOf(...WEAPON_NAMES),
   /** Where the gun points: 0 is ahead, a quarter turn is up. */
   aim: quantized({ min: CREW.aim.min, max: CREW.aim.max, step: 0.004 }),
   /** Ticks until the next shot. */

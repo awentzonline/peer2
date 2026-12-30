@@ -64,10 +64,14 @@ export const CREW = {
 };
 
 export const WEAPONS = {
-  rifle: { damage: 48, pellets: 1, spread: 0.012, range: 70, cooldown: 25, turn: 5, kick: 0 },
-  shotgun: { damage: 15, pellets: 6, spread: 0.1, range: 26, cooldown: 33, turn: 7, kick: 0 },
+  rifle: { damage: 48, pellets: 1, spread: 0.012, range: 70, cooldown: 25, turn: 5 },
+  shotgun: { damage: 15, pellets: 6, spread: 0.1, range: 26, cooldown: 33, turn: 7 },
+  /** Sprays the whole county. */
+  ak: { damage: 12, pellets: 1, spread: 0.08, range: 40, cooldown: 4, turn: 4 },
+  /** Goes through a grey, if it hits one. */
+  revolver: { damage: 90, pellets: 1, spread: 0.05, range: 36, cooldown: 40, turn: 8 },
   /** Fires `ROCKET`s. */
-  launcher: { damage: 0, pellets: 0, spread: 0.04, range: 0, cooldown: 80, turn: 3.2, kick: 0.4 },
+  launcher: { damage: 0, pellets: 0, spread: 0.04, range: 0, cooldown: 80, turn: 3.2 },
 } as const;
 export const ROCKET = { speed: 27, gravity: 5, damage: 95, radius: 4.2, truckDamage: 0 };
 /** What a hit on a grey is worth, by where it lands. */

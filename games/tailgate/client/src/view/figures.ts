@@ -58,11 +58,15 @@ const MUZZLES: Record<Member['weapon'], THREE.Vector3Like> = {
   rifle: { x: 0, y: 1.06, z: 0 },
   shotgun: { x: 0, y: 0.84, z: 0 },
   launcher: { x: 0, y: 0.84, z: 0.13 },
+  ak: { x: 0, y: 0.9, z: 0 },
+  revolver: { x: 0, y: 0.52, z: 0.075 },
 };
 const CLIPS = {
   rifle: { idle: 'aim', shoot: 'shoot', lasts: 0.4 },
   shotgun: { idle: 'aim', shoot: 'shoot', lasts: 0.5 },
   launcher: { idle: 'bazooka', shoot: 'bazooka_shoot', lasts: 0.6 },
+  ak: { idle: 'aim', shoot: 'shoot', lasts: 0.13 },
+  revolver: { idle: 'pistol', shoot: 'pistol_shoot', lasts: 0.55 },
 } as const;
 /** Venom makes heads this much bigger, before they burst. */
 const SWELLING = 1.1;
@@ -76,7 +80,7 @@ export class CrewFigure {
   /** How far the present illness has got, from 0 to 1, and how far it was a frame ago. */
   progress = { before: 0, now: 0 };
   readonly #weapon: THREE.Object3D;
-  readonly #kind: Member['weapon'];
+  readonly weapon: Member['weapon'];
   readonly #index: number;
   #facing = RIGHT;
   #kicked = 9;
@@ -85,13 +89,18 @@ export class CrewFigure {
   constructor(assets: GameAssets, { look, weapon }: Member, index: number) {
     this.model = createPerson(assets, `cousin_${look}`);
     this.look = look;
-    this.#kind = weapon;
+    this.weapon = weapon;
     this.#index = index;
     this.#weapon = createProp(assets, weapon);
     giveTo(this.model, this.#weapon);
     const place = PLACES[index] ?? PLACES[0];
     this.holder.position.set(place.x, TRUCK.bedFloor, place.z);
     this.holder.add(this.model.object);
+  }
+
+  /** Whether this is still the same person with the same gun. */
+  isFor({ look, weapon }: Member): boolean {
+    return this.look === look && this.weapon === weapon;
   }
 
   fired(): void {
@@ -118,7 +127,7 @@ export class CrewFigure {
     this.progress.before = this.progress.now;
     this.progress.now = 0;
     if (member.action === 'fine') {
-      const { idle, shoot, lasts } = CLIPS[this.#kind];
+      const { idle, shoot, lasts } = CLIPS[this.weapon];
       if (this.#kicked < lasts) model.pose(shoot, this.#kicked / lasts, 0.03);
       else model.play(idle, 1, 0.12);
     } else if (member.action !== 'dead') {
@@ -145,7 +154,7 @@ export class CrewFigure {
 
   muzzle(): THREE.Vector3 {
     this.model.object.updateWorldMatrix(true, true);
-    return this.#weapon.localToWorld(new THREE.Vector3().copy(MUZZLES[this.#kind]));
+    return this.#weapon.localToWorld(new THREE.Vector3().copy(MUZZLES[this.weapon]));
   }
 
   get index(): number {

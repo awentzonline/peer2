@@ -34,6 +34,34 @@ def weapons():
     m.box((0.02, 0.05, 0.02), (0, -0.04, 0.1), DARK, bevel=0)
     m.build()
 
+    m = Model("ak")
+    m.tube(0.016, 0.5, (0, 0.0, 0.62), STEEL, sides=7)
+    m.tube(0.024, 0.07, (0, 0.0, 0.86), DARK, sides=8)
+    m.tube(0.014, 0.3, (0, -0.036, 0.5), STEEL, sides=6)
+    m.box((0.018, 0.08, 0.03), (0, -0.035, 0.76), DARK, bevel=0)
+    m.box((0.06, 0.07, 0.24), (0, 0.0, 0.38), "#a4592a", bevel=0.012)
+    m.box((0.055, 0.1, 0.32), (0, 0.005, 0.11), STEEL, bevel=0.012)
+    m.box((0.045, 0.04, 0.26), (0, -0.055, 0.1), DARK, bevel=0.015)
+    m.box((0.02, 0.05, 0.03), (0, -0.075, 0.26), DARK, bevel=0)
+    # The magazine is what everybody knows it by.
+    for i, (y, z, turn) in enumerate(((0.1, 0.17, 4), (0.165, 0.185, 14), (0.23, 0.21, 25), (0.29, 0.245, 36))):
+        m.box((0.042, 0.082, 0.1 - i * 0.004), (0, y, z), "#c07a2c" if i % 2 else "#b36d24", turn=(turn, 0, 0), bevel=0.006)
+    m.box((0.04, 0.13, 0.05), (0, 0.09, -0.01), "#a4592a", turn=(-18, 0, 0), bevel=0.01)
+    m.box((0.05, 0.1, 0.3), (0, 0.035, -0.19), "#a4592a", turn=(-8, 0, 0), bevel=0.015, taper=0.75)
+    m.build()
+
+    m = Model("revolver")  # as long as a forearm, or it would not show from the road
+    m.box((0.042, 0.15, 0.065), (0, 0.045, -0.01), WOOD, turn=(-16, 0, 0), bevel=0.015, taper=1.25)
+    m.box((0.044, 0.1, 0.2), (0, -0.055, 0.07), "#c4c8d0", bevel=0.01)
+    m.tube(0.052, 0.12, (0, -0.055, 0.09), "#9a9fa9", sides=6)
+    m.tube(0.026, 0.34, (0, -0.075, 0.33), "#c4c8d0", sides=9)
+    m.box((0.022, 0.035, 0.32), (0, -0.045, 0.32), "#9a9fa9", bevel=0.005)
+    m.tube(0.017, 0.01, (0, -0.075, 0.502), "#050505", sides=8)
+    m.box((0.012, 0.035, 0.03), (0, -0.11, 0.47), "#c23a2e", bevel=0)
+    m.box((0.018, 0.05, 0.03), (0, -0.115, -0.035), DARK, turn=(30, 0, 0), bevel=0)
+    m.box((0.014, 0.012, 0.09), (0, 0.035, 0.09), "#9a9fa9", bevel=0)
+    m.build()
+
     m = Model("shotgun")
     for x in (0.02, -0.02):
         m.tube(0.022, 0.62, (x, -0.005, 0.5), STEEL, sides=8)

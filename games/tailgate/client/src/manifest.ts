@@ -11,6 +11,8 @@ const sounds = {
   horn: asset.sound(media('horn.wav')),
   rifle: asset.sound(media('rifle.wav')),
   shotgun: asset.sound(media('shotgun.wav')),
+  ak: asset.sound(media('ak.wav')),
+  revolver: asset.sound(media('revolver.wav')),
   launch: asset.sound(media('launch.wav')),
   explosion: asset.sound(media('explosion.wav')),
   ping: asset.sound(media('ping.wav')),

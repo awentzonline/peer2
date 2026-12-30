@@ -17,15 +17,20 @@ import {
   WEAPONS,
 } from './tuning.ts';
 
-const ARMS: readonly Weapon[] = ['rifle', 'shotgun', 'launcher'];
+const ARMS = Object.keys(WEAPONS) as Weapon[];
 
-/** Somebody who stands on the truck from now on, and does not look like the others there. */
+/**
+ * Somebody who stands on the truck from now on, with whatever gun they own. Nobody looks like the
+ * others there or has the same gun. `dice` is from 0 to 1, and decides both.
+ */
 export function hire(crew: readonly Member[], index: number, dice: number): Member {
-  const taken = new Set(crew.filter((_, i) => i !== index).map(({ look }) => look));
+  const others = crew.filter((_, i) => i !== index);
   let look = Math.floor(dice * LOOKS) % LOOKS;
-  while (taken.has(look)) look = (look + 1) % LOOKS;
+  while (others.some((other) => other.look === look)) look = (look + 1) % LOOKS;
+  const free = ARMS.filter((arm) => others.every(({ weapon }) => weapon !== arm));
+  const weapon = free[Math.floor(((dice * LOOKS) % 1) * free.length)] ?? 'rifle';
   return {
-    ...{ look, weapon: ARMS[index] ?? 'rifle', aim: 0.1, cooldown: 0, health: CREW.health },
+    ...{ look, weapon, aim: 0.1, cooldown: 0, health: CREW.health },
     ...{ venom: 0, action: 'fine', ticks: 0, part: 'none' },
   };
 }
@@ -80,7 +85,8 @@ function aimAndShoot(
   if (!input.fire || member.cooldown > 0 || Math.abs(member.aim - wanted) > CREW.close) return;
 
   // Not all at once, and never quite as fast as the time before.
-  member.cooldown = weapon.cooldown + Math.floor(draft.random(id, 40 + index) * 6);
+  member.cooldown =
+    weapon.cooldown + Math.floor(draft.random(id, 40 + index) * Math.min(6, weapon.cooldown / 2));
   const bend = (salt: number) =>
     member.aim + (draft.random(id, 60 + index * 10 + salt) * 2 - 1) * weapon.spread;
   const muzzle = (angle: number) => ({

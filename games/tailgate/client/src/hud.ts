@@ -13,6 +13,8 @@ const ARMS: Record<Member['weapon'], string> = {
   rifle: 'deer rifle',
   shotgun: 'shotgun',
   launcher: 'drain pipe',
+  ak: 'AK-47',
+  revolver: 'big iron',
 };
 const DOING: Record<Member['action'], string> = {
   ...{ fine: '', vomit: 'throwing up', cough: 'coughing up a lung' },

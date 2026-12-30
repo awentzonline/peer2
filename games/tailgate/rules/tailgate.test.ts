@@ -1,14 +1,24 @@
 import { advance, decode, encode } from '@peer/net';
 import { describe, expect, test } from 'vitest';
-import { overTheTop } from './crew.ts';
-import type { Alien, Bolt, Entity, Input, Stage, Truck, World } from './entities.ts';
+import { hire, overTheTop } from './crew.ts';
+import type {
+  Alien,
+  Bolt,
+  Entity,
+  Input,
+  Member,
+  Stage,
+  Truck,
+  Weapon,
+  World,
+} from './entities.ts';
 import { entity, input } from './entities.ts';
 import { game } from './game.ts';
 import { STAGE } from './index.ts';
 import { groundHeight, RAMPS } from './land.ts';
 import { reachOf } from './shots.ts';
 import { toWorld } from './truck.ts';
-import { GREY, LEVEL, PLACES, SPECIES, TRUCK, VENOM, WAVE, WHEEL } from './tuning.ts';
+import { GREY, LEVEL, PLACES, SPECIES, TRUCK, VENOM, WAVE, WEAPONS, WHEEL } from './tuning.ts';
 
 const none = game.neutralInput;
 
@@ -117,6 +127,32 @@ describe('driving', () => {
 });
 
 describe('the crew', () => {
+  test('brings all kinds of guns, but never two of a kind', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      const crew: Member[] = [];
+      for (let place = 0; place < 3; place++)
+        crew.push(hire(crew, place, ((i * 7 + place) % 97) / 97));
+      expect(new Set(crew.map(({ weapon }) => weapon)).size).toBe(3);
+      for (const { weapon } of crew) seen.add(weapon);
+    }
+    expect([...seen].sort()).toEqual(Object.keys(WEAPONS).sort());
+  });
+
+  test.each(Object.keys(WEAPONS) as Weapon[])('kills a grey with only a %s', (weapon) => {
+    const scene = new Scene({ x: 90 }, alien({ x: 99, health: 60 }));
+    const crew = scene.truck.crew.map((member) => ({ ...member, weapon }));
+    put(scene, 1, { ...scene.truck, crew });
+    const aimAt = () => ({
+      aimX: (scene.alien()?.x ?? 0) - scene.truck.x,
+      aimY: (scene.alien()?.y ?? 0) + 0.8 - scene.truck.y,
+    });
+    let ticks = 0;
+    while (scene.alien()?.action !== 'dead' && ticks++ < 300)
+      scene.run(1, { fire: true, ...aimAt() });
+    expect(scene.alien()?.action).toBe('dead');
+  });
+
   test('turns over the top, and never aims through the truck', () => {
     for (let i = -20; i <= 20; i++) {
       const aim = overTheTop((i * Math.PI) / 20);

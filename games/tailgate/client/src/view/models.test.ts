@@ -40,7 +40,7 @@ test('all clips fit everybody, greys included', () => {
   expect(model('people/moves').animations.map(({ name }) => name)).toEqual(
     expect.arrayContaining([
       ...['idle', 'walk', 'run', 'panic', 'eat', 'dead', 'vomit', 'cough', 'squat', 'aim', 'shoot'],
-      ...['bazooka', 'bazooka_shoot', 'point', 'zap', 'drive', 'holler'],
+      ...['bazooka', 'bazooka_shoot', 'pistol', 'pistol_shoot', 'point', 'zap', 'drive', 'holler'],
     ]),
   );
   for (const name of [...PEOPLE, 'grey']) {

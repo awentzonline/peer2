@@ -167,6 +167,8 @@ dataclass, and turns up in the designer by itself.
 - The input has the point that the mouse is at, relative to the truck, so a late one still fits. The view
   finds it (`#aimAt`), and moves it to an alien that is close to the mouse on the screen.
 - Bullets are never sent: the view sees a `cooldown` jump up, and asks the rules (`reachOf`) how far one went.
+- Everybody hired brings a random gun, never two the same on one truck. A new one needs an entry in `WEAPONS`, a name in
+  `entities.ts`, a model and a sound of that name, and its `MUZZLES` and `CLIPS` in `figures.ts`.
 - People are caricatures with the redneck traits of `human.py` (mullet, plaid, camouflage, trucker hat, overalls), which any
   game can use; `Human.countrified` makes one of anybody. Who is who is in `assets/cast.json`; a test compares it with
   `names.ts`. Greys have the same skeleton, so all clips fit them, and they can lose the same limbs.

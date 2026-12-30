@@ -159,3 +159,10 @@ save_sound("alarm", filtered(np.tanh(wail * 2), 2200) * np.interp(t, [0, 0.1, 2,
 other = os.path.join(os.path.dirname(__file__), "../../trailblazer/client/public/media")
 for name in ("splat", "crunch", "gush", "squelch", "bite", "retch", "cough", "squits", "burp", "scream", "crickets"):
     shutil.copy(os.path.join(other, f"{name}.wav"), OUT)
+
+# ---- Later additions: anywhere above, they would change the noise in everything after them ----
+
+t = seconds(0.8)
+save_sound("revolver", hiss(t, 3800) * np.exp(-t * 20) * 4 + hiss(t, 700) * np.exp(-t * 5) * 1.4 + tone(110 * np.exp(-t * 11) + 34) * np.exp(-t * 7) * 2.2)
+t = seconds(0.35)
+save_sound("ak", hiss(t, 4400) * np.exp(-t * 42) * 3.4 + hiss(t, 1100) * np.exp(-t * 16) + tone(150 * np.exp(-t * 30) + 60) * np.exp(-t * 24) * 1.7 + ring(t, [(2300, 40, 0.15)]))

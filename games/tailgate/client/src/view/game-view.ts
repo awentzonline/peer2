@@ -31,6 +31,7 @@ import {
   STAGE,
   type Stage,
   shoulderOf,
+  TICK_RATE,
   type Truck,
   WEAPONS,
   type World,
@@ -62,8 +63,8 @@ const BREAKFAST: Fluid = ['#8f8a22', '#a8a03a', '#c9a24a'];
 const VENOMOUS: Fluid = ['#b06ae0', '#8a4ac0', '#9be02f'];
 const RUNS: Fluid = ['#5a3a14', '#6e4a1a', '#7d5a20', '#4a2f12'];
 const SLIME: Fluid = ['#5fd02a', '#48b81f', '#86ea3e'];
-/** A prediction that was wrong should not fire twice. */
-const SHORTEST_COOLDOWN = 0.3;
+/** A prediction that was wrong should not fire twice, not within this part of the cooldown. */
+const CERTAIN = 0.4;
 /** The mouse only has to be this close to an alien, as a part of the height of the screen. */
 const AIM_HELP = 0.045;
 const ILLNESS_SOUNDS = { vomit: 'retch', cough: 'cough', squat: 'squits' } as const;
@@ -584,7 +585,7 @@ export class GameView implements View {
     let there = crew[index];
     // Whoever has recovered has no holes any more.
     const patched = last !== undefined && last.health < member.health;
-    if (!there || there.figure.look !== member.look || patched) {
+    if (!there?.figure.isFor(member) || patched) {
       there?.figure.dispose();
       there = { figure: new CrewFigure(this.#assets, member, index), firedAt: 0 };
       crew[index] = there;
@@ -595,7 +596,8 @@ export class GameView implements View {
     if (member.action === 'dead') return;
     figure.update(member, truck.angle, delta, time);
 
-    if (last && member.cooldown > last.cooldown && time - there.firedAt > SHORTEST_COOLDOWN) {
+    const pause = (WEAPONS[member.weapon].cooldown / TICK_RATE) * CERTAIN;
+    if (last && member.cooldown > last.cooldown && time - there.firedAt > pause) {
       there.firedAt = time;
       figure.fired();
       this.#fire(truck, member, figure, index, own);
