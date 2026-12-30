@@ -1,10 +1,11 @@
 import type { Animal, Bandit, Pioneer, Place, Wagon } from './entities.ts';
 import { FORTS, fortAt, groundHeight, type Land } from './land.ts';
-import { PLAYER, SPECIES } from './tuning.ts';
+import { COLLISIONS, PLAYER, SPECIES } from './tuning.ts';
 
 /*
  * What nobody can walk through: wagons with their oxen, and forts, which can only be entered
- * through their gate. `keepOut` pushes out whoever got inside, `wayTo` leads around it.
+ * through their gate. `keepOut` pushes out whoever got inside, `wayTo` leads around it. Nothing of
+ * this applies while `COLLISIONS` in `tuning.ts` is off.
  */
 
 /** A rectangle on the ground, by half its width and length. `yaw` is where its length points. */
@@ -99,6 +100,7 @@ const isNear = (a: Place, b: Place, reach: number) =>
 
 /** Pushes something round out of all wagons and walls. */
 export function keepOut(wagons: Iterable<Wagon>, thing: Place, radius: number): void {
+  if (!COLLISIONS.on) return;
   const boxes = [...wagons].filter((wagon) => isNear(wagon, thing, 9)).map(boxOf);
   for (const { place, parts } of forts) if (isNear(place, thing, 14)) boxes.push(...parts);
   // Twice, for those who are pushed out of one into the next.
@@ -107,6 +109,7 @@ export function keepOut(wagons: Iterable<Wagon>, thing: Place, radius: number): 
 
 /** Wagons do not get into forts, not even with their oxen. */
 export function keepWagonOut(wagon: Wagon): void {
+  if (!COLLISIONS.on) return;
   for (const ahead of [0, 3.8]) {
     const from = {
       x: wagon.x + Math.sin(wagon.yaw) * ahead,
@@ -205,12 +208,14 @@ function pass(fort: Fort, from: Place, to: Place, margin: number): Place {
 
 /** The next place to walk to on the way to `to`, without running into anything. */
 export function wayTo(wagons: Iterable<Wagon>, from: Place, to: Place, radius: number): Place {
+  if (!COLLISIONS.on) return to;
   let next = wayPastForts(from, to, radius + 1.3);
   for (const wagon of wagons) next = around(boxOf(wagon), from, next, radius + 0.45);
   return next;
 }
 
 export function wayPastForts(from: Place, to: Place, margin: number): Place {
+  if (!COLLISIONS.on) return to;
   let next = to;
   for (const fort of forts) {
     if (isNear(fort.place, from, 80)) next = pass(fort, from, next, margin);
@@ -221,6 +226,7 @@ export function wayPastForts(from: Place, to: Place, margin: number): Place {
 /** The closest place that is at least this far from any fort. From the yard: in front of the gate. */
 export function clearOfForts(at: Place, margin: number): Place {
   const { x, z } = at;
+  if (!COLLISIONS.on) return { x, z };
   for (const fort of forts) {
     const { outer, place } = fort;
     if (gapTo(outer, at) >= margin) continue;
@@ -257,6 +263,7 @@ export function bulletReach(
   ray: Point,
   reach: number,
 ): number {
+  if (!COLLISIONS.on) return reach;
   const to = { x: from.x + ray.x * reach, z: from.z + ray.z * reach };
   let least = 1;
   const test = (box: Box, top: number) => {
@@ -290,6 +297,7 @@ const heightOf = (part: number) => (part < HOUSE - 2 ? 2.9 : part < HOUSE ? 6.8 
 
 /** Whether something is inside a wall, or a house, that is this high above the ground. */
 export function isWalled({ x, z }: Place, above: number, radius = 0): boolean {
+  if (!COLLISIONS.on) return false;
   return forts.some(({ place, parts }) => {
     if (!isNear(place, { x, z }, 12)) return false;
     return parts.some((part, i) => {

@@ -158,5 +158,11 @@ export const TASK_TICKS = {
   taste: 30,
 } as const;
 
+/**
+ * Whether wagons and forts are in the way: of people, animals, wagons, bullets and the camera. All of
+ * `solid.ts` obeys this. An object, so that tests can turn it on.
+ */
+export const COLLISIONS = { on: true };
+
 /** After an arrival, or when nobody is left, before the next party sets out. */
 export const EPILOGUE_TICKS = seconds(25);
