@@ -3,6 +3,7 @@ export * from './assets.ts';
 export * from './controls.ts';
 export * from './debris.ts';
 export * from './deformable.ts';
+export type { BodyHit, Spot, WoundLooks } from './hits.ts';
 export * from './instances.ts';
 export * from './levels.ts';
 export { Meter } from './meter.ts';

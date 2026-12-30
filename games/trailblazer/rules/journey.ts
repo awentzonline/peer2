@@ -1,6 +1,6 @@
 import type { EntityId } from '@peer/net';
 import { type Draft, distance, JOURNEY, keepInside, nearest, yawTo } from './draft.ts';
-import type { Animal, Bandit, Place, Species } from './entities.ts';
+import { type Animal, type Bandit, NO_WOUND, type Place, type Species } from './entities.ts';
 import { scare } from './harm.ts';
 import { type Region, regionAt, riverAt } from './land.ts';
 import { sicken } from './pioneer.ts';
@@ -155,6 +155,7 @@ export function bringTrouble(draft: Draft, trouble: Trouble): void {
           actionTicks: 0,
         },
         ...{ health: BANDIT.health, target: 0, thief: i % 3 === 2, loot: 0, patience: 45 },
+        wound: NO_WOUND,
       };
       draft.add(bandit);
     });
@@ -185,6 +186,7 @@ function addAnimal(draft: Draft, species: Species, place: Place): Animal | undef
     ...{ kind: 'animal', ...place, species, mood: 'calm', moodTicks: 0, target: 0 },
     ...{ yaw: draft.random(draft.journey.nextId, 11) * 6, bite: 0, meat: 0 },
     health: SPECIES[species].health,
+    wound: NO_WOUND,
   };
   draft.add(animal);
   return animal;
@@ -262,6 +264,7 @@ export function setOut(draft: Draft, chance: number): void {
       // Not everybody gets hungry at once.
       ...{ hunger: (slot * 7) % 25, thirst: (slot * 11) % 25, sick: 0, ailment: 'dysentery' },
       ...{ feral: false, tasted: false, calm: 0, target: 0, cause: 'none', eaten: false },
+      wound: NO_WOUND,
     });
   }
   for (const [id, { held }] of draft.players) {

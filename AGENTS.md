@@ -50,7 +50,8 @@ One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
   loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts),
   `Stains` (puddles on uneven ground), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
   model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh,
-  and with a `waist` it plays one clip above it and another below, such as aiming while running.
+  `hit` finds where a ray meets the skin in its present pose, and `wound` leaves a hole there (`hits.ts`);
+  with a `waist` it plays one clip above it and another below, such as aiming while running.
   `addLevels` gives skinned models simpler versions of themselves, in a worker while the game has
   already started. Each `AnimatedModel` then picks one by its size on the screen, also in shadows. All
   levels are ranges of one index, so whoever reads the triangles of a model has to ask `finest` which.
@@ -129,6 +130,10 @@ dataclass, and turns up in the designer by itself.
 - `cough.wav`, `retch.wav`, `squits.wav` and `burp.wav` are recordings, cut to match `BARKS`, `HEAVES` and
   `BURSTS`; `assets/SOUNDS.md` has their sources. `npm run assets:trailblazer` does not make them.
 - Illness only shows from `ILLNESS.shows` on: marker, complexion, symptoms and whether medicine helps.
+- Shots hit what is drawn: `aim.ts` asks the models (`AnimatedModel.hit`) what is in the cross hairs, down to
+  the bone, and sends that along as `target` and `wound`. `shoot` in `harm.ts` only checks that it can be true,
+  so whoever fires without a `target` hits nobody. `RIFLE.damage` depends on the part (`zoneOf`). The last `wound`
+  stays in the entity, for `gore.ts` to show it. A new bone has to be added to `PARTS` in `entities.ts`; a test checks that.
 - `client/src/view`: `aim.ts` turns what is in the cross hairs into a direction for the rifle,
   `land-view.ts` builds ground and scenery from the rules' `groundHeight`, once per journey: at
   once for whoever enters a room, which takes half a second, and a few milliseconds per frame when another

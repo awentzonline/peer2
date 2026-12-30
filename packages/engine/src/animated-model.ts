@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { type BodyHit, hitSkin, type Spot, sharesOf, type WoundLooks, woundSkin } from './hits.ts';
 import { finest, pickLevels } from './levels.ts';
 
 export interface MoveOptions {
@@ -27,6 +28,8 @@ export class AnimatedModel {
   readonly #current: Partial<Record<Half, THREE.AnimationAction>> = {};
   #stepping = false;
   readonly #waist: Waist | undefined;
+  /** Only a wounded model has a geometry of its own. */
+  #ownGeometry: THREE.BufferGeometry | undefined;
   /** Turns the legs to the left, by this angle, below an upper body that stays as it is. */
   twist = 0;
   /** Lets the upper body look up, by this angle. */
@@ -108,10 +111,7 @@ export class AnimatedModel {
   sever(name: string): THREE.Mesh | undefined {
     const bone = this.part(name);
     if (bone.scale.x < 0.01) return undefined;
-    let skin: THREE.SkinnedMesh | undefined;
-    this.object.traverse((child) => {
-      if (child instanceof THREE.SkinnedMesh) skin ??= child;
-    });
+    const skin = this.#skin();
     if (!skin) return undefined;
     this.object.updateMatrixWorld(true);
     const piece = cutOut(skin, bone);
@@ -119,7 +119,50 @@ export class AnimatedModel {
     return piece;
   }
 
+  /** Where a ray meets this model as it was last drawn: see `hitSkin`. */
+  hit(ray: THREE.Ray, slack = 0): BodyHit | undefined {
+    const skin = this.#skin();
+    return skin && hitSkin(skin, ray, slack);
+  }
+
+  /** Does ahead of time what the first `hit` on a model of this kind would have to do. */
+  prepareHits(): void {
+    const skin = this.#skin();
+    if (skin) sharesOf(skin.geometry);
+  }
+
+  /**
+   * Leaves a wound where something has hit. Returns something at the wound, which moves with the
+   * body and whose y axis points out of it; `undefined` if there is no such part.
+   */
+  wound(spot: Spot, looks: WoundLooks): THREE.Object3D | undefined {
+    const skin = this.#skin();
+    if (!skin?.skeleton.bones.some(({ name }) => name === spot.part)) return undefined;
+    if (!this.#ownGeometry) {
+      this.#ownGeometry = skin.geometry.clone();
+      skin.geometry = this.#ownGeometry;
+      pickLevels(skin);
+    }
+    const place = woundSkin(skin, spot, looks);
+    if (!place) return undefined;
+    const opening = new THREE.Object3D();
+    opening.position.copy(place.at);
+    opening.quaternion.setFromUnitVectors(UP, place.out);
+    this.part(spot.part).add(opening);
+    opening.updateWorldMatrix(true, false);
+    return opening;
+  }
+
+  #skin(): THREE.SkinnedMesh | undefined {
+    let skin: THREE.SkinnedMesh | undefined;
+    this.object.traverse((child) => {
+      if (child instanceof THREE.SkinnedMesh) skin ??= child;
+    });
+    return skin;
+  }
+
   dispose(): void {
+    this.#ownGeometry?.dispose();
     this.#mixer.stopAllAction();
     this.object.removeFromParent();
     for (const material of this.#materials) material.dispose();

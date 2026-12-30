@@ -107,12 +107,17 @@ export class GameView implements View {
   rehearse(): THREE.Object3D {
     this.#markers.rehearse();
     const group = new THREE.Group();
-    for (const { object } of createEverybody(this.#assets)) group.add(object);
+    for (const model of createEverybody(this.#assets)) {
+      model.prepareHits();
+      group.add(model.object);
+    }
     for (const asset of Object.values(this.#assets)) {
       // The people are there already.
       if ('scene' in asset && !asset.scene.getObjectByName('hips'))
         group.add(new AnimatedModel({ scene: asset.scene, animations: [] }).object);
     }
+    for (const kind of ['rabbit', 'deer', 'bison', 'wolf', 'bear', 'snake'] as const)
+      new AnimatedModel(this.#assets[kind]).prepareHits();
     const limb = new AnimatedModel(this.#assets.wolf).sever('head');
     if (limb) group.add(limb);
     return group;
@@ -161,10 +166,10 @@ export class GameView implements View {
     const wagons = [...world.values()].filter((one) => one.kind === 'wagon');
     this.#shoulder.update(player, { yaw, pitch }, land, wagons, delta);
     this.camera.updateMatrixWorld();
-    this.aim = aimAt(this.camera, player, world, land);
-    const { pitch: aimPitch, target, flagYaw } = this.aim;
+    this.aim = aimAt(this.camera, player, world, land, this.#figures);
+    const { pitch: aimPitch, target, wound, flagYaw } = this.aim;
     const aimYaw = input.unflag ? (flagYaw ?? this.aim.yaw) : this.aim.yaw;
-    this.#stage.send({ ...input, yaw: aimYaw, pitch: aimPitch, target });
+    this.#stage.send({ ...input, yaw: aimYaw, pitch: aimPitch, target, wound });
 
     // A lantern after dark.
     this.#lantern.position.set(
@@ -231,13 +236,15 @@ export class GameView implements View {
         break;
       case 'animal': {
         const figure = this.#figure(id, () => new AnimalFigure(this.#assets, entity));
-        if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last, id);
+        if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last);
+        else this.#gore.scar(figure.model, entity.wound);
         figure.update(entity as never, this.#footing(entity.x, entity.z, 0.6), delta);
         break;
       }
       case 'bandit': {
         const figure = this.#figure(id, () => new BanditFigure(this.#assets, entity, id));
         if (last?.kind === 'bandit') this.#reactBandit(figure as BanditFigure, entity, last, id);
+        else this.#gore.scar(figure.model, entity.wound);
         figure.update(entity as never, this.#footing(entity.x, entity.z), delta);
         break;
       }
@@ -291,7 +298,10 @@ export class GameView implements View {
     if (eaten) this.#thing(`remains${id}`, 'remains', pioneer);
     else if (buried && !lost) this.#thing(`grave${id}`, 'grave', pioneer);
     if (last?.kind === 'pioneer') this.#reactPioneer(figure, pioneer, last, id, delta);
-    else if (dead) this.#gore.settle(figure.model, cause, id);
+    else {
+      this.#gore.scar(figure.model, pioneer.wound);
+      if (dead) this.#gore.settle(figure.model, pioneer, id);
+    }
     if (!figure.model.object.visible) return;
 
     figure.camping = journey?.phase === 'muster' || (journey !== undefined && isCamp(journey));
@@ -428,7 +438,7 @@ export class GameView implements View {
     const lost = last.health - now.health;
     if (lost >= 10) {
       figure.flash();
-      if (now.cause !== 'river') this.#bleed(now, 1.1, 1.4);
+      if (now.cause !== 'river') this.#wound(figure, now, last, 1.1, 1.4);
       this.#play(now.health === 0 ? 'scream' : 'hurt', now, 0.8);
     } else if (started === 'dead') {
       this.#play('hurt', now, 0.5);
@@ -472,14 +482,14 @@ export class GameView implements View {
     else this.#gore.vomit(figure.model, now, before, fraction, delta);
   }
 
-  #reactAnimal(figure: AnyFigure, now: Animal, last: Animal, id: number): void {
+  #reactAnimal(figure: AnyFigure, now: Animal, last: Animal): void {
     if (now.health < last.health) {
       figure.flash();
-      this.#bleed(now, 0.8, 1.2);
+      this.#wound(figure, now, last, 0.8, 1.2);
       this.#play('thump', now, 0.6);
     }
     if (now.mood === 'dead' && last.mood !== 'dead') {
-      this.#gore.killAnimal(figure.model, now.species, id);
+      this.#gore.killAnimal(figure.model, now);
     }
     if (now.mood === 'dead' && now.meat < last.meat) {
       this.#gore.butcher(new THREE.Vector3(now.x, this.#heightAt(now.x, now.z) + 0.5, now.z));
@@ -508,10 +518,11 @@ export class GameView implements View {
   #reactBandit(figure: BanditFigure, now: Bandit, last: Bandit, id: number): void {
     if (now.health < last.health) {
       figure.flash();
-      this.#bleed(now, 1.1, 1.4);
+      this.#wound(figure, now, last, 1.1, 1.4);
       this.#play('hurt', now, 0.7);
     }
-    if (now.action === 'dead' && last.action !== 'dead') this.#gore.killBandit(figure.model, id);
+    if (now.action === 'dead' && last.action !== 'dead')
+      this.#gore.killBandit(figure.model, now, id);
     const fired = last.action === 'aim' && now.action === 'approach';
     if (fired) this.#gunfire(figure.muzzle, now);
   }
@@ -553,6 +564,20 @@ export class GameView implements View {
     this.#dust.burst({
       ...{ at, color: '#b08a5c', count: 14, size: 0.22, life: 0.6, speed: 2.2, gravity: 5 },
     });
+  }
+
+  /** A new wound bleeds where the bullet went in; teeth and knives leave none. */
+  #wound(
+    { model }: AnyFigure,
+    now: Pioneer | Bandit | Animal,
+    { wound: old }: Pioneer | Bandit | Animal,
+    height: number,
+    amount: number,
+  ): void {
+    const { part, x, y, z } = now.wound;
+    const isNew = part !== old.part || x !== old.x || y !== old.y || z !== old.z;
+    if (isNew && this.#gore.shoot(model, now.wound)) return;
+    this.#bleed(now, height, amount);
   }
 
   #bleed({ x, z }: { x: number; z: number }, height: number, amount: number): void {

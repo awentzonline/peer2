@@ -37,7 +37,7 @@ export interface Intent {
   yaw: number;
   pitch: number;
   /** All of the input but where the bullet goes, which depends on what is in the cross hairs. */
-  input: Omit<Input, 'yaw' | 'pitch' | 'target'>;
+  input: Omit<Input, 'yaw' | 'pitch' | 'target' | 'wound'>;
 }
 
 export function readIntent(): Intent {

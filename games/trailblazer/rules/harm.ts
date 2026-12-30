@@ -1,6 +1,17 @@
 import type { EntityId } from '@peer/net';
 import { type Draft, distance, nearest, turn, yawTo } from './draft.ts';
-import type { Animal, Bandit, Cause, Input, Pioneer, Place, Player } from './entities.ts';
+import {
+  type Animal,
+  type Bandit,
+  type Cause,
+  type Input,
+  NO_WOUND,
+  type Part,
+  type Pioneer,
+  type Place,
+  type Player,
+  type Wound,
+} from './entities.ts';
 import { groundHeight } from './land.ts';
 import { bulletReach } from './solid.ts';
 import { RIFLE, SPECIES, seconds } from './tuning.ts';
@@ -55,72 +66,84 @@ export function scare(animal: Animal, from: Place, ticks = seconds(5)): void {
   animal.target = 0;
 }
 
-interface Hit {
-  along: number;
-  strike(): void;
+/** What a hit there does. */
+export function zoneOf(part: Part): keyof typeof RIFLE.damage {
+  if (/^(head|jaw|eyes|lids?|tongue|neck|ear)(_|$)/.test(part)) return 'head';
+  if (/^(arm|fore|hand|leg|shin|foot|toe|tail|tip|rattle)(_|$)/.test(part)) return 'limb';
+  return 'body';
+}
+
+const EXPOSED = ['chest', 'spine', 'arm_L', 'arm_R', 'leg_L', 'leg_R', 'head'] as const;
+
+/** For those who shoot without cross hairs. */
+export function woundSomewhere(draft: Draft, id: EntityId): Wound {
+  const part = EXPOSED[Math.floor(draft.random(id, 42) * EXPOSED.length)] ?? 'chest';
+  return { ...NO_WOUND, part };
 }
 
 /**
- * One bullet. The shooter saw everybody else a moment in the past, so the target that they had in
- * their cross hairs may be a little off the line, but not more than it can have moved since.
+ * One bullet. It hits what the shooter saw in the cross hairs, or nothing: only the shooter's own
+ * picture shows where the arms and legs of everybody were at that moment, and nobody should hit a
+ * friend who was not in the way. All that is checked here is whether it can be true: the target may
+ * be off the line by no more than it can have moved since, and nothing solid may be in between.
  */
 export function shoot(draft: Draft, id: EntityId, shooter: Player, input: Input): void {
-  const muzzle = { x: shooter.x, y: shooter.y + EYES, z: shooter.z };
-  const level = Math.cos(input.pitch);
-  const ray = {
-    x: Math.sin(input.yaw) * level,
-    y: Math.sin(input.pitch),
-    z: Math.cos(input.yaw) * level,
-  };
-  const reach = bulletReach(draft.land, draft.wagons.values(), muzzle, ray, RIFLE.range);
-  let first: Hit | undefined;
-  const test = (
-    target: EntityId,
-    at: Place,
-    radius: number,
-    height: number,
-    strike: () => void,
-  ) => {
-    const x = at.x - muzzle.x;
-    const z = at.z - muzzle.z;
-    const along = x * ray.x + z * ray.z;
-    // `along` is shorter than the way of the bullet when it goes up or down.
-    if (along < 0.3 || along > (first?.along ?? reach * level * level)) return;
-    const aside = Math.abs(x * ray.z - z * ray.x) / level;
-    const wide = radius + (target === input.target ? Math.min(RIFLE.leeway, along * 0.25) : 0);
-    if (aside > wide) return;
-    const y = groundHeight(draft.land, at.x, at.z) + height / 2 - muzzle.y;
-    if (Math.abs(y - (ray.y / level) * along) > height / 2 + wide - radius + 0.1) return;
-    if (isBlocked(draft, muzzle, ray, along)) return;
-    first = { along, strike };
-  };
-
-  for (const [target, animal] of draft.animals) {
-    if (animal.mood === 'dead') continue;
-    const { radius, height } = SPECIES[animal.species];
-    test(target, animal, radius, height, () => {
-      hurtAnimal(animal, RIFLE.damage);
-      // Bears take it personally; the others run.
-      if (animal.species === 'bear') provoke(animal, id);
-      else if (animal.species !== 'wolf' || draft.random(target, 41) < 0.5) scare(animal, shooter);
-    });
-  }
-  for (const [target, bandit] of draft.bandits) {
-    if (bandit.action === 'dead') continue;
-    test(target, bandit, 0.45, 1.8, () => {
-      hurtBandit(draft, target, bandit, RIFLE.damage);
-      if (bandit.action !== 'dead') bandit.target = id;
-    });
-  }
-  for (const [target, pioneer] of draft.living()) {
-    test(target, pioneer, 0.35, 1.7, () => hurtPioneer(pioneer, RIFLE.damage, 'bullet'));
-  }
-  first?.strike();
-
+  strike(draft, id, shooter, input);
   for (const animal of draft.animals.values()) {
     if (animal.mood !== 'calm' || animal.species === 'bear') continue;
     if (distance(animal, shooter) < RIFLE.loud) scare(animal, shooter);
   }
+}
+
+function strike(draft: Draft, id: EntityId, shooter: Player, input: Input): void {
+  const { target, wound } = input;
+  const damage = RIFLE.damage[zoneOf(wound.part)];
+  const animal = draft.animals.get(target);
+  const bandit = draft.bandits.get(target);
+  const pioneer = draft.pioneers.get(target);
+  if (animal && animal.mood !== 'dead') {
+    const { radius, height } = SPECIES[animal.species];
+    if (!canHit(draft, shooter, input, animal, radius, height)) return;
+    animal.wound = wound;
+    hurtAnimal(animal, damage);
+    // Bears take it personally; the others run.
+    if (animal.species === 'bear') provoke(animal, id);
+    else if (animal.species !== 'wolf' || draft.random(target, 41) < 0.5) scare(animal, shooter);
+  } else if (bandit && bandit.action !== 'dead') {
+    if (!canHit(draft, shooter, input, bandit, 0.45, 1.8)) return;
+    bandit.wound = wound;
+    hurtBandit(draft, target, bandit, damage);
+    if (bandit.health > 0) bandit.target = id;
+  } else if (pioneer && pioneer.action !== 'dead') {
+    if (!canHit(draft, shooter, input, pioneer, 0.45, 1.8)) return;
+    pioneer.wound = wound;
+    hurtPioneer(pioneer, damage, 'bullet');
+  }
+}
+
+function canHit(
+  draft: Draft,
+  shooter: Player,
+  { yaw, pitch }: Input,
+  at: Place,
+  radius: number,
+  height: number,
+): boolean {
+  const muzzle = { x: shooter.x, y: shooter.y + EYES, z: shooter.z };
+  const level = Math.cos(pitch);
+  const ray = { x: Math.sin(yaw) * level, y: Math.sin(pitch), z: Math.cos(yaw) * level };
+  const x = at.x - muzzle.x;
+  const z = at.z - muzzle.z;
+  /** Over the ground, as the crow flies. */
+  const along = (x * ray.x + z * ray.z) / level;
+  const reach = bulletReach(draft.land, draft.wagons.values(), muzzle, ray, RIFLE.range) * level;
+  if (along < -radius || along - radius > reach) return false;
+  const leeway = Math.min(RIFLE.leeway, 0.6 + Math.max(0, along) * 0.25);
+  const aside = Math.abs(x * ray.z - z * ray.x) / level;
+  if (aside > radius + leeway) return false;
+  const y = groundHeight(draft.land, at.x, at.z) + height / 2 - muzzle.y;
+  if (Math.abs(y - (ray.y / level) * along) > height / 2 + leeway) return false;
+  return !isBlocked(draft, muzzle, ray, along / level);
 }
 
 /** Whether wagons and walls let a shot through, to this height above the ground. */

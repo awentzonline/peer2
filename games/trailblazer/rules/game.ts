@@ -2,7 +2,7 @@ import { type Game, struct, uint } from '@peer/net';
 import { controlAnimal } from './animals.ts';
 import { controlBandit } from './bandits.ts';
 import { Draft, JOURNEY, turn } from './draft.ts';
-import { chatText, type Entity, entity, type Input, input } from './entities.ts';
+import { chatText, type Entity, entity, type Input, input, NO_WOUND } from './entities.ts';
 import { runJourney, setOut } from './journey.ts';
 import { controlPioneer, keepApart } from './pioneer.ts';
 import { controlPlayer, createPlayer } from './player.ts';
@@ -13,7 +13,8 @@ import { TICK_RATE } from './tuning.ts';
 export type ChatMessage = { from: number; text: string };
 
 const neutralInput: Input = {
-  ...{ x: 0, z: 0, sprint: false, aim: false, reload: false, yaw: 0, pitch: 0, target: 0 },
+  ...{ x: 0, z: 0, sprint: false, aim: false, reload: false, yaw: 0, pitch: 0 },
+  ...{ target: 0, wound: NO_WOUND },
   ...{
     fire: false,
     use: false,

@@ -1,9 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
-import { Box3, type Mesh, Quaternion, Vector3 } from 'three';
+import { Box3, type Mesh, Quaternion, Ray, SkinnedMesh, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import cast from '../../../assets/cast.json' with { type: 'json' };
-import { FORTS, fortAt, groundHeight, isWalled, landOf, PIONEERS } from '../../../rules/index.ts';
+import {
+  FORTS,
+  fortAt,
+  groundHeight,
+  isWalled,
+  landOf,
+  PARTS,
+  PIONEERS,
+} from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
 import { GAITS } from './figure.ts';
 
@@ -230,5 +238,55 @@ test('the props and the scenery are complete', () => {
   const stones = ['rock_grey', 'rock_red', 'bones', 'chimney_rock', 'mesa', 'peak'];
   for (const name of [...plants, ...stones, 'deadfish', 'house', 'fort', 'arch']) {
     getPart(model('scenery'), name);
+  }
+});
+
+test('bullets hit the bodies as they are drawn, and leave a wound there', () => {
+  const figure = new AnimatedModel(
+    retarget(model('people/pioneer_0'), model('people/moves'), 'hips'),
+  );
+  figure.object.position.set(20, 3, -5);
+  figure.pose('idle', 0);
+  figure.update(1);
+  figure.object.updateMatrixWorld(true);
+  const from = (point: Vector3) => new Ray(point.clone().setZ(point.z + 10), new Vector3(0, 0, -1));
+  const at = (part: string) => figure.part(part).getWorldPosition(new Vector3());
+
+  const face = at('head').add(new Vector3(0, 0.08, 0));
+  const hit = figure.hit(from(face));
+  expect(['head', 'jaw', 'eyes', 'lids']).toContain(hit?.part);
+  expect(hit?.distance).toBeGreaterThan(9.7);
+  expect(hit?.distance).toBeLessThan(10);
+  expect(figure.hit(from(at('shin_L')))?.part).toMatch(/^(shin|leg)_L$/);
+  // Next to the neck, between the legs, and an arm's length away.
+  expect(figure.hit(from(face.clone().add(new Vector3(0.25, 0, 0))))).toBeUndefined();
+  expect(figure.hit(from(at('hips').setY(3.1)))).toBeUndefined();
+  const beside = from(at('chest').add(new Vector3(0.45, 0, 0)));
+  expect(figure.hit(beside)).toBeUndefined();
+  expect(figure.hit(beside, 0.4)).toBeDefined();
+
+  const chest = figure.hit(from(at('chest')));
+  if (!chest) throw new Error('Missed');
+  const opening = figure.wound(chest, { radius: 0.09, depth: 0.03, color: '#400' });
+  const place = opening?.getWorldPosition(new Vector3());
+  expect(place?.distanceTo(chest.point)).toBeLessThan(0.05);
+  expect(figure.hit(from(chest.point))?.distance).toBeGreaterThan(chest.distance);
+  // Others of the same kind stay as they are.
+  const whole = new AnimatedModel(model('people/pioneer_0'));
+  const geometries = [figure, whole].map(({ object }) => {
+    const found = object.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh;
+    return found.geometry;
+  });
+  expect(geometries[0]).not.toBe(geometries[1]);
+});
+
+test('the rules know every bone that a bullet can hit', () => {
+  for (const name of [...PEOPLE, ...BEASTS.filter((beast) => beast !== 'ox'), 'snake']) {
+    model(name).scene.traverse((child) => {
+      if (child instanceof SkinnedMesh)
+        expect(PARTS).toEqual(
+          expect.arrayContaining(child.skeleton.bones.map((bone) => bone.name)),
+        );
+    });
   }
 });

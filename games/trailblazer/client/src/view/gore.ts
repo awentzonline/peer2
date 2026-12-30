@@ -1,6 +1,16 @@
 import { type AnimatedModel, Debris, getPart, Particles, Stains } from '@peer/engine';
 import * as THREE from 'three';
-import type { Cause, Pioneer, Place, Species } from '../../../rules/index.ts';
+import {
+  type Animal,
+  type Bandit,
+  type Cause,
+  type Part,
+  type Pioneer,
+  type Place,
+  type Species,
+  type Wound,
+  zoneOf,
+} from '../../../rules/index.ts';
 import type { GameAssets, SoundName } from '../manifest.ts';
 
 /*
@@ -40,6 +50,8 @@ const BEASTS: Record<Species, { neck: number; leg: number; lean: number }> = {
   bear: { neck: 0.2, leg: 0.17, lean: 1.3 },
   snake: { neck: 0.03, leg: 0, lean: 0 },
 };
+/** What a bullet leaves behind, in metres. */
+const HOLE = { radius: 0.085, depth: 0.03, color: '#4a0303' };
 const LEGS = ['leg_FL', 'leg_FR', 'leg_BL', 'leg_BR'] as const;
 const LIMBS = ['arm_L', 'leg_R', 'fore_R', 'shin_L', 'head', 'arm_R', 'leg_L'] as const;
 
@@ -68,11 +80,32 @@ const GUTS = [
 const pick = <T>(from: readonly T[], id: number): T => from[id % from.length] as T;
 const any = <T>(from: readonly T[]): T => pick(from, Math.floor(Math.random() * from.length));
 
-/** What is left of somebody who met this end. */
-function woundsOf(cause: Cause, id: number): Wounds | undefined {
+/** Hands and feet do not come off alone. */
+const jointOf = (part: Part): string =>
+  part.replace(/^hand/, 'fore').replace(/^foot/, 'shin').replace(/^toe/, 'leg');
+
+/** What a deadly bullet does, depending on where it went in. */
+function shotWounds(part: Part, id: number): Wounds {
+  const zone = zoneOf(part);
+  if (zone === 'head') {
+    return part === 'neck'
+      ? { off: ['head'], spills: ['tooth', 'tooth', 'chunk'] }
+      : { off: [], pops: true, spills: HEAD };
+  }
+  if (zone === 'limb') return { off: [jointOf(part)], spills: ['chunk', 'chunk', 'bone'] };
+  return {
+    off: [],
+    spills:
+      id % 2 ? ['guts', 'gut_rope', 'gut_rope', 'chunk'] : ['heart', 'ribs', 'chunk', 'chunk'],
+  };
+}
+
+/** What is left of somebody who met this end. `part` is where the last bullet went in. */
+function woundsOf(cause: Cause, id: number, part: Part): Wounds | undefined {
   switch (cause) {
     case 'bullet':
     case 'bandits':
+      if (part !== 'none') return shotWounds(part, id);
       return pick<Wounds>(
         [
           { off: [], pops: true, spills: HEAD },
@@ -215,6 +248,31 @@ export class Gore {
     this.#stains.add({ x: at.x, z: at.z, radius: 0.3 + amount * 0.25, color: any(BLOOD) });
   }
 
+  /** A bullet goes in: a hole that stays, and bleeds for a while. False if there is no such part. */
+  shoot(model: AnimatedModel, wound: Wound): boolean {
+    const opening = this.scar(model, wound);
+    if (!opening) return false;
+    const at = opening.getWorldPosition(new THREE.Vector3());
+    const out = new THREE.Vector3(0, 1, 0).transformDirection(opening.matrixWorld);
+    for (const color of BLOOD) {
+      this.#drops.burst({
+        ...{ at, color, count: 26, size: 0.08, life: 3, speed: 1.5, gravity: 11, spread: 0.04 },
+        drift: { x: out.x * 3.5, y: out.y * 3.5 + 1, z: out.z * 3.5 },
+      });
+    }
+    this.#throw(['chunk'], at, 2.5);
+    this.#stains.add({ x: at.x, z: at.z, radius: 0.4, color: any(BLOOD) });
+    this.#fountains.push({ from: opening, left: 4, lasts: 4, power: 2.4 });
+    this.#play('splat', at, 0.6);
+    return true;
+  }
+
+  /** Only the hole. */
+  scar(model: AnimatedModel, { part, x, y, z }: Wound): THREE.Object3D | undefined {
+    if (part === 'none') return undefined;
+    return model.wound({ part, at: new THREE.Vector3(x, y, z) }, HOLE);
+  }
+
   #spurt({ from, left, lasts, power }: Fountain, delta: number): void {
     const at = from.getWorldPosition(new THREE.Vector3());
     const up = new THREE.Vector3(0, 1, 0);
@@ -257,19 +315,19 @@ export class Gore {
   // ---- Bodies ----
 
   /** Somebody has just died. Nothing of this is for those who die of hunger, cold or water. */
-  kill(model: AnimatedModel, { cause, ailment }: Pioneer, id: number): void {
+  kill(model: AnimatedModel, { cause, ailment, wound }: Pioneer, id: number): void {
     const at = middleOf(model);
     if (cause === 'dysentery' || cause === 'cholera') {
       this.#erupt(model, VOMIT[ailment]);
       return;
     }
-    const wounds = woundsOf(cause, id);
+    const wounds = woundsOf(cause, id, wound.part);
     if (wounds) this.#maim(model, wounds, at);
   }
 
   /** The same for somebody who was dead before we came: without the show. */
-  settle(model: AnimatedModel, cause: Cause, id: number): void {
-    const wounds = woundsOf(cause, id);
+  settle(model: AnimatedModel, { cause, wound }: Pioneer, id: number): void {
+    const wounds = woundsOf(cause, id, wound.part);
     if (!wounds) return;
     if (wounds.flat) model.object.scale.y = wounds.flat;
     for (const bone of wounds.pops ? [...wounds.off, 'head'] : wounds.off) {
@@ -277,12 +335,12 @@ export class Gore {
     }
   }
 
-  killBandit(model: AnimatedModel, id: number): void {
-    const wounds = woundsOf('bandits', id);
+  killBandit(model: AnimatedModel, { wound }: Bandit, id: number): void {
+    const wounds = woundsOf('bandits', id, wound.part);
     if (wounds) this.#maim(model, wounds, middleOf(model));
   }
 
-  killAnimal(model: AnimatedModel, species: Species, id: number): void {
+  killAnimal(model: AnimatedModel, { species, wound: { part } }: Animal): void {
     const at = middleOf(model);
     if (species === 'rabbit') {
       // A rifle is a bit much for a rabbit.
@@ -294,8 +352,10 @@ export class Gore {
     this.bleed(at, species === 'snake' ? 0.6 : 2.2);
     if (species === 'snake') return;
     this.#throw(['chunk', 'chunk', 'gut_rope', 'tooth', 'bone'], at, 4);
-    if (id % 2 === 0) this.#takeOff(model, 'head', 5, BEASTS[species]);
-    if (id % 3 === 0) this.#takeOff(model, LEGS[id % 4] ?? 'leg_FL', 5, BEASTS[species]);
+    // The whole leg, wherever it was hit.
+    const leg = LEGS.find((name) => part.endsWith(name.slice(3)));
+    if (zoneOf(part) === 'head') this.#takeOff(model, 'head', 5, BEASTS[species]);
+    else if (leg) this.#takeOff(model, leg, 5, BEASTS[species]);
   }
 
   #maim(model: AnimatedModel, { off, pops, flat, spills = [] }: Wounds, at: THREE.Vector3): void {

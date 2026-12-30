@@ -19,6 +19,23 @@ import { LENGTH, TRAIN } from './tuning.ts';
  * client that predicts, or that takes over as the host, knows nothing else.
  */
 
+const sides = <T extends string>(...names: T[]) =>
+  names.flatMap((name) => [`${name}_L`, `${name}_R`] as const);
+const legs = <T extends string>(...names: T[]) =>
+  names.flatMap((name) => [`${name}_FL`, `${name}_FR`, `${name}_BL`, `${name}_BR`] as const);
+
+/** The bones of everybody who can be shot, as the models name them. */
+export const PARTS = [
+  ...(['none', 'head', 'jaw', 'eyes', 'lids', 'tongue', 'neck', 'chest', 'spine', 'hips'] as const),
+  ...(['body', 'bend', 'rattle', 'tail', 'tip'] as const),
+  ...sides('arm', 'fore', 'hand', 'leg', 'shin', 'foot', 'lid', 'ear'),
+  ...legs('leg', 'shin', 'foot', 'toe'),
+] as const;
+const partName = oneOf(...PARTS);
+const offset = quantized({ min: -2.5, max: 2.5, step: 0.01 });
+/** Where a bullet went in, as the bone sees it, so that everybody sees the wound in the same place. */
+const wound = struct({ part: partName, x: offset, y: offset, z: offset });
+
 const axis = quantized({ min: -1, max: 1, step: 0.05 });
 const pitch = quantized({ min: -1.4, max: 1.4, step: 0.002 });
 /** Buttons are sent as held or not; the game itself detects the moment they go down. */
@@ -30,8 +47,8 @@ export const input = struct({
   ...{ x: axis, z: axis, sprint: bool, aim: bool, reload: bool },
   /** From the shooter to whatever is in the cross hairs. */
   ...{ yaw: angle(12), pitch },
-  /** What the cross hairs are on; 0 for nothing. Only a hint: see `shoot`. */
-  target: varuint,
+  /** What the cross hairs are on, 0 for nothing, and where on its body: see `shoot`. */
+  ...{ target: varuint, wound },
   ...buttons,
 });
 
@@ -103,6 +120,8 @@ const pioneer = struct({
   cause: causeName,
   /** Not much of the body is left. */
   eaten: bool,
+  /** The last one from a bullet. */
+  wound,
 });
 
 const wagon = struct({
@@ -125,6 +144,7 @@ const animal = struct({
   /** Ticks until the next bite. */
   bite: uint(6),
   meat: uint(8),
+  wound,
 });
 
 const bandit = struct({
@@ -139,6 +159,7 @@ const bandit = struct({
   loot: uint(6),
   /** Seconds until it gives up. */
   patience: uint(6),
+  wound,
 });
 
 const crate = struct({ ...place, goods: oneOf('food', 'medicine'), amount: uint(6) });
@@ -173,6 +194,9 @@ const journey = struct({
 export const entity = union('kind', { player, pioneer, wagon, animal, bandit, crate, journey });
 export const chatText = string(200);
 
+export type Wound = Infer<typeof wound>;
+export type Part = Infer<typeof partName>;
+export const NO_WOUND: Wound = { part: 'none', x: 0, y: 0, z: 0 };
 export type Input = Infer<typeof input>;
 export type Entity = Infer<typeof entity>;
 type Kind<K extends Entity['kind']> = Extract<Entity, { kind: K }>;

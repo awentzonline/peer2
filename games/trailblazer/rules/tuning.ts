@@ -31,11 +31,13 @@ export const PLAYER = {
 } as const;
 
 export const RIFLE = {
-  ...{ rounds: 6, damage: 45, range: 170 },
+  ...{ rounds: 6, range: 170 },
+  /** By what was hit. A shot in the head kills any person. */
+  damage: { head: 120, body: 45, limb: 25 },
   ...{ cooldownTicks: 17, reloadTicks: seconds(1.7) },
   /** Animals and bandits this close hear a shot. */
   loud: 65,
-  /** How far off the line a target may be that the shooter saw in the cross hairs: it has moved on. */
+  /** How far off the line the target may be by now: the shooter saw it a moment ago. */
   leeway: 2.4,
 } as const;
 
@@ -110,7 +112,7 @@ export interface SpeciesTuning {
   health: number;
   /** In pounds. */
   meat: number;
-  /** For bullets and hooves. */
+  /** Roughly, for hooves and to check shots. What is hit is what is drawn: see `aim.ts`. */
   radius: number;
   height: number;
   /** Notices people this far away. */

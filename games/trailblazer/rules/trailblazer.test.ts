@@ -1,18 +1,20 @@
 import { advance, createLoopback, type EntityId, NetClient } from '@peer/net';
 import { describe, expect, test } from 'vitest';
 import { Draft, distance, JOURNEY } from './draft.ts';
-import type {
-  Animal,
-  Bandit,
-  Entity,
-  Input,
-  Journey,
-  Pioneer,
-  Place,
-  Player,
-  Species,
-  Wagon,
-  World,
+import {
+  type Animal,
+  type Bandit,
+  type Entity,
+  type Input,
+  type Journey,
+  NO_WOUND,
+  type Pioneer,
+  type Place,
+  type Player,
+  type Species,
+  type Wagon,
+  type World,
+  type Wound,
 } from './entities.ts';
 import { game } from './game.ts';
 import { bringTrouble } from './journey.ts';
@@ -80,14 +82,14 @@ class Scene {
   animal(species: Species, x: number, z: number, change: Partial<Animal> = {}): EntityId {
     return this.add({
       ...{ kind: 'animal', species, x, z, yaw: 0, mood: 'calm', moodTicks: 0, target: 0, bite: 0 },
-      ...{ meat: 0, health: SPECIES[species].health, ...change },
+      ...{ meat: 0, health: SPECIES[species].health, wound: NO_WOUND, ...change },
     });
   }
 
   bandit(x: number, z: number, change: Partial<Bandit> = {}): EntityId {
     return this.add({
       ...{ kind: 'bandit', x, z, yaw: 0, action: 'approach', actionTicks: 0, health: 70 },
-      ...{ target: 0, thief: false, loot: 0, patience: 45, ...change },
+      ...{ target: 0, thief: false, loot: 0, patience: 45, wound: NO_WOUND, ...change },
     });
   }
 
@@ -103,7 +105,8 @@ class Scene {
     const height = at.kind === 'animal' ? SPECIES[at.species].height : 1.7;
     const up = groundHeight(this.land, at.x, at.z) + height / 2 - y - 1.5;
     const away = Math.hypot(at.x - x, at.z - z);
-    return { yaw: Math.atan2(at.x - x, at.z - z), pitch: Math.atan2(up, away) };
+    const yaw = Math.atan2(at.x - x, at.z - z);
+    return { yaw, pitch: Math.atan2(up, away), target: id };
   }
 
   get = <T extends Entity>(id: EntityId) => this.world.get(id) as T;
@@ -317,6 +320,31 @@ describe('hunting', () => {
     };
     expect(shot(2)).toBe(0);
     expect(shot(8)).toBe(SPECIES.deer.health);
+  });
+
+  test('a shot hits whom the shooter saw in the cross hairs, not a friend next to the line', () => {
+    const scene = new Scene().alone();
+    const friend = scene.one({ x: 60.4, z: 75 });
+    const deer = scene.animal('deer', 60, 90);
+    scene.run(1, { fire: true, ...scene.aimAt(deer) });
+    expect(scene.get<Animal>(deer).mood).toBe('dead');
+    expect(scene.get<Pioneer>(friend).health).toBe(100);
+    scene.run(30).run(1, { fire: true, ...scene.aimAt(friend), target: 0 });
+    expect(scene.get<Pioneer>(friend).health).toBe(100);
+  });
+
+  test('one shot in the head kills a bandit, and wounds show where they are', () => {
+    const shot = (part: Wound['part']) => {
+      const scene = new Scene().alone();
+      const id = scene.bandit(60, 80);
+      const wound = { ...NO_WOUND, part, y: 0.1 };
+      scene.run(1, { fire: true, ...scene.aimAt(id), wound });
+      expect(scene.get<Bandit>(id).wound).toEqual(wound);
+      return scene.get<Bandit>(id);
+    };
+    expect(shot('head').action).toBe('dead');
+    expect(shot('chest').health).toBe(25);
+    expect(shot('shin_L').health).toBe(45);
   });
 
   test('walls and wagons stop bullets, but not above them', () => {

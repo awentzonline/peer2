@@ -10,7 +10,7 @@ import {
   yawTo,
 } from './draft.ts';
 import type { Bandit, Pioneer, Player } from './entities.ts';
-import { hasClearShot, hurtPioneer, hurtPlayer } from './harm.ts';
+import { hasClearShot, hurtPioneer, hurtPlayer, woundSomewhere } from './harm.ts';
 import { besideWagon } from './solid.ts';
 import { BANDIT, seconds } from './tuning.ts';
 
@@ -86,7 +86,10 @@ function attack(draft: Draft, id: EntityId, bandit: Bandit): void {
   const chance = (BANDIT.accuracy - away * BANDIT.spread) * (moving ? 0.5 : 1);
   if (draft.random(id, 3) < chance && hasClearShot(draft, bandit, target)) {
     if (target.kind === 'player') hurtPlayer(target, BANDIT.damage);
-    else hurtPioneer(target, BANDIT.damage, 'bandits');
+    else {
+      target.wound = woundSomewhere(draft, id);
+      hurtPioneer(target, BANDIT.damage, 'bandits');
+    }
   }
   begin(bandit, 'approach');
 }
