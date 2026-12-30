@@ -1,0 +1,45 @@
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false # let a deployment finish; only the newest waiting one runs next
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Pages only serves files. The game is p2p there, which needs a server elsewhere to introduce peers.
+      - if: vars.TRAILBLAZER_SERVER_URL == ''
+        run: echo "::warning::Set the repository variable TRAILBLAZER_SERVER_URL (wss://…), or nobody can join a room."
+      # The relative base works below any path.
+      - run: npm run build -w @game/trailblazer -- --base=./
+        env:
+          VITE_P2P_ONLY: 1
+          VITE_SERVER_URL: ${{ vars.TRAILBLAZER_SERVER_URL }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: games/trailblazer/client/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

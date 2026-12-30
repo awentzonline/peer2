@@ -133,6 +133,9 @@ dataclass, and turns up in the designer by itself.
   `pond-view.ts` lays finer ground with a shore over it at each water hole.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
+`.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with p2p only (`VITE_P2P_ONLY`) and a relative
+base: refer to files through `import.meta.env.BASE_URL`. The signaling server runs elsewhere, at the repository variable `TRAILBLAZER_SERVER_URL`.
+
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
 each game: add it to `typecheck`, `build` and `test:e2e`, with ports of its own in

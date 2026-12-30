@@ -78,4 +78,4 @@ else screen.limitWhenSlow(30);
 // The game can start without: everybody is drawn in full until then.
 addLevels(models).catch(console.warn);
 
-enterRoom(play);
+enterRoom(play, import.meta.env.VITE_P2P_ONLY ? ['p2p'] : undefined);

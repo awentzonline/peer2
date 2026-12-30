@@ -65,6 +65,17 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 
 Gamepads work too.
 
+### On GitHub Pages
+
+Every push to `main` builds the client and publishes it (`.github/workflows/pages.yml`), for peer-to-peer only. To set it up:
+
+1. In the repository's settings, under Pages, choose GitHub Actions as the source.
+2. Run the server (`npm start -w @game/trailblazer`) somewhere that offers `wss://`. Pages only serves files, and
+   peer-to-peer needs it to introduce the players. Give it a `STUN_URL`, and `TURN_URL` with `TURN_SECRET` for strict
+   NATs: see `games/trailblazer/server/.env.example`.
+3. Under Secrets and variables, Actions, set the variable `TRAILBLAZER_SERVER_URL` to its origin, such as
+   `wss://trailblazer.example.com`, and run the workflow again.
+
 ## Character designer
 
 `npm run design` opens a designer for the people of Trailblazer on http://localhost:5180: pick somebody,
