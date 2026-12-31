@@ -127,6 +127,18 @@ describe('monster', () => {
     expect(scene.get<Villager>(target).health).toBeLessThan(VILLAGER.health);
   });
 
+  test('grabs people rather than weapons, unless they are down', () => {
+    const scene = new Scene().edit(1, { x: 7.5, z: 1 }); // next to the club
+    const id = scene.villager(8.8, 'none', { z: 1 });
+    scene.tap('grab', 12);
+    expect(scene.me).toMatchObject({ holding: id, weapon: 'none' });
+
+    const other = new Scene().edit(1, { x: 7.5, z: 1 });
+    other.villager(8.8, 'none', { z: 1, action: 'down' });
+    other.tap('grab', 12);
+    expect(other.me).toMatchObject({ holding: 0, weapon: 'club' });
+  });
+
   test('punches only reach as far as its arms', () => {
     const scene = new Scene();
     const [near, far] = [scene.villager(6.4), scene.villager(7.2)];

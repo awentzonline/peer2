@@ -93,7 +93,14 @@ function grabOrThrow(draft: Draft, id: EntityId, monster: Monster): void {
       .filter(([, target]) => target.y < 0.6 && distance(target) < REACH_TO_GRAB)
       .sort(([, a], [, b]) => distance(a) - distance(b))[0];
 
-  const item = nearest(draft.items());
+  // People first: weapons do not run away.
+  const [victimId, victim] =
+    nearest(
+      draft
+        .villagers()
+        .filter(([, { action, holder }]) => !holder && !['ko', 'down'].includes(action)),
+    ) ?? [];
+  const item = victim ? undefined : nearest(draft.items());
   if (item) {
     monster.weapon = item[1].weapon;
     monster.weaponUses = item[1].weaponUses;
@@ -101,10 +108,8 @@ function grabOrThrow(draft: Draft, id: EntityId, monster: Monster): void {
     draft.entities.delete(item[0]);
     return start(monster, 'grab');
   }
-  const [victimId, victim] =
-    nearest(draft.villagers().filter(([, { action }]) => !['ko', 'down'].includes(action))) ?? [];
   start(monster, 'grab');
-  if (!victimId || !victim || victim.holder) return;
+  if (!victimId || !victim) return;
   victim.holder = id;
   monster.holding = victimId;
   start(victim, 'held');
