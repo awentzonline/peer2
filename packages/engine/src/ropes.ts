@@ -33,8 +33,17 @@ interface Node {
   z: number;
 }
 
+/** Whether something is part of what gets drawn. */
+export function isOnStage(object: THREE.Object3D): boolean {
+  let top = object;
+  while (top.parent) top = top.parent;
+  return top instanceof THREE.Scene;
+}
+
 interface Tied {
   to: THREE.Object3D;
+  /** Whether that has been on the stage: only then it can leave. */
+  shown: boolean;
   node: Node;
   /** Where that was when the rope came to rest. */
   last: THREE.Vector3;
@@ -125,7 +134,12 @@ export class Ropes {
       ends[1] && { to: ends[1], node: nodes.at(-1) },
     ]
       .filter((tie) => tie !== undefined)
-      .map(({ to, node }) => ({ to, node: node as Node, last: new THREE.Vector3(Infinity) }));
+      .map(({ to, node }) => ({
+        to,
+        shown: false,
+        node: node as Node,
+        last: new THREE.Vector3(Infinity),
+      }));
     const rope: Soft = { slot, nodes, gap, radius, ties, still: 0, landed: false };
     this.#ropes.push(rope);
 
@@ -175,13 +189,20 @@ export class Ropes {
   /** Wakes up when what it is tied to moves, and lets go of what has gone. */
   #untie(rope: Soft): void {
     const whole = rope.gap * (NODES - 1);
-    rope.ties = rope.ties.filter(({ to, node, last }) => {
+    const held = rope.ties.length;
+    rope.ties = rope.ties.filter((tie) => {
+      const { to, node, last } = tie;
+      const there = isOnStage(to);
+      if (tie.shown && !there) return false;
+      tie.shown = there;
       const now = placeOf(to);
       const away = now.distanceTo(node.at);
       if (away > whole * 1.5 || now.y < this.#groundOf(node) - 0.35) return false;
       if (rope.still > PATIENCE && now.distanceTo(last) > 0.03) rope.still = 0;
       return true;
     });
+    // However long it has been hanging there.
+    if (rope.ties.length < held) rope.still = 0;
   }
 
   /** Returns how far it has moved. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import type { AnimatedModel } from './animated-model.ts';
 import { Gore } from './gore.ts';
 import { Ropes } from './ropes.ts';
 import { getWet } from './wet.ts';
@@ -51,6 +52,36 @@ test('ropes follow what they are tied to, until it has gone', () => {
   run(ropes, 3);
   expect(end().x).toBeLessThan(2);
   expect(end().y).toBeLessThan(0.1);
+});
+
+test('whoever is taken away stops bleeding, and lets go of their guts', () => {
+  const parts = new THREE.Group();
+  parts.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial()));
+  if (parts.children[0]) parts.children[0].name = 'chunk';
+  const gore = new Gore({ parts: { scene: parts }, heightAt: () => 0, play: () => {} });
+  const ropes = new Ropes(() => 0, 2);
+  const opening = new THREE.Object3D();
+  opening.position.y = 1;
+  const body = new THREE.Group().add(opening);
+  const stage = new THREE.Scene().add(body, gore.object);
+  gore.shoot({ wound: () => opening } as unknown as AnimatedModel, {
+    ...{ part: 'spine', at: new THREE.Vector3() },
+  });
+  ropes.add({
+    ...{ at: still, length: 1, radius: 0.03, velocity: still, colors: COLORS, ends: [opening] },
+  });
+  const bleeds = vi.spyOn(opening, 'getWorldPosition');
+  run(gore, 0.5);
+  run(ropes, 3);
+  expect(bleeds).toHaveBeenCalled();
+  expect(ropes.lines[0]?.[0]?.y).toBeCloseTo(1, 1);
+
+  stage.remove(body);
+  bleeds.mockClear();
+  run(gore, 0.5);
+  expect(bleeds).not.toHaveBeenCalled();
+  run(ropes, 3);
+  expect(ropes.lines[0]?.[0]?.y).toBeLessThan(0.1);
 });
 
 test('rabbits have smaller guts than people, and there are several of some', () => {

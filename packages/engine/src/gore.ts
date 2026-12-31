@@ -5,7 +5,7 @@ import { getPart } from './assets.ts';
 import { Debris } from './debris.ts';
 import type { Spot, WoundLooks } from './hits.ts';
 import { Particles } from './particles.ts';
-import { type Rope, Ropes } from './ropes.ts';
+import { isOnStage, type Rope, Ropes } from './ropes.ts';
 import { Stains } from './stains.ts';
 import { makeWet } from './wet.ts';
 
@@ -107,6 +107,8 @@ interface Fountain {
   power: number;
   /** How thick what bleeds is, compared to a neck of people. */
   size: number;
+  /** Whether that has been on the stage: only then it can leave. */
+  shown?: boolean;
 }
 
 interface Place {
@@ -219,6 +221,10 @@ export class Gore {
     });
     this.#fumes.update(delta);
     this.#fountains = this.#fountains.filter((fountain) => {
+      const there = isOnStage(fountain.from);
+      // Whoever was eaten or taken away does not go on bleeding in the air.
+      if (fountain.shown && !there) return false;
+      fountain.shown = there;
       fountain.left -= delta;
       this.#spurt(fountain, delta);
       return fountain.left > 0;
