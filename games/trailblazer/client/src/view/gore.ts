@@ -41,14 +41,54 @@ const VOMIT: Record<Pioneer['ailment'] | 'cannibal', Fluid> = {
 const RUNS: Fluid = ['#5a3a14', '#6e4a1a', '#7d5a20', '#4a2f12'];
 const VENOM_SWELLING = 0.9;
 
-/** How thick neck and legs of the animals are, and how far their necks lean forward. */
-const BEASTS: Record<Species, { neck: number; leg: number; lean: number }> = {
-  rabbit: { neck: 0.045, leg: 0.025, lean: 0.9 },
-  deer: { neck: 0.075, leg: 0.075, lean: 0.5 },
-  bison: { neck: 0.22, leg: 0.16, lean: 1.4 },
-  wolf: { neck: 0.09, leg: 0.06, lean: 1.1 },
-  bear: { neck: 0.2, leg: 0.17, lean: 1.3 },
-  snake: { neck: 0.03, leg: 0, lean: 0 },
+interface Beast {
+  /** How thick neck and legs are, and how far the neck leans forward. */
+  neck: number;
+  leg: number;
+  lean: number;
+  /** How large what is inside is, compared to that of people. */
+  size: number;
+  /** What comes out with the meat. */
+  butchered: readonly string[];
+}
+export const BEASTS: Record<Species, Beast> = {
+  rabbit: {
+    ...{ neck: 0.045, leg: 0.025, lean: 0.9, size: 0.3 },
+    butchered: ['drumstick', 'drumstick', 'guts', 'gut_rope', 'liver', 'heart', 'kidney', 'chunk'],
+  },
+  deer: {
+    ...{ neck: 0.075, leg: 0.075, lean: 0.5, size: 0.9 },
+    butchered: ['steak', 'drumstick', 'guts', 'gut_rope', 'liver', 'stomach', 'chunk', 'chunk'],
+  },
+  bison: {
+    ...{ neck: 0.22, leg: 0.16, lean: 1.4, size: 1.6 },
+    butchered: [
+      ...['steak', 'steak', 'ribs', 'guts', 'gut_rope', 'gut_rope', 'stomach', 'liver', 'lung'],
+      ...['heart', 'chunk', 'chunk'],
+    ],
+  },
+  wolf: {
+    ...{ neck: 0.09, leg: 0.06, lean: 1.1, size: 0.7 },
+    butchered: ['steak', 'guts', 'gut_rope', 'kidney', 'spine', 'chunk'],
+  },
+  bear: {
+    ...{ neck: 0.2, leg: 0.17, lean: 1.3, size: 1.4 },
+    butchered: [
+      'steak',
+      'steak',
+      'ribs',
+      'guts',
+      'gut_rope',
+      'gut_rope',
+      'liver',
+      'heart',
+      'chunk',
+    ],
+  },
+  snake: {
+    ...{ neck: 0.03, leg: 0, lean: 0, size: 0.2 },
+    butchered: ['steak', 'spine', 'gut_rope', 'chunk'],
+  },
 };
 const LEGS = ['leg_FL', 'leg_FR', 'leg_BL', 'leg_BR'] as const;
 
@@ -77,12 +117,12 @@ function woundsOf(cause: Cause, id: number, part: Part): Wounds | undefined {
           ],
           id,
         ),
-        spills: ['gut_rope', 'gut_rope', 'bone', 'bone', 'chunk', 'chunk', 'chunk'],
+        spills: ['gut_rope', 'gut_rope', 'bone', 'rib', 'rib', 'kidney', 'chunk', 'chunk', 'chunk'],
       };
     case 'bear':
       return pick<Wounds>(
         [
-          { off: ['spine'], spills: [...GUTS, 'ribs'] },
+          { off: ['spine'], spills: [...GUTS, 'ribs', 'spine'] },
           { off: ['head', 'arm_L', 'arm_R'], spills: GUTS },
         ],
         id,
@@ -111,15 +151,15 @@ export class Gore extends Bodies {
   }
 
   /** A bullet went in there: see `shoot`. */
-  shootAt(model: AnimatedModel, wound: Wound): boolean {
+  shootAt(model: AnimatedModel, wound: Wound, species?: Species): boolean {
     const spot = spotOf(wound);
-    return spot !== undefined && this.shoot(model, spot);
+    return spot !== undefined && this.shoot(model, spot, species && BEASTS[species].size);
   }
 
   /** Only the hole, from before we came. */
-  scarAt(model: AnimatedModel, wound: Wound): void {
+  scarAt(model: AnimatedModel, wound: Wound, species?: Species): void {
     const spot = spotOf(wound);
-    if (spot) this.scar(model, spot);
+    if (spot) this.scar(model, spot, species && BEASTS[species].size);
   }
 
   /** Somebody has just died. Nothing of this is for those who die of hunger, cold or water. */
@@ -142,25 +182,29 @@ export class Gore extends Bodies {
 
   killAnimal(model: AnimatedModel, { species, wound: { part } }: Animal): void {
     const at = middleOf(model);
+    const { size } = BEASTS[species];
     if (species === 'rabbit') {
       // A rifle is a bit much for a rabbit.
-      this.bleed(at, 2);
-      this.throwBits(['chunk', 'chunk', 'guts', 'eyeball', 'eyeball', 'bone', 'heart'], at, 5);
-      this.takeOff(model, 'head', 7, jointOf('rabbit', 'head'));
+      this.bleed(at, 2, undefined, size);
+      const bits = ['chunk', 'chunk', 'chunk', 'guts', 'gut_rope', 'eyeball', 'eyeball', 'bone'];
+      this.throwBits([...bits, 'heart', 'ribs'], at, 5, size);
+      this.takeOff(model, 'head', 5, jointOf('rabbit', 'head'));
       return;
     }
-    this.bleed(at, species === 'snake' ? 0.6 : 2.2);
+    this.bleed(at, species === 'snake' ? 0.6 : 2.2, undefined, size);
     if (species === 'snake') return;
-    this.throwBits(['chunk', 'chunk', 'gut_rope', 'tooth', 'bone'], at, 4);
+    const belly = model.object.getObjectByName('body');
+    this.throwBits(['chunk', 'chunk', 'gut_rope', 'tooth', 'rib'], at, 4, size, belly);
     // The whole leg, wherever it was hit.
     const leg = LEGS.find((name) => part.endsWith(name.slice(3)));
     if (zoneOf(part) === 'head') this.takeOff(model, 'head', 5, jointOf(species, 'head'));
     else if (leg) this.takeOff(model, leg, 5, jointOf(species, 'leg'));
   }
 
-  butcher(at: THREE.Vector3): void {
-    this.bleed(at, 1.5);
-    this.throwBits(['steak', 'guts', 'gut_rope', 'chunk', 'chunk'], at, 3.5);
+  butcher(at: THREE.Vector3, species: Species): void {
+    const { size, butchered } = BEASTS[species];
+    this.bleed(at, 1.5, undefined, size);
+    this.throwBits(butchered, at, 3.5, size);
     this.#play('squelch', at, 1);
   }
 

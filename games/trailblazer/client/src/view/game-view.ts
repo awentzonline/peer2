@@ -19,6 +19,7 @@ import {
   RIFLE,
   regionMix,
   riverX,
+  SPECIES,
   type World,
   waterDepth,
 } from '../../../rules/index.ts';
@@ -238,7 +239,7 @@ export class GameView implements View {
       case 'animal': {
         const figure = this.#figure(id, () => new AnimalFigure(this.#assets, entity));
         if (last?.kind === 'animal') this.#reactAnimal(figure, entity, last);
-        else this.#gore.scarAt(figure.model, entity.wound);
+        else this.#gore.scarAt(figure.model, entity.wound, entity.species);
         figure.update(entity as never, this.#footing(entity.x, entity.z, 0.6), delta);
         break;
       }
@@ -499,7 +500,8 @@ export class GameView implements View {
       this.#gore.killAnimal(figure.model, now);
     }
     if (now.mood === 'dead' && now.meat < last.meat) {
-      this.#gore.butcher(new THREE.Vector3(now.x, this.#heightAt(now.x, now.z) + 0.5, now.z));
+      const y = this.#heightAt(now.x, now.z) + Math.min(0.5, SPECIES[now.species].height / 2);
+      this.#gore.butcher(new THREE.Vector3(now.x, y, now.z), now.species);
     }
     if (now.bite > last.bite) this.#play('bite', now, 1);
     if (now.mood === 'hunt' && last.mood !== 'hunt') {
@@ -583,7 +585,8 @@ export class GameView implements View {
   ): void {
     const { part, x, y, z } = now.wound;
     const isNew = part !== old.part || x !== old.x || y !== old.y || z !== old.z;
-    if (isNew && this.#gore.shootAt(model, now.wound)) return;
+    const species = now.kind === 'animal' ? now.species : undefined;
+    if (isNew && this.#gore.shootAt(model, now.wound, species)) return;
     this.#bleed(now, height, amount);
   }
 

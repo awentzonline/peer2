@@ -5,7 +5,9 @@ import { getPart } from './assets.ts';
 import { Debris } from './debris.ts';
 import type { Spot, WoundLooks } from './hits.ts';
 import { Particles } from './particles.ts';
+import { type Rope, Ropes } from './ropes.ts';
 import { Stains } from './stains.ts';
+import { makeWet } from './wet.ts';
 
 /*
  * Everything disgusting, for people from tools/blender/human.py and whoever has the same bones. It
@@ -26,6 +28,9 @@ const THICKNESS: Readonly<Record<string, number>> = {
   ...{ head: 0.075, spine: 0.13, arm_L: 0.065, arm_R: 0.065, fore_L: 0.05, fore_R: 0.05 },
   ...{ leg_L: 0.085, leg_R: 0.085, shin_L: 0.065, shin_R: 0.065 },
 };
+const THICKNESS_OF_NECK = 0.075;
+/** Marks what was cut off, with how thick it was there. */
+const LIMB = 'limb';
 /** What a bullet leaves behind, in metres. */
 const HOLE = { radius: 0.085, depth: 0.03, color: '#4a0303' };
 const LIMBS = ['arm_L', 'leg_R', 'fore_R', 'shin_L', 'head', 'arm_R', 'leg_L'] as const;
@@ -42,11 +47,29 @@ export interface Wounds {
 }
 
 /** What a head and a belly are full of. */
-export const HEAD = ['eyeball', 'eyeball', 'brain', 'tooth', 'tooth', 'tooth', 'chunk'];
-export const GUTS = [
-  ...['guts', 'guts', 'gut_rope', 'gut_rope', 'gut_rope', 'heart'],
-  ...['chunk', 'chunk', 'chunk'],
+export const HEAD = [
+  ...['eyeball', 'eyeball', 'brain', 'jaw', 'tongue', 'tooth', 'tooth', 'tooth', 'chunk'],
 ];
+export const GUTS = [
+  ...['guts', 'gut_rope', 'gut_rope', 'gut_rope', 'heart', 'liver', 'stomach', 'lung', 'kidney'],
+  ...['kidney', 'chunk', 'chunk', 'chunk'],
+];
+/** What one shot into the middle brings out. */
+const HOLED = [
+  ['heart', 'ribs', 'chunk', 'chunk'],
+  ['guts', 'gut_rope', 'gut_rope', 'chunk'],
+  ['liver', 'gut_rope', 'kidney', 'chunk', 'chunk'],
+  ['lung', 'lung', 'rib', 'rib', 'chunk'],
+  ['stomach', 'gut_rope', 'gut_rope', 'chunk'],
+  ['spine', 'kidney', 'gut_rope', 'chunk'],
+];
+
+/** Small parts are drawn larger than they are, or nobody would notice them. */
+const EXAGGERATED = { large: 1.15, small: 1.45 };
+const LARGE = /^(guts|ribs|spine|liver|stomach|lung|steak|drumstick)$/;
+/** They leave no stains. */
+const CLEAN = /^(carrot|tooth)$/;
+const GUT: Rope['colors'] = ['#dc8f86', '#a84c50'];
 export const pick = <T>(from: readonly T[], id: number): T => from[id % from.length] as T;
 const any = <T>(from: readonly T[]): T => pick(from, Math.floor(Math.random() * from.length));
 
@@ -61,17 +84,13 @@ export function shotWounds(part: string, id: number): Wounds {
   if (/^(arm|fore|hand|leg|shin|foot|toe)_/.test(part)) {
     return { off: [jointOf(part)], spills: ['chunk', 'chunk', 'bone'] };
   }
-  return {
-    off: [],
-    spills:
-      id % 2 ? ['guts', 'gut_rope', 'gut_rope', 'chunk'] : ['heart', 'ribs', 'chunk', 'chunk'],
-  };
+  return { off: [], spills: pick(HOLED, id) };
 }
 
 /** Whoever got under something heavy. */
 export const TRAMPLED: Wounds = {
   ...{ off: ['arm_R', 'leg_L', 'head'], flat: 0.3 },
-  spills: [...GUTS, 'eyeball', 'eyeball', 'ribs', 'bone', 'brain'],
+  spills: [...GUTS, 'eyeball', 'eyeball', 'ribs', 'spine', 'bone', 'brain', 'jaw'],
 };
 
 /** For bodies that are not those of people: how thick a part is, and how far its joint leans forward. */
@@ -86,6 +105,8 @@ interface Fountain {
   left: number;
   lasts: number;
   power: number;
+  /** How thick what bleeds is, compared to a neck of people. */
+  size: number;
 }
 
 interface Place {
@@ -109,6 +130,10 @@ export interface GoreOptions {
   /** Those of somebody who is not from here. */
   blood?: Fluid;
   hole?: string;
+  /** Of their intestines: where they are thick, and the folds between. */
+  gut?: Rope['colors'];
+  /** How large they are, compared to people. */
+  size?: number;
   /** How thick limbs are, compared to those of people. */
   build?: number;
   /** How much there can be at once, compared to a lot. */
@@ -121,43 +146,64 @@ export class Gore {
   readonly #blood: Fluid;
   readonly #hole: WoundLooks;
   readonly #build: number;
+  readonly #size: number;
+  readonly #gut: Rope['colors'];
   readonly #heightAt: GoreOptions['heightAt'];
   readonly #play: GoreOptions['play'];
   readonly #drops: Particles;
   readonly #fumes = new Particles(300, 'smoke');
   readonly #debris: Debris;
+  readonly #ropes: Ropes;
+  /** What splashes up again where large drops have landed. */
+  #splashes: { at: THREE.Vector3; color: THREE.Color }[] = [];
   readonly #stains: Stains;
   #fountains: Fountain[] = [];
   #stinks: Stink[] = [];
 
+  /** The parts are drawn wet from now on. */
   constructor({ parts, heightAt, play, ...options }: GoreOptions) {
     const { blood = BLOOD, hole = HOLE.color, build = 1, capacity = 1 } = options;
+    const { gut = GUT, size = 1 } = options;
+    makeWet(parts.scene);
     this.#parts = parts;
+    this.#gut = gut;
+    this.#size = size;
     this.#play = play;
     this.#blood = blood;
     this.#hole = { ...HOLE, color: hole };
     this.#build = build;
     this.#heightAt = heightAt;
     this.#stains = new Stains(heightAt, Math.round(1200 * capacity));
-    const land = ({ name, position }: THREE.Object3D, speed: number) => {
-      const { x, z } = position;
-      const clean = name === 'carrot' || name === 'tooth';
+    const land = (piece: THREE.Object3D, speed: number, way: THREE.Vector3) => {
+      const { x, z } = piece.position;
+      const clean = CLEAN.test(piece.name);
+      // Limbs have the size that they had on somebody.
+      const size = LIMB in piece.userData ? piece.userData[LIMB] : piece.scale.x;
       if (!clean) {
-        this.#stains.add({ x, z, radius: 0.2 + Math.random() * 0.3, color: any(blood) });
+        const radius = (0.13 + Math.random() * 0.2) * size;
+        this.#stains.add({ x, z, radius, color: any(blood), way });
       }
-      this.#play('splat', position, Math.min(0.7, speed * (clean ? 0.03 : 0.1)));
+      const loudness = speed * (clean ? 0.03 : 0.1) * Math.min(1, size);
+      this.#play('splat', piece.position, Math.min(0.7, loudness));
     };
     this.#debris = new Debris(heightAt, Math.round(110 * capacity), land);
-    this.#drops = new Particles(Math.round(2600 * capacity), 'drops', {
+    this.#ropes = new Ropes(heightAt, Math.round(26 * capacity), ({ x, z }, radius) => {
+      this.#stains.add({ x, z, radius: radius * 9, color: any(blood), spreads: 1.5 });
+    });
+    this.#drops = new Particles(Math.round(3600 * capacity), 'drops', {
       heightAt,
-      land: (at, size, color) => {
+      land: (at, size, color, way) => {
+        if (size > 0.07 && this.#splashes.length < 12 && Math.random() < 0.3) {
+          this.#splashes.push({ at: at.clone(), color: color.clone() });
+        }
         // Not every drop, or they would push the big puddles out.
-        if (Math.random() > 0.09) return;
-        this.#stains.add({ x: at.x, z: at.z, radius: size * (1.5 + Math.random() * 2.5), color });
+        if (Math.random() > 0.11) return;
+        const radius = size * (1.2 + Math.random() * 1.8);
+        this.#stains.add({ x: at.x, z: at.z, radius, color, way });
       },
     });
     this.object.add(this.#stains.object, this.#debris.object, this.#drops.object);
-    this.object.add(this.#fumes.object);
+    this.object.add(this.#ropes.object, this.#fumes.object);
   }
 
   /** `darkness` goes from 0, for daylight, to 1. */
@@ -175,7 +221,16 @@ export class Gore {
       return fountain.left > 0;
     });
     this.#debris.update(delta);
+    this.#debris.eachFlying((piece, velocity) => this.#trail(piece, velocity, delta));
+    this.#ropes.update(delta);
     this.#drops.update(delta);
+    for (const { at, color } of this.#splashes) {
+      this.#drops.burst({
+        ...{ at, color, count: 3, size: 0.03, life: 2, speed: 0.9, gravity: 11, spread: 0.02 },
+        drift: { x: 0, y: 1.5, z: 0 },
+      });
+    }
+    this.#splashes = [];
     this.#stains.update(delta);
   }
 
@@ -184,53 +239,83 @@ export class Gore {
     this.#fountains = [];
     this.#stinks = [];
     this.#debris.clear();
+    this.#ropes.clear();
     this.#stains.clear();
   }
 
   // ---- Blood ----
 
-  /** A hit: everything flies away from `from`, if that is known. */
-  bleed(at: THREE.Vector3Like, amount = 1, from?: Place): void {
-    const drift = { x: 0, y: 1.6, z: 0 };
+  /** A hit: everything flies away from `from`, if that is known. `size` is as in `GoreOptions`. */
+  bleed(at: THREE.Vector3Like, amount = 1, from?: Place, size = this.#size): void {
+    const far = size ** 0.4;
+    const drift = { x: 0, y: 1.6 * far, z: 0 };
     if (from) {
       const away = Math.hypot(at.x - from.x, at.z - from.z) || 1;
-      drift.x = ((at.x - from.x) / away) * 3.2;
-      drift.z = ((at.z - from.z) / away) * 3.2;
+      drift.x = ((at.x - from.x) / away) * 3.2 * far;
+      drift.z = ((at.z - from.z) / away) * 3.2 * far;
     }
     for (const color of this.#blood) {
       this.#drops.burst({
-        ...{ at, color, drift, count: Math.round(24 * amount), size: 0.1, life: 3 },
-        ...{ speed: 3.2, gravity: 11, spread: 0.12 },
+        ...{ at, color, drift, count: Math.round(48 * amount), size: 0.09 * size ** 0.6, life: 3 },
+        ...{ speed: 3.2 * far, gravity: 11, spread: 0.12 * size },
       });
     }
-    this.#stains.add({ x: at.x, z: at.z, radius: 0.3 + amount * 0.25, color: any(this.#blood) });
+    this.#mist(at, amount, size);
+    const radius = (0.3 + amount * 0.2) * size ** 0.8;
+    this.#stains.add({ x: at.x, z: at.z, radius, color: any(this.#blood) });
+  }
+
+  /** What is too fine to fall. */
+  #mist(at: THREE.Vector3Like, amount: number, size: number): void {
+    this.#fumes.burst({
+      ...{ at, color: this.#blood[1] ?? 'red', count: Math.round(5 * amount), life: 0.55 },
+      ...{ size: 0.45 * size, speed: 0.9 * size, gravity: 0.6, spread: 0.12 * size },
+    });
+  }
+
+  /** Bits that fly lose drops. */
+  #trail(piece: THREE.Object3D, velocity: THREE.Vector3, delta: number): void {
+    if (CLEAN.test(piece.name) || LIMB in piece.userData || velocity.lengthSq() < 4) return;
+    this.#drops.burst({
+      ...{ at: piece.position, color: any(this.#blood), count: amountIn(delta, 38), life: 3 },
+      ...{
+        size: 0.05 * piece.scale.x ** 0.6,
+        speed: 0.3,
+        gravity: 11,
+        spread: 0.04 * piece.scale.x,
+      },
+      drift: { x: velocity.x * 0.5, y: velocity.y * 0.5, z: velocity.z * 0.5 },
+    });
   }
 
   /** A bullet goes in: a hole that stays, and bleeds for a while. False if there is no such part. */
-  shoot(model: AnimatedModel, spot: Spot): boolean {
-    const opening = this.scar(model, spot);
+  shoot(model: AnimatedModel, spot: Spot, size = this.#size): boolean {
+    const opening = this.scar(model, spot, size);
     if (!opening) return false;
     const at = opening.getWorldPosition(new THREE.Vector3());
     const out = new THREE.Vector3(0, 1, 0).transformDirection(opening.matrixWorld);
     for (const color of this.#blood) {
       this.#drops.burst({
-        ...{ at, color, count: 26, size: 0.08, life: 3, speed: 1.5, gravity: 11, spread: 0.04 },
+        ...{ at, color, count: 34, size: 0.08 * size ** 0.6, life: 3, speed: 1.5, gravity: 11 },
+        spread: 0.04 * size,
         drift: { x: out.x * 3.5, y: out.y * 3.5 + 1, z: out.z * 3.5 },
       });
     }
-    this.throwBits(['chunk'], at, 2.5);
-    this.#stains.add({ x: at.x, z: at.z, radius: 0.4, color: any(this.#blood) });
-    this.#fountains.push({ from: opening, left: 4, lasts: 4, power: 2.4 });
+    this.#mist(at, 1, size);
+    this.throwBits(['chunk'], at, 2.5, size);
+    this.#stains.add({ x: at.x, z: at.z, radius: 0.35 * size, color: any(this.#blood) });
+    this.#fountains.push({ from: opening, left: 4, lasts: 4, power: 2.4, size: 0.8 * size });
     this.#play('splat', at, 0.6);
     return true;
   }
 
   /** Only the hole. */
-  scar(model: AnimatedModel, spot: Spot): THREE.Object3D | undefined {
-    return model.wound(spot, this.#hole);
+  scar(model: AnimatedModel, spot: Spot, size = this.#size): THREE.Object3D | undefined {
+    const { radius, depth, color } = this.#hole;
+    return model.wound(spot, { radius: radius * size ** 0.6, depth: depth * size ** 0.6, color });
   }
 
-  #spurt({ from, left, lasts, power }: Fountain, delta: number): void {
+  #spurt({ from, left, lasts, power, size }: Fountain, delta: number): void {
     const at = from.getWorldPosition(new THREE.Vector3());
     const up = new THREE.Vector3(0, 1, 0);
     up.applyQuaternion(from.getWorldQuaternion(new THREE.Quaternion()));
@@ -239,29 +324,64 @@ export class Gore {
     const beat = 0.35 + 0.65 * Math.max(0, Math.sin(left * 15));
     const speed = power * (0.35 + 0.65 * fading) * beat;
     this.#drops.burst({
-      ...{ at, color: any(this.#blood), count: amountIn(delta, 260 * beat), size: 0.1, life: 4 },
+      ...{ at, color: any(this.#blood), count: amountIn(delta, 420 * beat), life: 4 },
       drift: { x: up.x * speed, y: up.y * speed + 0.8, z: up.z * speed },
-      ...{ speed: 0.45, gravity: 11, spread: 0.03 },
+      ...{ size: 0.1 * size ** 0.7, speed: 0.4, gravity: 11, spread: 0.03 * size },
     });
   }
 
-  /** Bits of a body, by their names in tools/blender/innards.py. */
-  throwBits(names: readonly string[], at: THREE.Vector3, speed: number): void {
+  /**
+   * Bits of a body, by their names in tools/blender/innards.py, or `gut_rope` for a soft one. `size`
+   * is as in `GoreOptions`: rabbits have small ones. Ropes hang out of `body`, if there is one.
+   */
+  throwBits(
+    names: readonly string[],
+    at: THREE.Vector3,
+    speed: number,
+    size = this.#size,
+    body?: THREE.Object3D,
+  ): void {
+    let tied = false;
     for (const name of names) {
+      const angle = Math.random() * 2 * Math.PI;
+      const out = speed * (0.3 + Math.random() * 0.7) * size ** 0.3;
+      const up = (2.5 + Math.random() * speed) * size ** 0.3;
+      const velocity = { x: Math.sin(angle) * out, y: up, z: Math.cos(angle) * out };
+      if (name === 'gut_rope') {
+        // Only the first one, or it would look like a squid.
+        this.#uncoil(at, velocity, size, tied || !body ? [] : [body]);
+        tied = true;
+        continue;
+      }
       const bit = this.#part(name);
       bit.position.copy(at);
-      bit.scale.setScalar(1.45);
+      const { large, small } = EXAGGERATED;
+      const scale = LARGE.test(name) ? large * size : small * size ** 0.75;
+      bit.scale.setScalar(scale * (0.88 + Math.random() * 0.24));
       bit.quaternion.random();
-      const angle = Math.random() * 2 * Math.PI;
-      const out = speed * (0.3 + Math.random() * 0.7);
-      const up = 2.5 + Math.random() * speed;
-      this.#debris.add(bit, { x: Math.sin(angle) * out, y: up, z: Math.cos(angle) * out }, 14);
+      this.#debris.add(bit, velocity, 14);
     }
+  }
+
+  #uncoil(
+    at: THREE.Vector3Like,
+    velocity: THREE.Vector3Like,
+    size: number,
+    ends: readonly THREE.Object3D[],
+  ): void {
+    const length = (1.1 + Math.random() * 0.9) * size;
+    const radius = (0.032 + Math.random() * 0.01) * size;
+    this.#ropes.add({ at, velocity, length, radius, colors: this.#gut, ends });
   }
 
   /** Many bits share a geometry, which outlives them. A hundred shadows of them would take long. */
   #part(name: string): THREE.Object3D {
-    const part = getPart(this.#parts as GLTF, name).clone();
+    // There are several of some: chunk, chunk_2, chunk_3...
+    const alike = this.#parts.scene.children.filter(
+      (one) => one.name === name || one.name.replace(/_\d+$/, '') === name,
+    );
+    const part = (alike.length ? any(alike) : getPart(this.#parts as GLTF, name)).clone();
+    part.name = name;
     part.position.set(0, 0, 0);
     part.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
@@ -282,11 +402,12 @@ export class Gore {
   maim(model: AnimatedModel, { off, pops, flat, spills = [] }: Wounds): void {
     const at = middleOf(model);
     this.bleed(at, 2.5);
+    const belly = model.object.getObjectByName('spine');
     if (flat) model.object.scale.y = flat;
     for (const bone of off) this.takeOff(model, bone, 5.5);
     if (pops) this.#pop(model);
     const from = pops ? model.part('neck').getWorldPosition(new THREE.Vector3()) : at;
-    this.throwBits(spills, from, 4.5);
+    this.throwBits(spills, from, 4.5, this.#size, pops ? undefined : belly);
     this.#puddle(at, 1.5, any(this.#blood), 6);
     this.#play('crunch', at, 0.9);
     this.#play('gush', at, 0.8);
@@ -294,6 +415,7 @@ export class Gore {
 
   /** A part flies off, and both ends spray. */
   takeOff(model: AnimatedModel, bone: string, speed: number, joint?: Joint): void {
+    const inside = model.part(bone).parent;
     const piece = this.#cut(model, bone, joint);
     if (!piece) return;
     const angle = Math.random() * 2 * Math.PI;
@@ -301,7 +423,15 @@ export class Gore {
     const up = 3 + Math.random() * speed * 0.8;
     this.#debris.add(piece, { x: Math.sin(angle) * out, y: up, z: Math.cos(angle) * out }, 11);
     const stump = piece.children[0];
-    if (stump) this.#fountains.push({ from: stump, left: 2.5, lasts: 2.5, power: 3 });
+    if (stump) {
+      const size = stump.scale.x / THICKNESS_OF_NECK;
+      this.#fountains.push({ from: stump, left: 2.5, lasts: 2.5, power: 3, size });
+      // The two halves of somebody stay in touch for a while.
+      if (bone === 'spine' && inside) {
+        this.#uncoil(piece.position, { x: 0, y: 1, z: 0 }, 1.5 * this.#size, [inside, stump]);
+        this.#uncoil(piece.position, { x: 0, y: 2, z: 0 }, this.#size, [stump]);
+      }
+    }
   }
 
   /** Cuts a part off. Both sides get to show what is inside. */
@@ -319,13 +449,16 @@ export class Gore {
     if (!upwards) near.quaternion.copy(flip);
     else if (joint) near.rotation.x = joint.lean;
     bone.parent?.add(near);
-    this.#fountains.push({ from: near, left: 7, lasts: 7, power: name === 'head' ? 7.5 : 5 });
+    const size = thick / THICKNESS_OF_NECK;
+    const power = (name === 'head' ? 7.5 : 5) * Math.min(1.1, size ** 0.5);
+    this.#fountains.push({ from: near, left: 7, lasts: 7, power, size });
     const far = this.#part('stump');
     far.scale.setScalar(thick);
     far.quaternion.copy(pose);
     if (upwards && joint) far.rotateX(joint.lean);
     if (upwards) far.quaternion.multiply(flip);
     piece.add(far);
+    piece.userData[LIMB] = size;
     return piece;
   }
 
@@ -345,11 +478,15 @@ export class Gore {
   feast(eater: AnimatedModel, body: AnimatedModel | undefined, delta: number): void {
     const mouth = mouthOf(eater);
     this.#drops.burst({
-      ...{ at: mouth.at, color: any(this.#blood), count: amountIn(delta, 45), size: 0.06, life: 3 },
+      ...{ at: mouth.at, color: any(this.#blood), count: amountIn(delta, 70), size: 0.06, life: 3 },
       ...{ speed: 1.7, gravity: 11, drift: { x: 0, y: 0.8, z: 0 } },
     });
     if (Math.random() < delta * 3) {
-      this.throwBits([any(['chunk', 'chunk', 'gut_rope', 'bone', 'guts'])], mouth.at, 3);
+      this.throwBits(
+        [any(['chunk', 'chunk', 'gut_rope', 'bone', 'rib', 'liver', 'kidney'])],
+        mouth.at,
+        3,
+      );
       this.#play(any(['squelch', 'crunch', 'bite'] as const), mouth.at, 0.8);
     }
     if (body && Math.random() < delta * 1.6) this.takeOff(body, any(LIMBS), 4.5);
@@ -358,7 +495,7 @@ export class Gore {
   /** What is left when the meal is over. */
   devour(at: THREE.Vector3): void {
     this.bleed(at, 2);
-    this.throwBits(['ribs', 'bone', 'bone', 'eyeball', 'chunk', 'gut_rope'], at, 3.5);
+    this.throwBits(['ribs', 'spine', 'bone', 'bone', 'eyeball', 'chunk', 'gut_rope'], at, 3.5);
     this.#puddle(at, 1.7, any(this.#blood), 3);
   }
 
@@ -385,7 +522,7 @@ export class Gore {
     if (now < 0.25 || now > 0.84) return;
     const mouth = mouthOf(model);
     const force = Math.max(0.12, ...HEAVES.map((at) => Math.exp(-(((now - at) / 0.055) ** 2))));
-    this.#pour(mouth, colors, force, 420, delta);
+    this.#pour(mouth, colors, force, 620, delta);
     for (const heave of HEAVES) {
       if (before >= heave || now < heave) continue;
       const lands = mouth.at.clone().addScaledVector(mouth.forward, 0.75);
@@ -403,7 +540,7 @@ export class Gore {
     const at = hips.localToWorld(new THREE.Vector3(0, -0.04, -0.17));
     const forward = new THREE.Vector3(0, -0.75, -1).transformDirection(hips.matrixWorld);
     const force = Math.max(0.05, ...BURSTS.map((at) => Math.exp(-(((now - at) / 0.05) ** 2))));
-    this.#pour({ at, forward }, colors, force, 460, delta);
+    this.#pour({ at, forward }, colors, force, 620, delta);
     BURSTS.forEach((burst, i) => {
       if (before >= burst || now < burst) return;
       const lands = at.clone().addScaledVector(forward, 0.35);

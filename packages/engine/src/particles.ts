@@ -35,16 +35,84 @@ export type ParticleLook =
   | 'glow'
   /** Covers what is behind it: smoke and dust. It grows and thins out. */
   | 'smoke'
-  /** Hard and opaque: liquids. They stretch no light and keep their size. */
+  /** Hard, wet and opaque: liquids. They stretch along their way, and most of them are small. */
   | 'drops';
 
 export interface Ground {
   heightAt(x: number, z: number): number;
   /** Called when a particle reaches the ground, which ends it. */
-  land(at: THREE.Vector3, size: number, color: THREE.Color): void;
+  land(at: THREE.Vector3, size: number, color: THREE.Color, velocity: THREE.Vector3): void;
 }
 
-/** Many soft dots in a single draw call. */
+/** A drop is as long as its way in this many seconds, up to a number of times its width. */
+const STREAK = { seconds: 0.026, most: 3 };
+
+const DOTS = {
+  vertex: `
+          attribute vec4 color;
+          attribute float size;
+          uniform float height;
+          varying vec4 tint;
+          void main() {
+            tint = color;
+            vec4 seen = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * seen;
+            gl_PointSize = size * height * projectionMatrix[1][1] / -seen.z;
+          }`,
+  fragment: `
+          varying vec4 tint;
+          uniform float brightness;
+          void main() {
+            float away = length(gl_PointCoord - 0.5);
+            float edge = 1.0 - smoothstep(0.1, 0.5, away);
+            gl_FragColor = vec4(tint.rgb * brightness, tint.a * edge);
+            #include <colorspace_fragment>
+          }`,
+};
+/** `tail` goes from the middle of the head to the thin end, as parts of the whole square. */
+const DROPS = {
+  vertex: `
+          attribute vec4 color;
+          attribute float size;
+          attribute vec3 velocity;
+          uniform float height;
+          varying vec4 tint;
+          varying vec2 tail;
+          varying float thick;
+          void main() {
+            tint = color;
+            vec4 seen = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * seen;
+            vec2 way = -(modelViewMatrix * vec4(velocity, 0.0)).xy * ${STREAK.seconds.toFixed(3)};
+            float longest = size * ${STREAK.most.toFixed(1)};
+            way *= min(1.0, longest / max(length(way), 0.0001));
+            float whole = size + length(way);
+            tail = way * vec2(1.0, -1.0) / whole;
+            // Drops that are pulled out get thinner.
+            thick = 0.5 * size / whole * mix(1.0, 0.62, length(way) / longest);
+            gl_PointSize = whole * height * projectionMatrix[1][1] / -seen.z;
+          }`,
+  fragment: `
+          varying vec4 tint;
+          varying vec2 tail;
+          varying float thick;
+          uniform float brightness;
+          void main() {
+            vec2 at = gl_PointCoord - 0.5 + tail * 0.5;
+            float along = clamp(dot(at, tail) / max(dot(tail, tail), 0.0001), 0.0, 1.0);
+            vec2 out_ = (at - tail * along) / (thick * (1.0 - 0.72 * along * along));
+            float away = dot(out_, out_);
+            if (away > 1.0) discard;
+            // As if it were round, with the sky above.
+            vec3 normal = vec3(out_.x, -out_.y, sqrt(1.0 - away));
+            float light = 0.62 + 0.42 * normal.y + 0.12 * normal.z;
+            float shine = pow(max(0.0, dot(normal, vec3(-0.35, 0.62, 0.7))), 28.0);
+            gl_FragColor = vec4((tint.rgb * light + 0.55 * shine) * brightness, 1.0);
+            #include <colorspace_fragment>
+          }`,
+};
+
+/** Many soft dots, or drops, in a single draw call. */
 export class Particles {
   readonly object: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly #capacity: number;
@@ -62,6 +130,7 @@ export class Particles {
     geometry.setAttribute('position', attribute(3));
     geometry.setAttribute('color', attribute(4));
     geometry.setAttribute('size', attribute(1));
+    if (look === 'drops') geometry.setAttribute('velocity', attribute(3));
     this.object = new THREE.Points(
       geometry,
       new THREE.ShaderMaterial({
@@ -69,32 +138,8 @@ export class Particles {
         depthWrite: look === 'drops',
         blending: look === 'glow' ? THREE.AdditiveBlending : THREE.NormalBlending,
         uniforms: { height: { value: 1 }, brightness: { value: 1 } },
-        vertexShader: `
-          attribute vec4 color;
-          attribute float size;
-          uniform float height;
-          varying vec4 tint;
-          void main() {
-            tint = color;
-            vec4 seen = modelViewMatrix * vec4(position, 1.0);
-            gl_Position = projectionMatrix * seen;
-            gl_PointSize = size * height * projectionMatrix[1][1] / -seen.z;
-          }`,
-        fragmentShader: `
-          varying vec4 tint;
-          uniform float brightness;
-          void main() {
-            float away = length(gl_PointCoord - 0.5);
-            ${
-              look === 'drops'
-                ? `if (away > 0.5) discard;
-            float shine = 1.0 - 0.35 * smoothstep(0.1, 0.5, away);
-            gl_FragColor = vec4(tint.rgb * shine * brightness, 1.0);`
-                : `float edge = 1.0 - smoothstep(0.1, 0.5, away);
-            gl_FragColor = vec4(tint.rgb * brightness, tint.a * edge);`
-            }
-            #include <colorspace_fragment>
-          }`,
+        vertexShader: look === 'drops' ? DROPS.vertex : DOTS.vertex,
+        fragmentShader: look === 'drops' ? DROPS.fragment : DOTS.fragment,
       }),
     );
     this.object.frustumCulled = false;
@@ -123,7 +168,7 @@ export class Particles {
           .multiplyScalar(speed * vary())
           .add(drift),
         color: new THREE.Color(color),
-        size: size * vary(),
+        size: size * (this.#look === 'drops' ? 0.25 + 1.25 * Math.random() ** 3 : vary()),
         life: life * vary(),
         age: 0,
         landsAfter: 0,
@@ -137,13 +182,15 @@ export class Particles {
     const positions = geometry.getAttribute('position');
     const colors = geometry.getAttribute('color');
     const sizes = geometry.getAttribute('size');
+    const drops = this.#look === 'drops';
+    const velocities = drops ? geometry.getAttribute('velocity') : undefined;
     this.#particles = this.#particles.filter((particle) => {
       particle.age += delta;
       const { position, velocity, size, color } = particle;
       if (this.#ground && particle.age >= particle.landsAfter) {
         const above = position.y - this.#ground.heightAt(position.x, position.z);
         if (above < 0) {
-          this.#ground.land(position, size, color);
+          this.#ground.land(position, size, color, velocity);
           return false;
         }
         // Finding the height takes long, so not in every frame. It falls faster meanwhile.
@@ -158,12 +205,13 @@ export class Particles {
       const left = 1 - age / life;
       positions.setXYZ(i, position.x, position.y, position.z);
       const smoke = this.#look === 'smoke';
-      const drops = this.#look === 'drops';
+      velocities?.setXYZ(i, velocity.x, velocity.y, velocity.z);
       colors.setXYZW(i, color.r, color.g, color.b, smoke ? left * 0.5 : left);
       sizes.setX(i, drops ? size : size * (smoke ? 1.8 - left : 0.4 + 0.6 * left));
     });
     geometry.setDrawRange(0, this.#particles.length);
     for (const attribute of [positions, colors, sizes]) attribute.needsUpdate = true;
+    if (velocities) velocities.needsUpdate = true;
   }
 
   dispose(): void {

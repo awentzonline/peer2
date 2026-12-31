@@ -1,5 +1,15 @@
 import { readFile } from 'node:fs/promises';
-import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
+import {
+  AnimatedModel,
+  type AssetTypes,
+  asset,
+  GUTS,
+  getPart,
+  HEAD,
+  loadAssets,
+  retarget,
+  TRAMPLED,
+} from '@peer/engine';
 import { Box3, type Mesh, Quaternion, Ray, SkinnedMesh, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import cast from '../../../assets/cast.json' with { type: 'json' };
@@ -15,6 +25,7 @@ import {
 } from '../../../rules/index.ts';
 import { PARTY } from '../names.ts';
 import { GAITS } from './figure.ts';
+import { BEASTS as INSIDES } from './gore.ts';
 
 // The scripts in /assets and the game have to agree on these names.
 const crowd = (kind: string, count: number) =>
@@ -258,8 +269,22 @@ test('wheels stand on the ground, and turn around their middle', () => {
 });
 
 test('the props and the scenery are complete', () => {
-  const bits = ['stump', 'guts', 'gut_rope', 'eyeball', 'bone', 'ribs', 'brain', 'chunk', 'steak'];
-  for (const name of [...bits, 'heart', 'tooth', 'carrot']) getPart(model('gore'), name);
+  const bits = [
+    'stump',
+    'eyeball',
+    'bone',
+    'rib',
+    'tooth',
+    'carrot',
+    'steak',
+    'drumstick',
+    'spine',
+  ];
+  // The engine makes these: they are soft.
+  const butchered = Object.values(INSIDES).flatMap((beast) => beast.butchered);
+  for (const name of [...bits, ...HEAD, ...GUTS, ...(TRAMPLED.spills ?? []), ...butchered]) {
+    if (name !== 'gut_rope') getPart(model('gore'), name);
+  }
   const parts = ['wagon', 'gear', 'wheel_front', 'wheel_rear', 'wheel_broken'];
   for (const name of parts) getPart(model('wagon'), name);
   const props = ['campfire', 'flag', 'sign_good', 'sign_bad'];

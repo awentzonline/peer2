@@ -13,6 +13,8 @@ interface Piece {
   resting: boolean;
 }
 
+type OnLand = (piece: THREE.Object3D, speed: number, velocity: THREE.Vector3) => void;
+
 /**
  * Loose parts that fly, tumble and come to rest. Only decoration: every player sees them land in
  * slightly different places, and nothing in the game may depend on them.
@@ -21,15 +23,11 @@ export class Debris {
   readonly object = new THREE.Group();
   readonly #capacity: number;
   readonly #groundHeight: (x: number, z: number) => number;
-  readonly #onLand: ((piece: THREE.Object3D, speed: number) => void) | undefined;
+  readonly #onLand: OnLand | undefined;
   #pieces: Piece[] = [];
 
   /** `onLand` is told what hits the ground, and how fast (metres per second). */
-  constructor(
-    groundHeight: (x: number, z: number) => number,
-    capacity = 60,
-    onLand?: (piece: THREE.Object3D, speed: number) => void,
-  ) {
+  constructor(groundHeight: (x: number, z: number) => number, capacity = 60, onLand?: OnLand) {
     this.#onLand = onLand;
     this.#groundHeight = groundHeight;
     this.#capacity = capacity;
@@ -94,6 +92,11 @@ export class Debris {
     }
   }
 
+  /** Calls back for whatever is in the air, or still rolls. */
+  eachFlying(see: (piece: THREE.Object3D, velocity: THREE.Vector3) => void): void {
+    for (const { object, velocity, resting } of this.#pieces) if (!resting) see(object, velocity);
+  }
+
   update(delta: number): void {
     const turn = new THREE.Quaternion();
     const axis = new THREE.Vector3();
@@ -112,7 +115,7 @@ export class Debris {
       if (object.position.y > low) continue;
 
       object.position.y = low;
-      if (velocity.y < -1.5) this.#onLand?.(object, -velocity.y);
+      if (velocity.y < -1.5) this.#onLand?.(object, -velocity.y, velocity);
       velocity.y = velocity.y < -1.5 ? velocity.y * -0.35 : 0;
       const drag = Math.exp(-delta * 4);
       velocity.x *= drag;

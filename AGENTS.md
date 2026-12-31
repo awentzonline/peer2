@@ -50,14 +50,16 @@ time refuses to run: together they are too slow and fail. The tests of Trailblaz
   mode; `signaling.ts` only introduces peers for p2p mode.
 - `packages/engine`: what any three.js game needs: `loadAssets` (typed manifest of models, textures,
   HDR environments, sounds and JSON), `Screen` (render loop, one `View` at a time, at a resolution
-  that keeps 60 fps), `AnimatedModel`, `Particles` (glow or smoke), `Sounds` (one-shots and pitched
+  that keeps 60 fps), `AnimatedModel`, `Particles` (glow, smoke or drops of a liquid), `Sounds` (one-shots and pitched
   loops), `Controls` (keys, gamepads, a captured mouse), `Deformable` (bends a mesh), `Debris` (loose parts),
-  `Stains` (puddles on uneven ground), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
+  `Stains` (puddles on uneven ground, which dry), `Ropes` (soft things that drape over it), `Trails` (skid marks), `createInstances`. `retarget` fits clips to a
   model of another size with the same bones; `AnimatedModel.sever` takes a limb off as its own mesh,
   `hit` finds where a ray meets the skin in its present pose, and `wound` leaves a hole there (`hits.ts`);
   with a `waist` it plays one clip above it and another below, such as aiming while running.
   `Gore` (`gore.ts`) is everything disgusting: blood, wounds, limbs and innards flying about, illness, being eaten. Each
-  one has its own colour and set of parts, so a game can have several, such as for people and for aliens. `parts.ts`
+  one has its own colour and set of parts, so a game can have several, such as for people and for aliens. Its `size`
+  arguments are compared to people: whatever comes out of a rabbit has to say so. `gut_rope` is no part of the file but
+  one of the `Ropes`. `wet.ts` has the shiny material of all of it; keep that to small things. `parts.ts`
   takes parts off vehicles (`detach`) and gives them another colour (`repaint`).
   `addLevels` gives skinned models simpler versions of themselves, in a worker while the game has
   already started. Each `AnimatedModel` then picks one by its size on the screen, also in shadows. All
@@ -115,7 +117,7 @@ dataclass, and turns up in the designer by itself.
 - Its theme is comic grossness: when in doubt, more of it. The rules only know that the ill stop to
   `vomit`, `cough` and `squat` (`ILLNESS` in `tuning.ts`). Everything else is decoration in
   `client/src/view/gore.ts`: what comes off whom follows from cause of death and entity id. How it looks is in
-  the engine's `gore.ts`.
+  the engine's `gore.ts`. `BEASTS` there says how large the innards of each animal are, and what butchering brings out.
 - Everybody has a model of their own from the generator in `tools/blender`: `human.py` turns a `Human`
   (numbers, colours, names of clothes, or `Human.random(seed)`) into a skinned mesh with a face,
   Its `style` is a caricature, or `realistic`: then `portrait.py` makes the head, a sculpted surface with
@@ -172,7 +174,8 @@ dataclass, and turns up in the designer by itself.
 - People are caricatures with the redneck traits of `human.py` (mullet, plaid, camouflage, trucker hat, overalls), which any
   game can use; `Human.countrified` makes one of anybody. Who is who is in `assets/cast.json`; a test compares it with
   `names.ts`. Greys have the same skeleton, so all clips fit them, and they can lose the same limbs.
-- `assets/gore.py` makes the innards twice with `tools/blender/innards.py`: red ones, and green ones for aliens.
+- `assets/gore.py` makes the innards twice with `tools/blender/innards.py`: red ones, and green ones for aliens. After a
+  change there, make them for both games. The engine picks any of those that only differ in a number (`chunk_2`).
 
 `.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files
 through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes it p2p only, introduced by the

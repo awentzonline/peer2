@@ -142,6 +142,7 @@ export class GameView implements View {
     this.#red = new Gore({ parts: assets.gore, heightAt, play, capacity: 0.8 });
     this.#green = new Gore({
       ...{ parts: assets.slime, heightAt, play, blood: SLIME, hole: '#1d4a10', build: 0.62 },
+      ...{ gut: ['#9ad08a', '#4f8f56'], size: 0.8 },
     });
     // The whole evening fits above the hills.
     assets.sky.repeat.y = 2.6;

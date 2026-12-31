@@ -1,5 +1,15 @@
 import { readFile } from 'node:fs/promises';
-import { AnimatedModel, type AssetTypes, asset, getPart, loadAssets, retarget } from '@peer/engine';
+import {
+  AnimatedModel,
+  type AssetTypes,
+  asset,
+  GUTS,
+  getPart,
+  HEAD,
+  loadAssets,
+  retarget,
+  TRAMPLED,
+} from '@peer/engine';
 import { Box3, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import cast from '../../../assets/cast.json' with { type: 'json' };
@@ -82,4 +92,12 @@ test('dents push in the end that was hit, and never the floor below the crew', (
   expect(bent(-2.9, { front: 100 })).toBe(-2.9);
   expect(bent(-2.9, { rear: 100 })).toBeGreaterThan(-2.75);
   expect(bent(-1.8, { rear: 100 })).toBe(-1.8);
+});
+
+test('people and aliens are full of everything that can come out', () => {
+  const inside = [...HEAD, ...GUTS, ...(TRAMPLED.spills ?? []), 'steak', 'stump', 'rib'];
+  // The engine makes the ropes: they are soft.
+  for (const name of inside.filter((one) => one !== 'gut_rope')) {
+    for (const kind of ['gore', 'slime']) getPart(model(kind), name);
+  }
 });

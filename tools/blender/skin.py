@@ -130,7 +130,7 @@ class Skin:
 
     def weather(self, dark=0.5, reach=0.11, dust="#8f7a5c", dusty=0.42):
         """Paints soft shadows into folds, under chins and brims, uneven dye, and the dust of the road
-        up to the height `dusty`. For models before `build`."""
+        up to the height `dusty`, or none if that is 0. For models before `build`."""
         self.orient()
         self.mesh.normal_update()
         tree = BVHTree.FromBMesh(self.mesh)
@@ -154,7 +154,7 @@ class Skin:
                         shut += facing * (1 - 0.6 * far / reach)
             light = 1 - (1 - dark) * min(1, 1.25 * shut / max(total, 1e-6))
             light *= 1 + 0.07 * noise.noise(vert.co * 14) + 0.035 * noise.noise(vert.co * 45)
-            dirt = max(0.0, 1 - vert.co.z / dusty) ** 1.3 * (0.42 + 0.35 * noise.noise(vert.co * 11))
+            dirt = 0 if not dusty else max(0.0, 1 - vert.co.z / dusty) ** 1.3 * (0.42 + 0.35 * noise.noise(vert.co * 11))
             for loop in vert.link_loops:
                 color = Vector(loop[self.color][:3]).lerp(soil, max(0.0, dirt)) * light
                 loop[self.color] = (*(min(1.0, c) for c in color), 1.0)
