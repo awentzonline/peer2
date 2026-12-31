@@ -96,19 +96,27 @@ function walk(draft: Draft, id: EntityId, alien: Alien, target: Target | undefin
   }
   moveAlong(alien, alien.x + alien.vx * DT);
   alien.vz = 0;
-  if (target && !isFlat(alien.x)) spreadOut(id, alien, target.who);
+  // Not while there is something to eat.
+  if (target && alien.meal === 0) spreadOut(id, alien, target.who);
   const under = heightAt(alien.x, alien.z);
   alien.y = flying ? Math.max(under, alien.y + alien.vy * DT) : under;
   if (alien.vy > 0 && !flying) alien.y += alien.vy * DT;
 }
 
-/** Where the road is seen from behind, they come to whoever they are after, but not all to one spot. */
+/** They come to whoever they are after from across the road, too, but not all to one spot. */
 function spreadOut(id: EntityId, alien: Alien, target: Truck | Person): void {
   const offset = offsetOf(alien.x, alien.z);
-  const wanted = offsetOf(target.x, target.z) + ((id % 5) - 2) * 1.7;
+  const wanted = offsetOf(target.x, target.z) + (bites(id, target) ? 0 : ((id % 5) - 2) * 1.7);
   const goal = clamp(wanted, ROAD.left + 1, ROAD.right - 0.5);
   alien.z = atOffset(alien.x, towards(offset, goal, 2.2 * DT));
 }
+
+/** Half of them want to feel something between their teeth. */
+const bites = (id: EntityId, who: Truck | Person): who is Person =>
+  who.kind === 'person' && id % 2 === 0;
+const inReach = (alien: Alien, who: Person, more = 0): boolean =>
+  Math.abs(who.x - alien.x) < GREY.bite.reach + more &&
+  Math.abs(who.z - alien.z) < GREY.bite.reach + more;
 
 function start(alien: Alien, action: Alien['action']): void {
   alien.action = action;
@@ -144,11 +152,9 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Target | undefi
     alien.vx = Math.sign(away) * 2;
     return start(alien, 'leap');
   }
-  // Half of them want to feel something between their teeth.
-  if (who.kind === 'person' && id % 2 === 0) {
+  if (bites(id, who)) {
     alien.vx = towards(alien.vx, distance > 0.6 ? Math.sign(away) * pace * 1.1 : 0, 0.8);
-    if (isFlat(alien.x)) alien.z = towards(alien.z, who.z, 2.5 * DT);
-    if (distance < GREY.bite.reach && alien.cooldown < 255 && who.y - alien.y < 1) {
+    if (inReach(alien, who) && alien.cooldown < 255 && who.y - alien.y < 1) {
       if (alien.cooldown === 0) start(alien, 'bite');
       return;
     }
@@ -172,7 +178,7 @@ function bite(draft: Draft, id: EntityId, alien: Alien, { id: whom, who }: Targe
   if (alien.ticks < GREY.bite.ticks) return;
   start(alien, 'free');
   alien.cooldown = GREY.bite.cooldown;
-  if (who.kind !== 'person' || Math.abs(who.x - alien.x) > GREY.bite.reach + 0.4) return;
+  if (who.kind !== 'person' || !inReach(alien, who, 0.4)) return;
   const part = (['neck', 'arm_L', 'arm_R', 'head', 'chest'] as const)[id % 5] ?? 'neck';
   hurtPerson(draft, whom, who, GREY.bite.damage, 'bite', part);
 }
@@ -235,9 +241,10 @@ function fly(draft: Draft, id: EntityId, alien: Alien, target: Target | undefine
   alien.vy = steer(alien.vy, height - alien.y);
   moveAlong(alien, alien.x + alien.vx * DT);
   alien.y += alien.vy * DT;
-  if (who && chase > 0) {
-    const side = offsetOf(who.x, who.z) + 6 * Math.sin(draft.tick * 0.031 + id * 2.3);
-    const offset = towards(offsetOf(alien.x, alien.z), side, 5 * DT * chase);
+  if (who) {
+    const wide = 2.5 + 3.5 * chase;
+    const side = offsetOf(who.x, who.z) + wide * Math.sin(draft.tick * 0.031 + id * 2.3);
+    const offset = towards(offsetOf(alien.x, alien.z), side, (1.6 + 3.4 * chase) * DT);
     alien.z = atOffset(alien.x, offset);
   }
   alien.right = alien.vx > 0;
@@ -286,8 +293,9 @@ function runOver(draft: Draft, id: EntityId, truck: Truck): void {
   const flat = isFlat(truck.x);
   for (const [, alien] of draft.all('alien')) {
     if (alien.species !== 'grey' || alien.action === 'dead') continue;
-    const at = toTruck(truck, alien.x, alien.y + 0.5, flat ? truck.z : alien.z);
-    if (Math.abs(at.z) > 1.35) continue;
+    const at = toTruck(truck, alien.x, alien.y + 0.5, alien.z);
+    // From the side it is hard to see how close they are.
+    if (Math.abs(at.z) > (flat ? 1.7 : 1.35)) continue;
     if (at.x > TRUCK.front + 0.2 || at.x < TRUCK.rear - 0.2) continue;
     if (at.y > TRUCK.waist || at.y < TRUCK.bottom - 1) continue;
     const speed = Math.abs(speedOf(truck));

@@ -82,17 +82,19 @@ each other, such as those behind strict company or mobile networks: that takes a
 They landed in the wrong county. You lead a bunch of armed cousins, on foot or in a pickup truck, who shoot at what you point
 at. The dead stay dead, and when the last one is gone, so is the county.
 
-| Key          | Action                                             |
-| ------------ | -------------------------------------------------- |
-| A, D         | Run or drive; in a truck the other one brakes      |
-| Mouse        | Where they aim. They get there when they can       |
-| Click, Space | Open fire                                          |
-| E            | Everybody into the truck, or out of it             |
-| M            | Sound off and on                                   |
-| Enter        | Chat                                               |
+| Key          | Action                                        |
+| ------------ | --------------------------------------------- |
+| A, D         | Run or drive; in a truck the other one brakes |
+| W, S         | Across the road, away from you and back       |
+| Mouse        | Where they aim. They get there when they can  |
+| Click, Space | Open fire                                     |
+| E            | Everybody into the truck, or out of it        |
+| M            | Sound off and on                              |
+| Enter        | Chat                                          |
 
 - Where a bed sheet says HELP, somebody is hiding. Stop in front of the trailer until they are out: up to ten can follow you.
 - A truck is fast, and flattens the grey ones, but it does not last. Whoever crawls out of the wreck runs until there is another.
+- Bolts can be sidestepped, and a truck only flattens what it hits: steer for them. It has to roll to change lanes.
 - Do not jump off at full speed, and do not expect those on the hood to stay there.
 - The violet bolts of saucers make heads swell until they pop. The end of a wave cures it, if you hurry.
 - Rough roads make people sick, and it is catching. The sick do not shoot.

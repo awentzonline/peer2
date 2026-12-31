@@ -35,18 +35,21 @@ export class Scene {
   world: World;
   tick = 0;
 
-  constructor(truck: (Partial<Truck> & { score?: number }) | number = {}, ...others: Entity[]) {
+  constructor(
+    truck: (Partial<Truck> & { score?: number; slot?: number }) | number = {},
+    ...others: Entity[]
+  ) {
     const joined = new Map(game.join(new Map(), 1));
     for (const [id, { kind }] of joined) if (kind === 'person') joined.delete(id);
     const own = joined.get(1) as Crowd;
     const onFoot = typeof truck === 'number';
-    const { score = 0, ...parts } = onFoot ? {} : truck;
+    const { score = 0, slot = 0, ...parts } = onFoot ? {} : truck;
     const x = parts.x ?? own.x;
     if (!onFoot) {
-      const fresh = createTruck({ slot: 0, paint: 0, x });
+      const fresh = createTruck({ slot, paint: 0, x });
       const y = groundHeight(x) + WHEEL.radius - WHEEL.low;
       joined.set(RIDE, { ...fresh, y, owner: 1, ...parts });
-      Object.assign(own, { truck: RIDE, slot: parts.slot ?? 0, score });
+      Object.assign(own, { truck: RIDE, slot, score });
     }
     const place = { x, z: atOffset(x, laneOf(own)) };
     joined.set(1, { ...own, ...place });

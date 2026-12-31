@@ -2,7 +2,7 @@ import { advance } from '@peer/net';
 import { describe, expect, test } from 'vitest';
 import type { Alien, Person, Weapon, World } from './entities.ts';
 import { game } from './game.ts';
-import { groundHeight, heightAt, RAMPS } from './land.ts';
+import { boundsAt, groundHeight, heightAt, RAMPS } from './land.ts';
 import { overTheTop, recruit } from './people.ts';
 import { reachOf, wayOf } from './shots.ts';
 import {
@@ -17,7 +17,7 @@ import {
   RIDE,
   Scene,
 } from './testing.ts';
-import { createTruck, toWorld } from './truck.ts';
+import { createTruck, laneOf, toWorld } from './truck.ts';
 import {
   CREW,
   CROWD,
@@ -27,6 +27,7 @@ import {
   LOOKS,
   PARKED,
   SPECIES,
+  STEERING,
   TRUCK,
   VENOM,
   WAVE,
@@ -168,8 +169,8 @@ describe('a crowd', () => {
     scene.run(90, { drive: 1 });
     expect(scene.truck.x).toBeGreaterThan(105);
     expect(scene.crowd.x).toBeCloseTo(scene.truck.x, 1);
-    // It comes to the lane of whoever drives.
-    expect(Math.abs(scene.run(120, { drive: 1 }).truck.z)).toBeLessThan(0.5);
+    // It stays in its lane until somebody steers.
+    expect(scene.run(120, { drive: 1 }).truck.z).toBeCloseTo(laneOf({ slot: 2 }), 0);
     scene.run(70, { drive: 0 }).run(1, { board: true });
     expect(scene.truck.owner).toBe(0);
     expect(scene.people.every(({ truck }) => truck === 0)).toBe(true);
@@ -225,6 +226,55 @@ describe('a crowd', () => {
     expect(scene.all('person').length).toBeGreaterThan(2);
     scene.run(1);
     expect(scene.people).toHaveLength(scene.all('person').length);
+  });
+});
+
+describe('crossing the road', () => {
+  test('a crowd runs to the other side, and stays on the road', () => {
+    const scene = new Scene(4).run(60, { steer: -1 });
+    expect(scene.crowd.z).toBeLessThan(-7);
+    const { z } = scene.crowd;
+    scene.run(40);
+    expect(scene.crowd.z).toBe(z);
+    const { left, right } = boundsAt(90);
+    expect(scene.run(200, { steer: -1 }).crowd.z).toBeGreaterThan(left);
+    expect(scene.run(300, { steer: 1 }).crowd.z).toBeLessThan(right);
+    // Somebody may have had to stop on the way.
+    const isBack = () => scene.people.every(({ z }) => Math.abs(z - scene.crowd.z) < 2);
+    scene.until(isBack, 200);
+  });
+
+  test('a truck changes lanes while it drives, and is straight again after', () => {
+    const scene = new Scene({ x: 60 }).run(40, { drive: 1 });
+    scene.run(60, { drive: 1, steer: -1 });
+    const { z } = scene.truck;
+    expect(z).toBeLessThan(-4);
+    scene.run(90, { drive: 1 });
+    expect(Math.abs(scene.truck.yaw)).toBeLessThan(0.05);
+    expect(Math.abs(scene.truck.z - z)).toBeLessThan(STEERING.reach + 0.5);
+    // Not while it stands.
+    const parked = new Scene({ x: 90 }).run(60, { steer: -1 });
+    expect(Math.abs(parked.truck.z)).toBeLessThan(0.3);
+  });
+
+  test('gets somebody out of the way of a bolt', () => {
+    const shoot = (steer: number) => {
+      const scene = new Scene(1);
+      const { x, y } = scene.person(0) as Person;
+      const bolt = { venomous: false, age: 0, vx: -13, vy: 0, vz: 0 };
+      put(scene, 4002, { kind: 'bolt', x: x + 9, y: y + 1.2, z: 0, ...bolt });
+      return scene.run(35, { steer }).person(0)?.health;
+    };
+    expect(shoot(0)).toBeLessThan(CREW.health);
+    expect(shoot(-1)).toBe(CREW.health);
+  });
+
+  test('a truck only runs over whom it hits', () => {
+    const beside = new Scene({ x: 90, vx: 14 });
+    put(beside, 4003, alien({ x: 97, z: -5 }));
+    beside.run(20, { drive: 1 });
+    expect(beside.truck.x).toBeGreaterThan(97);
+    expect(beside.alien(4003)?.action).not.toBe('dead');
   });
 });
 

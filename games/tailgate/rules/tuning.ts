@@ -56,6 +56,9 @@ export const WHEEL = {
 } as const;
 export const ENGINE = { ahead: 11, back: 8, topSpeed: 20, topReverse: 12, brakes: 19, coast: 6 };
 export const STEERING = {
+  /** Seen from the side: how fast one picks another place on the road to drive to, and how far away. */
+  aside: 6,
+  reach: 3,
   /** How fast the driver turns the wheel, per second. */
   hands: 5,
   /** How much a slow truck turns per metre, in radians. */
@@ -120,6 +123,8 @@ export const CROWD = {
   most: PLACES.length,
   /** How fast they run, and by how much they differ. */
   pace: 6.2,
+  /** And across the road. */
+  aside: 4.6,
   uneven: 0.05,
   /** Metres from one to the next. */
   gap: 0.95,

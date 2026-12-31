@@ -42,6 +42,16 @@ for (const mode of ['server', 'p2p'] as const) {
     await expect.poll(() => placeOf(one, 'Player 2')).toBeLessThan(turned - 3);
     await two.keyboard.up('KeyA');
 
+    // Away from the camera, and back.
+    const across = async () => Number(await crowd(one, 'Player 2').getAttribute('data-z'));
+    const lane = await across();
+    await two.keyboard.down('KeyW');
+    await expect.poll(across).toBeLessThan(lane - 2);
+    await two.keyboard.up('KeyW');
+    await two.keyboard.down('KeyS');
+    await expect.poll(across).toBeGreaterThan(lane);
+    await two.keyboard.up('KeyS');
+
     // They come, and somebody shoots at them.
     await expect.poll(() => aliens(two), { timeout: 20_000 }).toBeGreaterThan(1);
     await two.mouse.down();
@@ -84,10 +94,9 @@ test('p2p: the fight goes on when the host leaves', async ({ browser }) => {
   const host = await join();
   const guest = await join();
   await expect(crowd(host, 'Player 2')).toBeVisible();
-  // The other key for ahead, which means the same wherever the camera is.
-  await guest.keyboard.down('KeyW');
+  await guest.keyboard.down('KeyD');
   await expect.poll(() => placeOf(guest, 'You')).toBeGreaterThan(105);
-  await guest.keyboard.up('KeyW');
+  await guest.keyboard.up('KeyD');
 
   await host.close();
   await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 5000 });

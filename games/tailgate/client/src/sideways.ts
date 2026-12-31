@@ -1,5 +1,6 @@
 /**
- * Seen from the side, right is ahead. Seen from behind, it is where to steer. What is held while the
+ * Seen from the side, right is ahead. Seen from behind, it is where to steer. For up and down it is the
+ * other way round. What is held while the
  * camera swings keeps its meaning until it is let go, or everybody would drive off the road there.
  */
 export class Sideways {

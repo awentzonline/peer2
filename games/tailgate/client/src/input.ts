@@ -1,7 +1,7 @@
 import { Controls } from '@peer/engine';
 import { Sideways } from './sideways.ts';
 
-type Control = 'left' | 'right' | 'up' | 'down' | 'fire' | 'board' | 'mute';
+type Control = 'left' | 'right' | 'up' | 'down' | 'gas' | 'brake' | 'fire' | 'board' | 'mute';
 
 const controls = new Controls<Control>({
   keys: {
@@ -14,8 +14,8 @@ const controls = new Controls<Control>({
   padButtons: {
     2: 'board',
     5: 'fire',
-    6: 'down',
-    7: 'up',
+    6: 'brake',
+    7: 'gas',
     12: 'up',
     13: 'down',
     14: 'left',
@@ -63,12 +63,19 @@ export function readIntent(behind: boolean): Intent {
   const { active, stick } = controls.read();
   const mute = active.has('mute') && !muteHeld;
   muteHeld = active.has('mute');
-  const all = [
+  const along = [
     sideways.read('left', active.has('left') ? -1 : 0, behind),
     sideways.read('right', active.has('right') ? 1 : 0, behind),
     sideways.read('stick', within(stick.x), behind),
   ];
-  const pedals = Number(active.has('up')) - Number(active.has('down'));
+  // Seen from the side, these lead across the road: away from the camera, and back.
+  const across = [
+    sideways.read('up', active.has('up') ? 1 : 0, !behind),
+    sideways.read('down', active.has('down') ? -1 : 0, !behind),
+    sideways.read('stick up', within(-stick.y), !behind),
+  ].map(({ drive, steer }) => ({ drive, steer: -steer }));
+  const all = [...along, ...across];
+  const pedals = Number(active.has('gas')) - Number(active.has('brake'));
   return {
     drive: within(all.reduce((sum, { drive }) => sum + drive, pedals)),
     steer: within(all.reduce((sum, { steer }) => sum + steer, 0)),

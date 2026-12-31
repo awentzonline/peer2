@@ -172,8 +172,7 @@ export function explode(
   if (people > 0) {
     for (const [id, person] of draft.all('person')) {
       if (!isExposed(person)) continue;
-      const aside = flat ? 0 : person.z - at.z;
-      const near = share(Math.hypot(person.x - at.x, person.y + 0.9 - at.y, aside));
+      const near = share(Math.hypot(person.x - at.x, person.y + 0.9 - at.y, person.z - at.z));
       // Whoever is on a truck can duck.
       const damage = people * near * (person.truck === 0 ? 1 : 0.3);
       if (near > 0) hurtPerson(draft, id, person, damage, 'blast', 'none');
@@ -181,9 +180,7 @@ export function explode(
   }
   if (truckDamage === 0) return;
   for (const [id, truck] of draft.all('truck')) {
-    const near = share(
-      Math.max(0, Math.hypot(truck.x - at.x, truck.y - at.y, flat ? 0 : truck.z - at.z) - 2),
-    );
+    const near = share(Math.max(0, Math.hypot(truck.x - at.x, truck.y - at.y, truck.z - at.z) - 2));
     if (near > 0) hurtTruck(draft, id, toTruck(truck, at.x, at.y, at.z).x, truckDamage * near);
   }
 }
@@ -235,7 +232,7 @@ function strike(draft: Draft, bolt: Point & { venomous: boolean }): boolean {
   for (const [id, person] of draft.all('person')) {
     const up = bolt.y - person.y;
     if (!isExposed(person) || Math.abs(person.x - bolt.x) > 0.34 || up < 0 || up > 1.85) continue;
-    if (Math.abs(person.z - bolt.z) > (flat ? 2.6 : 0.5)) continue;
+    if (Math.abs(person.z - bolt.z) > (flat ? 0.85 : 0.5)) continue;
     if (bolt.venomous) person.venom = Math.min(VENOM.deadly - 1, person.venom + VENOM.dose);
     const part = partOf(up / 1.85, draft.random(id, 90));
     hurtPerson(draft, id, person, BOLT.crewDamage, 'bolt', part);

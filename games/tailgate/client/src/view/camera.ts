@@ -47,7 +47,8 @@ export class TruckCamera {
     const wanted = new THREE.Vector3(
       truck.x + (Math.max(-5, Math.min(5, truck.vx * 0.3)) + pointer.x * 3.5) * (1 - swung),
       truck.y + 3 + Math.max(0, pointer.y) * 1.8 * (1 - swung) - 1.6 * swung,
-      truck.z,
+      // Not all the way across the road, or nobody would see that they get anywhere.
+      truck.z * (1 - 0.45 * (1 - swung)),
     );
     // It does not jump after them.
     if (over) {

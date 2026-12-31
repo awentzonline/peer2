@@ -1,7 +1,7 @@
 import type { EntityId } from '@peer/net';
 import { clamp, type Draft, towards } from './draft.ts';
 import type { Crowd, Input, Truck } from './entities.ts';
-import { atOffset, chaseAt, heightAt, moveAlong, offsetOf } from './land.ts';
+import { atOffset, heightAt, moveAlong, offsetOf } from './land.ts';
 import { aboard, createPerson, hopOff, hurtPerson, peopleOf, recruit } from './people.ts';
 import { isDriving, laneOf } from './truck.ts';
 import { CROWD, LEVEL, ROAD, TICK_RATE } from './tuning.ts';
@@ -72,9 +72,8 @@ function lead(draft: Draft, id: EntityId, crowd: Crowd): void {
   const middle = people.reduce((sum, [, { x }]) => sum + x, 0) / people.length;
   const x = clamp(crowd.x + crowd.vx * DT, middle - CROWD.leash, middle + CROWD.leash);
   moveAlong(crowd, clamp(x, LEVEL.min + 3, LEVEL.max - 3));
-  const free = chaseAt(crowd.x);
-  const home = towards(offsetOf(crowd.x, crowd.z), laneOf(crowd), 3 * DT * (1 - free));
-  const offset = clamp(home + crowd.steer * 4 * DT * free, ROAD.left + 1, ROAD.right - 1);
+  const aside = offsetOf(crowd.x, crowd.z) + crowd.steer * CROWD.aside * DT;
+  const offset = clamp(aside, ROAD.left + 1, ROAD.right - 1);
   crowd.z = atOffset(crowd.x, offset);
   crowd.y = heightAt(crowd.x, crowd.z) + MIDDLE;
   crowd.vz = 0;
@@ -99,7 +98,6 @@ function getIn(draft: Draft, id: EntityId, crowd: Crowd): Truck | undefined {
   const truck = draft.entities.get(found);
   if (truck?.kind !== 'truck') return undefined;
   truck.owner = id;
-  truck.slot = crowd.slot;
   crowd.truck = found;
   return truck;
 }
@@ -133,7 +131,7 @@ function borrow(draft: Draft, id: EntityId, crowd: Crowd): void {
   if (person.truck !== 0) hopOff(draft, who, person);
   person.owner = id;
   crowd.x = person.x;
-  crowd.z = atOffset(person.x, laneOf(crowd));
+  crowd.z = atOffset(person.x, clamp(offsetOf(person.x, person.z), ROAD.left + 1, ROAD.right - 1));
   crowd.truck = 0;
 }
 

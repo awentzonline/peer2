@@ -166,10 +166,10 @@ dataclass, and turns up in the designer by itself.
 pickup truck. It is over when the last of all crowds is dead.
 There is also a chase, which is switched off for now (`CHASE_ON` in `tuning.ts`): in a part of the road (`CHASE`) the camera
 swings behind the truck, which can be steered there. `chase.test.ts` tests it with the switch on. Whoever turns it on
-also has to add W, S and steering to the help in `index.html` and to the README.
+also has to add steering to the help in `index.html` and to the README.
 
-- `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, every truck keeps to a lane of its own
-  (`laneOf`), and z does not count for bullets. `truck.ts` drives (springs, ramps, dents). `people.ts` is what the NPCs do: run
+- `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, everybody can go across
+  the road, and a truck steers to its `lane` by itself. z does not count for the bullets of people there, but for bolts, bites, blasts and being run over. `truck.ts` drives (springs, ramps, dents). `people.ts` is what the NPCs do: run
   along, hop on, fall off, aim roughly where the player points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
   `stage.ts` the waves and the parked trucks. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
 - A player's own entity is the `crowd` (`crowd.ts`): the place where its people should be, or that of their truck. Each `person` is an
@@ -185,7 +185,7 @@ also has to add W, S and steering to the help in `index.html` and to the README.
   `heightBeside` and `atOffset`. It has to be straight, at z = 0, wherever `chaseAt` is below 1; a test checks that.
 - `CLIFF` is a part of the chase with rock on the left and a canyon on the right. Everybody in a truck that
   `isOver` the edge dies. In a chase aliens come from ahead (`AHEAD`).
-- W and S drive everywhere. A and D drive seen from the side and steer seen from behind; `sideways.ts` lets a key that is
+- Seen from the side, A and D drive, and W and S lead across the road. Seen from behind, it is the other way round; `sideways.ts` lets a key that is
   held while the camera swings keep its meaning.
 - The input has the point that the mouse is at, relative to the crowd, so a late one still fits. The view
   finds it (`#aimAt`), and moves it to an alien that is close to the mouse on the screen.

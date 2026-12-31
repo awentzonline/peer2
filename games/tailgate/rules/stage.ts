@@ -1,11 +1,11 @@
 import type { EntityId } from '@peer/net';
 import { createCrowd, muster } from './crowd.ts';
-import type { Draft } from './draft.ts';
+import { clamp, type Draft } from './draft.ts';
 import type { Alien, Crowd, Stage } from './entities.ts';
 import { openHideouts, refill } from './hideouts.ts';
-import { atOffset, groundHeight, heightAt, isFlat, moveAlong } from './land.ts';
+import { atOffset, groundHeight, heightAt, isFlat, moveAlong, offsetOf } from './land.ts';
 import { peopleOf, rest } from './people.ts';
-import { createTruck, isDriving, laneOf, repair } from './truck.ts';
+import { createTruck, isDriving, repair } from './truck.ts';
 import {
   AHEAD,
   CROWD,
@@ -153,7 +153,8 @@ function spawn(draft: Draft, crowds: readonly [EntityId, Crowd][]): void {
     ? target.x + side * (24 + draft.random(id, 3) * 8)
     : target.x + AHEAD.spawn + draft.random(id, 3) * AHEAD.spread;
   const grey = species === 'grey';
-  const lane = laneOf(target) + (draft.random(id, 4) - 0.5) * (grey ? 2.2 : 1.5) - (grey ? 0 : 0.8);
+  const aside = (draft.random(id, 4) - 0.5) * (grey ? 6 : 1.5) - (grey ? 0 : 0.8);
+  const lane = clamp(offsetOf(target.x, target.z) + aside, ROAD.left + 1, ROAD.right - 0.5);
   const anywhere = ROAD.left + 1 + draft.random(id, 4) * (ROAD.right - ROAD.left - 2);
   draft.add({
     ...{ kind: 'alien', species, x, y: groundHeight(x) + (grey ? 0 : 15), vx: 0, vy: 0, vz: 0 },

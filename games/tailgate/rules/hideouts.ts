@@ -1,9 +1,8 @@
 import type { EntityId } from '@peer/net';
 import type { Draft } from './draft.ts';
 import type { Crowd, Hideout } from './entities.ts';
-import { atOffset, chaseAt, heightBeside } from './land.ts';
+import { atOffset, chaseAt, heightBeside, offsetOf } from './land.ts';
 import { createPerson, peopleOf, recruit } from './people.ts';
-import { laneOf } from './truck.ts';
 import { CROWD, HIDEOUTS, HIDING, SPECIES } from './tuning.ts';
 
 /** At the beginning about half of them have somebody in them, and the first one always. */
@@ -72,7 +71,7 @@ function guard(draft: Draft, id: EntityId, hideout: Hideout): void {
   hideout.found = true;
   for (let i = 0; i < HIDING.guards; i++) {
     const x = hideout.x + (i % 2 ? 1 : -1) * (1.5 + draft.random(id, 305 + i));
-    const offset = laneOf(near[1]) - 1.5;
+    const offset = offsetOf(near[1].x, near[1].z) - 1.5;
     draft.add({
       ...{ kind: 'alien', species: 'grey', x, y: heightBeside(x, offset), z: atOffset(x, offset) },
       ...{ vx: 0, vy: 0, vz: 0, right: i % 2 === 0, action: 'free', ticks: 0 },

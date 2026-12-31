@@ -83,7 +83,7 @@ const person = struct({
 
 /** What a player controls: where a bunch of people should be. Has the id of the player. */
 const crowd = struct({
-  /** Its lane. */
+  /** The lane it begins in, and its colour. */
   slot: uint(2),
   ...place,
   z: depth,
@@ -116,8 +116,8 @@ const dent = uint(7);
 const truck = struct({
   /** The player whose people drive it, or 0. */
   owner: varuint,
-  /** Its lane. */
-  slot: uint(2),
+  /** Seen from the side, it steers there by itself: the distance to the middle of the first lane. */
+  lane: depth,
   paint: uint(2),
   ...place,
   z: quantized({ min: -120, max: 120, step: 0.01 }),

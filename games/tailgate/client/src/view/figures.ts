@@ -96,6 +96,7 @@ export class PersonFigure {
   progress = { before: 0, now: 0 };
   readonly #gun: THREE.Object3D;
   #facing = RIGHT;
+  #backwards = false;
   #kicked = 9;
   #pain = 0;
   /** After getting on or off, they still are a bit where they were. */
@@ -133,19 +134,17 @@ export class PersonFigure {
     this.#kicked += delta;
 
     const well = person.action === 'fine';
-    const { x: vx, z: vz } = this.#velocity;
-    // Whoever crosses the road looks where they go.
-    const crossing = !riding && well && Math.abs(vz) > 1.2 && Math.abs(vz) > Math.abs(vx);
     // Turning round takes a moment, and nobody does it for a target right above.
     const left = person.aim > Math.PI / 2 + (this.#facing > 0 ? 0.12 : -0.12);
-    const wanted = drives ? RIGHT : crossing ? Math.atan2(vx, vz) : left ? -RIGHT : RIGHT;
+    const wanted = !drives && left ? -RIGHT : RIGHT;
     this.#facing += (wanted - this.#facing) * Math.min(1, delta * 14);
-    const turn = drives || crossing ? 0 : person.turn;
+    const turn = drives ? 0 : person.turn;
     model.object.rotation.y = this.#facing + footing.yaw - turn;
 
-    const aims = well && !drives && !crossing;
+    const aims = well && !drives;
     const elevation = aims ? this.#elevation(person.aim, left) : 0;
     model.tilt += (elevation - model.tilt) * Math.min(1, delta * 18);
+    this.#turnLegs(well && !riding, delta);
     this.progress.before = this.progress.now;
     this.progress.now = 0;
     if (person.action !== 'fine') {
@@ -154,7 +153,7 @@ export class PersonFigure {
       model.pose(person.action, this.progress.now, 0.1);
     } else if (drives) model.play(footing.flying ? 'holler' : 'drive');
     else if (!riding && person.vy > 1) model.play('panic', 1.4);
-    else this.#move(riding, crossing, left);
+    else this.#move(riding);
     this.#gun.visible = person.action !== 'squat' && !drives;
     model.update(delta);
     // Clips do not scale anything, so this stays.
@@ -167,19 +166,29 @@ export class PersonFigure {
     model.glow('#ff2a10', this.#pain * 0.6);
   }
 
-  /** Legs run while arms aim, also backwards. */
-  #move(riding: boolean, crossing: boolean, left: boolean): void {
+  /** Legs go where they run, whatever the arms aim at. Far to the back they rather run backwards. */
+  #turnLegs(running: boolean, delta: number): void {
+    const { model } = this;
+    const { x, z } = this.#velocity;
+    let turn = 0;
+    this.#backwards = false;
+    if (running && Math.hypot(x, z) > 0.35) {
+      const away = Math.atan2(x, z) - model.object.rotation.y;
+      turn = Math.atan2(Math.sin(away), Math.cos(away));
+      this.#backwards = Math.abs(turn) > 1.8;
+      if (this.#backwards) turn -= Math.sign(turn) * Math.PI;
+    }
+    model.twist += (turn - model.twist) * Math.min(1, delta * 12);
+  }
+
+  #move(riding: boolean): void {
     const { model } = this;
     const { x: vx, z: vz } = this.#velocity;
     const speed = Math.hypot(vx, vz);
-    const back = !crossing && vx * (left ? -1 : 1) < 0 ? -1 : 1;
+    const back = this.#backwards ? -1 : 1;
     const gait = riding || speed < 0.35 ? 'idle' : speed < 2.4 ? 'walk' : 'run';
     const pace = { idle: 1, walk: (back * speed) / WALK, run: (back * speed) / RUN }[gait];
     const steps = { inStep: gait !== 'idle' };
-    if (crossing) {
-      model.play(gait, pace, 0.15, steps);
-      return;
-    }
     const { idle, shoot, lasts } = CLIPS[this.weapon];
     const legs = gait === 'idle' ? idle : gait;
     model.play(legs, pace, 0.15, { ...steps, half: 'lower' });
@@ -237,6 +246,9 @@ export class GreyFigure {
   readonly model: AnimatedModel;
   readonly #gun: THREE.Object3D;
   #turn: number;
+  #z: number;
+  /** How fast it goes across the road. */
+  #aside = 0;
   #zapped = 9;
   #pain = 0;
 
@@ -248,6 +260,7 @@ export class GreyFigure {
     this.model.object.scale.setScalar(0.92 + ((id * 5) % 7) * 0.028);
     this.model.tint(new THREE.Color().setHSL(0.24 + ((id * 3) % 5) * 0.03, 0.35, 0.82));
     this.#turn = alien.right ? RIGHT : -RIGHT;
+    this.#z = alien.z;
   }
 
   fired(): void {
@@ -273,7 +286,10 @@ export class GreyFigure {
     object.rotation.y = this.#turn;
     this.#zapped += delta;
     this.#gun.visible = !dead && action !== 'eat' && action !== 'bite';
-    const speed = Math.abs(vx);
+    const aside = delta > 0 ? Math.abs(z - this.#z) / delta : 0;
+    this.#aside += (Math.min(4, aside) - this.#aside) * Math.min(1, delta * 10);
+    this.#z = z;
+    const speed = Math.hypot(vx, this.#aside);
     const back = Math.sign(vx) === (right ? 1 : -1) ? 1 : -1;
     if (dead) model.pose('dead', Math.min(1, ticks / 28), 0.05);
     else if (action === 'eat') model.play('eat', 1.2);

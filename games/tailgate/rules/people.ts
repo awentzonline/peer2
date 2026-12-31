@@ -172,7 +172,7 @@ function walk(
   person.vx = towards(person.vx, wanted, 1.1);
   moveAlong(person, clamp(person.x + person.vx * DT, LEVEL.min, LEVEL.max));
   if (well) {
-    const at = towards(offsetOf(person.x, person.z), offset, (rank === 0 ? 5 : 4) * DT);
+    const at = towards(offsetOf(person.x, person.z), offset, (rank === 0 ? 5.2 : 4.8) * DT);
     person.z = atOffset(person.x, at);
   }
   person.y = heightAt(person.x, person.z);

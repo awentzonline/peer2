@@ -27,7 +27,7 @@ import {
 
 const SUBSTEPS = 4;
 
-/** How far the lane of a truck is from the first one, square to the road. */
+/** Where a player begins: how far that lane is from the first one, square to the road. */
 export const laneOf = ({ slot }: { slot: number }): number => -slot * LEVEL.laneWidth;
 export const isDriving = ({ wrecked }: Truck): boolean => wrecked === 0;
 /** How fast it goes ahead, whichever way that is. */
@@ -94,6 +94,15 @@ export function drive(truck: Truck, input: Pick<Input, 'drive' | 'steer'>, load:
   const dt = 1 / TICK_RATE / SUBSTEPS;
   truck.drive = isDriving(truck) ? input.drive : 0;
   const free = chaseAt(truck.x);
+  const offset = offsetOf(truck.x, truck.z);
+  // Where the player steers, it goes on from wherever that led.
+  const lane = free > 0 ? offset : truck.lane + (input.steer * STEERING.aside) / TICK_RATE;
+  const { reach } = STEERING;
+  truck.lane = clamp(
+    clamp(lane, offset - reach, offset + reach),
+    ROAD.left + 1.3,
+    ROAD.right - 1.3,
+  );
   const wheel = isDriving(truck) ? input.steer * free + keepLane(truck) * (1 - free) : 0;
   truck.steer = towards(truck.steer, wheel, STEERING.hands / TICK_RATE);
   for (let i = 0; i < SUBSTEPS; i++) roll(truck, dt, load);
@@ -105,11 +114,11 @@ export function drive(truck: Truck, input: Pick<Input, 'drive' | 'steer'>, load:
   return stayBeside(truck);
 }
 
-/** What somebody would do who wants back to their lane. */
+/** What somebody would do who wants to get to another place on the road. */
 function keepLane(truck: Truck): number {
-  const away = offsetOf(truck.x, truck.z) - laneOf(truck);
+  const away = offsetOf(truck.x, truck.z) - truck.lane;
   const back = speedOf(truck) < 0 ? -1 : 1;
-  const wanted = roadYaw(truck.x) - back * clamp(away / 9, -0.6, 0.6);
+  const wanted = roadYaw(truck.x) - back * clamp(away / 7, -0.6, 0.6);
   return clamp((wanted - truck.yaw) * back * 5, -1, 1);
 }
 
@@ -285,7 +294,7 @@ export function wreck(draft: Draft, id: EntityId, truck: Truck): void {
 /** Whether something would hit the bodywork there, seen from the side. */
 export function isBodywork(truck: Truck, { x, y, z }: Point): boolean {
   const at = toTruck(truck, x, y, z);
-  if (Math.abs(at.z) > (isFlat(truck.x) ? 1.7 : 1.15)) return false;
+  if (Math.abs(at.z) > (isFlat(truck.x) ? 1.35 : 1.15)) return false;
   const top = at.x < TRUCK.cab.front && at.x > TRUCK.cab.rear ? TRUCK.roof : TRUCK.waist;
   return at.x < TRUCK.front && at.x > TRUCK.rear && at.y > TRUCK.bottom - 0.4 && at.y < top;
 }
@@ -303,10 +312,11 @@ export const calmDown = (truck: Truck): void => {
 };
 
 export function createTruck(at: { slot: number; paint: number; x: number }): Truck {
-  const { x, slot } = at;
+  const { x, paint } = at;
+  const lane = laneOf(at);
   return {
-    ...{ kind: 'truck', owner: 0, ...at, y: groundHeight(x) + WHEEL.radius - WHEEL.low },
-    ...{ z: atOffset(x, laneOf({ slot })), yaw: roadYaw(x), vx: 0, vy: 0, vz: 0 },
+    ...{ kind: 'truck', owner: 0, x, lane, paint, y: groundHeight(x) + WHEEL.radius - WHEEL.low },
+    ...{ z: atOffset(x, lane), yaw: roadYaw(x), vx: 0, vy: 0, vz: 0 },
     ...{ angle: 0, spin: 0, drive: 0, steer: 0, health: TRUCK.health, wrecked: 0, immune: 0 },
     dents: { front: 0, middle: 0, rear: 0 },
   };

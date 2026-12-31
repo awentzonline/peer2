@@ -62,7 +62,13 @@ function play(world: World, tick: number, way: { ahead: number }): Input {
     // On foot it is better to stand and shoot.
     if (enemy && Math.abs(enemy.x - crowd.x) < 14 && enemies.length > 1) drive = 0;
   }
-  return { ...game.neutralInput, ...aim, aimZ: 0, drive, board };
+  // In a truck it aims for whoever is ahead.
+  const prey = near(
+    enemies.filter(({ species, x }) => species === 'grey' && (x - crowd.x) * drive > 2),
+  );
+  const aside = prey && crowd.truck !== 0 ? prey.z - crowd.z : 0;
+  const steer = Math.abs(aside) > 0.6 ? Math.sign(aside) : 0;
+  return { ...game.neutralInput, ...aim, aimZ: 0, drive, steer, board };
 }
 
 for (let run = 0; run < games; run++) {
