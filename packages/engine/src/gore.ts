@@ -142,6 +142,7 @@ export interface GoreOptions {
 
 export class Gore {
   readonly object = new THREE.Group();
+  readonly #options: GoreOptions;
   readonly #parts: GoreOptions['parts'];
   readonly #blood: Fluid;
   readonly #hole: WoundLooks;
@@ -161,7 +162,9 @@ export class Gore {
   #stinks: Stink[] = [];
 
   /** The parts are drawn wet from now on. */
-  constructor({ parts, heightAt, play, ...options }: GoreOptions) {
+  constructor(all: GoreOptions) {
+    const { parts, heightAt, play, ...options } = all;
+    this.#options = all;
     const { blood = BLOOD, hole = HOLE.color, build = 1, capacity = 1 } = options;
     const { gut = GUT, size = 1 } = options;
     makeWet(parts.scene);
@@ -232,6 +235,20 @@ export class Gore {
     }
     this.#splashes = [];
     this.#stains.update(delta);
+  }
+
+  /**
+   * For the `rehearse` of a view: the worst that can happen to `victim`, who is not needed for
+   * anything else. Shaders are only ready once something was really drawn with them, and nothing
+   * bleeds yet, so this makes everything once more. It does not show up here.
+   */
+  rehearse(victim: AnimatedModel): THREE.Object3D {
+    const twin = new Gore({ ...this.#options, play() {}, capacity: 0.1 });
+    twin.shoot(victim, { part: 'spine', at: new THREE.Vector3(0, 0.1, 0.1) });
+    twin.throwBits(['gut_rope'], middleOf(victim), 1);
+    twin.maim(victim, { off: ['arm_L'], pops: true, spills: ['chunk', 'gut_rope'] });
+    twin.update(1 / 60);
+    return twin.object;
   }
 
   /** Starts again on clean ground. */

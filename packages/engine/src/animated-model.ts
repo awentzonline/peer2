@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { type BodyHit, hitSkin, type Spot, sharesOf, type WoundLooks, woundSkin } from './hits.ts';
+import {
+  type BodyHit,
+  copyShares,
+  hitSkin,
+  type Spot,
+  sharesOf,
+  type WoundLooks,
+  woundSkin,
+} from './hits.ts';
 import { finest, pickLevels } from './levels.ts';
 
 export interface MoveOptions {
@@ -140,6 +148,7 @@ export class AnimatedModel {
     if (!skin?.skeleton.bones.some(({ name }) => name === spot.part)) return undefined;
     if (!this.#ownGeometry) {
       this.#ownGeometry = skin.geometry.clone();
+      copyShares(skin.geometry, this.#ownGeometry);
       skin.geometry = this.#ownGeometry;
       pickLevels(skin);
     }

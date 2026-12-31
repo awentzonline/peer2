@@ -221,6 +221,8 @@ from the start, and `&fps=60` never. `&measure` shows on the screen where the ti
 - Whatever first shows up during a game has to be in what the view's `rehearse` returns, or its shaders
   are compiled, and the game stutters, at that moment. `Screen.warmUp` draws it once while loading.
   The same goes for slow preparations, such as fitting the clips to a person (`createEverybody`).
+  Copies of a material lose an `onBeforeCompile` that was set on it, and what draws nothing yet does not count:
+  `Gore.rehearse` has a victim of its own for that. No `linkProgram` should happen once a game has started.
 - Attack animations are posed from `actionTicks`, not played. Every strike clip lands at 40% of its
   length, which is where `strikeAt` in `tuning.ts` puts the hit.
 - Everything that travels has a codec with a deliberate precision; never send JSON in the game.

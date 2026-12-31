@@ -49,6 +49,11 @@ export function sharesOf(geometry: THREE.BufferGeometry): Share[] {
   return shares;
 }
 
+/** For a copy that only differs in where a few of its points are. Finding them again takes long. */
+export function copyShares(from: THREE.BufferGeometry, to: THREE.BufferGeometry): void {
+  known.set(to, sharesOf(from));
+}
+
 function shareOut(geometry: THREE.BufferGeometry): Share[] {
   const joints = geometry.getAttribute('skinIndex');
   const weights = geometry.getAttribute('skinWeight');

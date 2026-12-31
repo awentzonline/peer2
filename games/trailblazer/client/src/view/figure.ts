@@ -102,7 +102,10 @@ type Person = ReturnType<typeof retarget>;
 const fitted = new WeakMap<GameAssets, Map<string, Person>>();
 
 /** One of the people, with the clips that all of them share. */
-function createPerson(assets: GameAssets, who: `${'pioneer' | 'scout' | 'bandit'}_${number}`) {
+export function createPerson(
+  assets: GameAssets,
+  who: `${'pioneer' | 'scout' | 'bandit'}_${number}`,
+) {
   const known = fitted.get(assets) ?? new Map<string, Person>();
   fitted.set(assets, known);
   let person = known.get(who);

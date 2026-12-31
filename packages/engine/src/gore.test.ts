@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { Gore } from './gore.ts';
 import { Ropes } from './ropes.ts';
+import { getWet } from './wet.ts';
 
 const COLORS = ['pink', 'red'] as const;
 const still = { x: 0, y: 0, z: 0 };
@@ -82,4 +83,13 @@ test('rabbits have smaller guts than people, and there are several of some', () 
   gore.throwBits(['guts'], up, 3, 0.3);
   expect(thrown()).toHaveLength(1);
   expect(thrown()[0]?.scale.x).toBeLessThan(smallest / 2);
+});
+
+test('copies of a wet material stay wet, so that rehearsing with them compiles the right shader', () => {
+  const wet = getWet({ vertexColors: true });
+  const copy = wet.clone();
+  expect(copy.onBeforeCompile).toBe(wet.onBeforeCompile);
+  expect(copy.customProgramCacheKey()).not.toBe(
+    new THREE.MeshPhongMaterial().customProgramCacheKey(),
+  );
 });

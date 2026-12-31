@@ -32,6 +32,7 @@ import {
   BanditFigure,
   BURIED_AFTER,
   createEverybody,
+  createPerson,
   createProp,
   type Footing,
   PioneerFigure,
@@ -122,6 +123,8 @@ export class GameView implements View {
       new AnimatedModel(this.#assets[kind]).prepareHits();
     const limb = new AnimatedModel(this.#assets.wolf).sever('head');
     if (limb) group.add(limb);
+    const victim = createPerson(this.#assets, 'bandit_0');
+    group.add(victim.object, this.#gore.rehearse(victim));
     return group;
   }
 

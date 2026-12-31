@@ -43,6 +43,7 @@ import {
   BodyFigure,
   CrewFigure,
   createEverybody,
+  createPerson,
   createProp,
   eatenEnough,
   GreyFigure,
@@ -177,6 +178,12 @@ export class GameView implements View {
     }
     const limb = createEverybody(this.#assets)[1]?.sever('head');
     if (limb) group.add(limb);
+    const [human, grey] = [
+      createPerson(this.#assets, 'driver'),
+      createPerson(this.#assets, 'grey'),
+    ];
+    group.add(human.object, this.#red.rehearse(human));
+    group.add(grey.object, this.#green.rehearse(grey));
     return group;
   }
 
