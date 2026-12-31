@@ -19,14 +19,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The relative base works below any path. Pages only serves files, so the players meet over the
-      # public server of PeerJS, and then play peer-to-peer.
-      - run: npm run build -w @game/trailblazer -- --base=./
+      # The landing page and all games. Pages only serves files, so the players meet over the public
+      # server of PeerJS, and then play peer-to-peer.
+      - run: node arcade/build.ts
         env:
           VITE_PEERJS_URL: wss://0.peerjs.com/peerjs?key=peerjs
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: games/trailblazer/client/dist
+          path: arcade/dist
   deploy:
     needs: build
     runs-on: ubuntu-latest

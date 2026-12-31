@@ -2,9 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'vite';
 import { games } from './games.ts';
 
-/** Builds the landing page, and each game below its own path, into arcade/dist. */
+/**
+ * Builds the landing page, and each game below its own path, into arcade/dist. With VITE_PEERJS_URL the games are p2p
+ * only and need no server of ours, so that any place for files will do, such as GitHub Pages.
+ */
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const common = { logLevel: 'warn' } as const;
+const common = { logLevel: 'warn', base: './' } as const; // works below any path
 
 /** Only here is there a page to go back to, so the games themselves do not have this link. */
 const wayBack: Plugin = {
@@ -29,7 +32,6 @@ for (const path of Object.keys(games)) {
   await build({
     ...common,
     root: at(`../games${path}/client`),
-    base: `${path}/`,
     plugins: [wayBack],
     build: { outDir: at(`./dist${path}`), emptyOutDir: true, chunkSizeWarningLimit: 2000 },
   });

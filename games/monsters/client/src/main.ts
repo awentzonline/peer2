@@ -18,6 +18,8 @@ import { LoadingView } from './view/loading-view.ts';
 export type GameClient = NetClient<Input, Entity, string, ChatMessage>;
 
 const HUD_INTERVAL_MS = 100;
+/** Set where there is no server of our own, which leaves p2p. */
+const peerJsUrl: string | undefined = import.meta.env.VITE_PEERJS_URL;
 
 const params = new URLSearchParams(location.search);
 const screen = new Screen(element<HTMLCanvasElement>('#scene'), 1.5);
@@ -32,6 +34,7 @@ function play(mode: Mode, room: string) {
     mode,
     room,
     server: import.meta.env.VITE_SERVER_URL,
+    peerjs: peerJsUrl ? { url: peerJsUrl, game: 'monsters-vs-mob' } : undefined,
     conditions: readConditions(params),
     onStatus: (status) => overlay.setStatus(status, session.describe()),
     onMessage: ({ from, text }) =>
@@ -70,4 +73,4 @@ else screen.limitWhenSlow(30);
 // The game can start without: everybody is drawn in full until then.
 addLevels(models).catch(console.warn);
 
-enterRoom(play);
+enterRoom(play, peerJsUrl ? ['p2p'] : undefined);

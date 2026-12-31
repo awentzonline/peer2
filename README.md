@@ -68,17 +68,6 @@ Lead 24 pioneers and their three wagons to Oregon. The score is how many get the
 
 Gamepads work too.
 
-### On GitHub Pages
-
-Every push to `main` builds the client and publishes it (`.github/workflows/pages.yml`). To set it up, choose
-GitHub Actions as the source in the repository's settings, under Pages.
-
-There is no server to run: the game is peer-to-peer only there, and players find each other over the
-[public server of PeerJS](https://peerjs.com), and through their routers with a public STUN server of Google. Both are
-free, shared by everybody and come without guarantees. They see the names of rooms and the addresses of players, but
-not the game. Anybody who enters the same room name joins the same game. Some players will not be able to connect to
-each other, such as those behind strict company or mobile networks: that takes a TURN server, which nobody offers for free.
-
 ## Tailgate
 
 They landed in the wrong county. You lead a bunch of armed cousins, on foot or in a pickup truck, who shoot at what you point
@@ -101,6 +90,17 @@ at. The dead stay dead, and when the last one is gone, so is the county.
 - When a saucer turns violet, a thin line shows whose head it is after. Then comes the beam, and the head bursts in under a second. Hit the saucer to break it off, or get into the cab.
 - Rough roads can make people sick, and it is catching. The sick do not shoot.
 - With friends, everybody leads their own bunch. Whoever has nobody left gets somebody from a friend.
+
+## On GitHub Pages
+
+Every push to `main` builds the landing page and all games, and publishes them (`.github/workflows/pages.yml`). To set it up, choose
+GitHub Actions as the source in the repository's settings, under Pages.
+
+There is no server to run: the games are peer-to-peer only there, and players find each other over the
+[public server of PeerJS](https://peerjs.com), and through their routers with a public STUN server of Google. Both are
+free, shared by everybody and come without guarantees. They see the names of rooms and the addresses of players, but
+not the game. Anybody who enters the same room name in the same game plays along. Some players will not be able to connect to
+each other, such as those behind strict company or mobile networks: that takes a TURN server, which nobody offers for free.
 
 ## Character designer
 

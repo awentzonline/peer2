@@ -83,7 +83,7 @@ dataclass, and turns up in the designer by itself.
 
 `arcade` is the landing page, where people pick a game, and the server for all of them (`npm start`). `games.ts` lists the
 games by path, `client/index.html` has their posters, and a test compares both with the folders in `games`. `build.ts` builds each
-client below its path, such as `/derby/`, with a link back to the page in its lobby, and sets `VITE_SERVER_URL` to that path: `startArcade`
+client into the folder of its path, such as `/derby/`, with a link back to the page in its lobby, and sets `VITE_SERVER_URL` to that path: `startArcade`
 in `packages/server` has separate rooms for each. The pictures in `client/src/pictures` are screenshots, 1440 by 900.
 
 `games/monsters` is Monsters vs. Mob, a side-scrolling beat-'em-up, with everything only it needs:
@@ -220,9 +220,10 @@ also has to add steering to the help in `index.html` and to the README.
 - `assets/gore.py` makes the innards twice with `tools/blender/innards.py`: red ones, and green ones for aliens. After a
   change there, make them for both games. The engine picks any of those that only differ in a number (`chunk_2`).
 
-`.github/workflows/pages.yml` publishes the client of Trailblazer to GitHub Pages, with a relative base: refer to files
-through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes it p2p only, introduced by the
-public PeerJS server. To try that, which needs the internet:
+`.github/workflows/pages.yml` publishes what `arcade/build.ts` makes, the landing page and all games, to GitHub Pages, with a
+relative base: refer to files through `import.meta.env.BASE_URL`. No server of ours is involved: `VITE_PEERJS_URL` makes the games
+p2p only, introduced by the public PeerJS server. Each has a name of its own there (`peerjs` in its `main.ts`), which
+keeps its rooms apart. To try that with any game, which needs the internet:
 `VITE_PEERJS_URL='wss://0.peerjs.com/peerjs?key=peerjs' npm run test:e2e -w @game/trailblazer -- -g p2p`.
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a

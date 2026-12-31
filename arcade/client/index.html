@@ -6,6 +6,12 @@
     <title>Pick a game</title>
     <meta name="description" content="Four 3D games to play in the browser, alone or with friends." />
     <link rel="icon" href="data:," />
+    <script>
+      // Trailblazer was alone at this address once: links to its rooms still lead there.
+      if (new URLSearchParams(location.search).has('room')) {
+        location.replace(`./trailblazer/${location.search}`);
+      }
+    </script>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>

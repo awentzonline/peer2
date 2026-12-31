@@ -10,6 +10,8 @@ import { GameView, type SoundName } from './view/game-view.ts';
 import { LoadingView } from './view/loading-view.ts';
 
 const HUD_INTERVAL_MS = 100;
+/** Set where there is no server of our own, which leaves p2p. */
+const peerJsUrl: string | undefined = import.meta.env.VITE_PEERJS_URL;
 
 const params = new URLSearchParams(location.search);
 const screen = new Screen(element<HTMLCanvasElement>('#scene'));
@@ -24,6 +26,7 @@ function play(mode: Mode, room: string) {
     mode,
     room,
     server: import.meta.env.VITE_SERVER_URL,
+    peerjs: peerJsUrl ? { url: peerJsUrl, game: 'last-car-rolling' } : undefined,
     conditions: readConditions(params),
     onStatus: (status) => overlay.setStatus(status, session.describe()),
     onMessage: ({ from, text }) =>
@@ -54,4 +57,4 @@ const view = new GameView(assets, sounds, () => {
 await screen.warmUp(view);
 screen.show(view);
 
-enterRoom(play);
+enterRoom(play, peerJsUrl ? ['p2p'] : undefined);
