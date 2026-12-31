@@ -179,14 +179,22 @@ export const ROCKET = { speed: 27, gravity: 5, damage: 95, radius: 4.2, truckDam
 export const ZONES = { head: 1.8, body: 1, limb: 0.7 };
 
 export const SICKNESS = {
-  vomit: { ticks: 75, chance: 0.006 },
+  vomit: { ticks: 75, chance: 0.002 },
   cough: { ticks: 48, chance: 0.01 },
-  squat: { ticks: 90, chance: 0.004 },
-  /** Per second as well: on a road that throws the truck about, with venom, and next to somebody at it. */
-  ...{ queasy: 0.06, venom: 0.05, disgust: 0.09 },
+  squat: { ticks: 90, chance: 0.0003 },
+  /** Per second as well: on a road that throws the truck about, and next to somebody at it. */
+  ...{ queasy: 0.015, disgust: 0.02 },
 } as const;
-/** The bolts of saucers are venomous: heads swell until they burst, unless the wave ends before that. */
-export const VENOM = { dose: 34, rises: 9, deadly: 100 };
+/**
+ * The beam of a saucer makes a head swell until it bursts, in less than a second. It ends early when its
+ * victim gets out of reach, or whenever the saucer has lost another `flinch` of its health.
+ */
+export const BEAM = {
+  ...{ aimTicks: 24, rises: 4, bursts: 100, eases: 2 },
+  ...{ reach: 19, flinch: 30, cooldown: 130 },
+  /** How often a mothership uses it instead of a bolt. */
+  mothership: 0.12,
+};
 
 export const SPECIES = {
   grey: { health: 60, halfWidth: 0.42, low: 0, high: 1.42, speed: 5, points: 1 },

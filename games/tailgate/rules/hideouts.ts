@@ -75,7 +75,14 @@ function guard(draft: Draft, id: EntityId, hideout: Hideout): void {
     draft.add({
       ...{ kind: 'alien', species: 'grey', x, y: heightBeside(x, offset), z: atOffset(x, offset) },
       ...{ vx: 0, vy: 0, vz: 0, right: i % 2 === 0, action: 'free', ticks: 0 },
-      ...{ health: SPECIES.grey.health, cooldown: 60, part: 'none', cause: 'none', meal: 0 },
+      ...{
+        health: SPECIES.grey.health,
+        cooldown: 60,
+        part: 'none',
+        cause: 'none',
+        meal: 0,
+        prey: 0,
+      },
     });
   }
 }

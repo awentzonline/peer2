@@ -96,8 +96,8 @@ at. The dead stay dead, and when the last one is gone, so is the county.
 - A truck is fast, and flattens the grey ones, but it does not last. Whoever crawls out of the wreck runs until there is another.
 - Bolts can be sidestepped, and a truck only flattens what it hits: steer for them. It has to roll to change lanes.
 - Do not jump off at full speed, and do not expect those on the hood to stay there.
-- The violet bolts of saucers make heads swell until they pop. The end of a wave cures it, if you hurry.
-- Rough roads make people sick, and it is catching. The sick do not shoot.
+- When a saucer turns violet, a thin line shows whose head it is after. Then comes the beam, and the head bursts in under a second. Hit the saucer to break it off, or get into the cab.
+- Rough roads can make people sick, and it is catching. The sick do not shoot.
 - With friends, everybody leads their own bunch. Whoever has nobody left gets somebody from a friend.
 
 ## Character designer

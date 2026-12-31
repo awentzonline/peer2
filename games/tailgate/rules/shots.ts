@@ -5,6 +5,7 @@ import { groundHeight, heightAt, isFlat } from './land.ts';
 import { hurtPerson, isExposed } from './people.ts';
 import { hurtTruck, isBodywork, isDriving, toTruck } from './truck.ts';
 import {
+  BEAM,
   BOLT,
   GRAVITY,
   LEVEL,
@@ -12,7 +13,6 @@ import {
   SAUCER,
   SPECIES,
   TICK_RATE,
-  VENOM,
   type WEAPONS,
   ZONES,
 } from './tuning.ts';
@@ -131,9 +131,13 @@ export function hurtAlien(
   by: EntityId,
 ): void {
   if (alien.action === 'dead') return;
+  const before = Math.ceil(alien.health / BEAM.flinch);
   alien.health = Math.max(0, alien.health - Math.round(damage));
+  if (alien.prey !== 0 && Math.ceil(alien.health / BEAM.flinch) < before) {
+    Object.assign(alien, { action: 'free', ticks: 0, prey: 0, cooldown: BEAM.cooldown / 2 });
+  }
   if (alien.health > 0) return;
-  Object.assign(alien, { action: 'dead', ticks: 0, cause, meal: 0 });
+  Object.assign(alien, { action: 'dead', ticks: 0, cause, meal: 0, prey: 0 });
   if (cause === 'blast') alien.vy = Math.max(alien.vy, 6);
   const crowd = draft.entities.get(by);
   if (crowd?.kind === 'crowd') crowd.score += SPECIES[alien.species].points;
@@ -220,7 +224,7 @@ export function moveShots(draft: Draft): void {
 const isOutside = ({ x, y, z }: Point) =>
   x < LEVEL.min - 35 || x > LEVEL.max + 35 || y > 55 || y < -65 || Math.abs(z) > 115;
 
-function strike(draft: Draft, bolt: Point & { venomous: boolean }): boolean {
+function strike(draft: Draft, bolt: Point): boolean {
   for (const [id, truck] of draft.all('truck')) {
     if (!isDriving(truck) || !isBodywork(truck, bolt)) continue;
     // Nobody shoots at a truck that just stands there, so it does not get in the way either.
@@ -233,7 +237,6 @@ function strike(draft: Draft, bolt: Point & { venomous: boolean }): boolean {
     const up = bolt.y - person.y;
     if (!isExposed(person) || Math.abs(person.x - bolt.x) > 0.34 || up < 0 || up > 1.85) continue;
     if (Math.abs(person.z - bolt.z) > (flat ? 0.85 : 0.5)) continue;
-    if (bolt.venomous) person.venom = Math.min(VENOM.deadly - 1, person.venom + VENOM.dose);
     const part = partOf(up / 1.85, draft.random(id, 90));
     hurtPerson(draft, id, person, BOLT.crewDamage, 'bolt', part);
     return true;

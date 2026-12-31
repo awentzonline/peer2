@@ -113,7 +113,7 @@ export function alien(own: Partial<Alien> = {}): Alien {
   return {
     ...{ kind: 'alien', species, x, y: groundHeight(x), z: 0, vx: 0, vy: 0, vz: 0, right: false },
     ...{ action: 'free', ticks: 0, health: SPECIES[species].health, cooldown: 255 },
-    ...{ part: 'none', cause: 'none', meal: 0, ...own },
+    ...{ part: 'none', cause: 'none', meal: 0, prey: 0, ...own },
   };
 }
 
@@ -127,10 +127,10 @@ export const hideoutAt = (x: number, people: number): Hideout => ({
 });
 
 /** Straight down on somebody in the truck. */
-export function boltAt({ truck }: Scene, seat: number, venomous: boolean): Bolt {
+export function boltAt({ truck }: Scene, seat: number): Bolt {
   const { x, y } = PLACES[seat] ?? PLACES[1];
   const at = toWorld(truck, x, y + 1.75);
-  return { kind: 'bolt', ...at, vx: 0, vy: -13, vz: 0, venomous, age: 0 };
+  return { kind: 'bolt', ...at, vx: 0, vy: -13, vz: 0, age: 0 };
 }
 
 /** A whole fight for two that begins at x. Everything has to fit its codec, in any order. */

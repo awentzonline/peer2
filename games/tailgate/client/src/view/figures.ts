@@ -2,6 +2,7 @@ import { AnimatedModel, getPart, retarget } from '@peer/engine';
 import * as THREE from 'three';
 import {
   type Alien,
+  BEAM,
   type Body,
   GREY,
   LOOKS,
@@ -69,8 +70,8 @@ const CLIPS = {
   ak: { idle: 'aim', shoot: 'shoot', lasts: 0.13 },
   revolver: { idle: 'pistol', shoot: 'pistol_shoot', lasts: 0.55 },
 } as const;
-/** Venom makes heads this much bigger, before they burst. */
-const SWELLING = 1.1;
+/** The beam of a saucer makes heads this much bigger, before they burst. */
+const SWELLING = 1.5;
 
 /** Metres per second at the speed of the clip. */
 const RUN = (2.6 * 30) / 18;
@@ -157,11 +158,10 @@ export class PersonFigure {
     this.#gun.visible = person.action !== 'squat' && !drives;
     model.update(delta);
     // Clips do not scale anything, so this stays.
-    const pulse = person.venom > 50 ? Math.sin(time * 16) * 0.04 : 0;
-    model.part('head').scale.setScalar(1 + (person.venom / 100) * SWELLING + pulse);
-    model.tint(
-      new THREE.Color('#ffffff').lerp(new THREE.Color('#b69cff'), Math.min(1, person.venom / 80)),
-    );
+    const pressure = person.pressure / BEAM.bursts;
+    const pulse = pressure * Math.sin(time * 60) * 0.12;
+    model.part('head').scale.setScalar(1 + pressure * SWELLING + pulse);
+    model.tint(new THREE.Color('#ffffff').lerp(new THREE.Color('#ff9cf0'), pressure));
     this.#pain = Math.max(0, this.#pain - delta * 4);
     model.glow('#ff2a10', this.#pain * 0.6);
   }
@@ -395,9 +395,10 @@ export class SaucerFigure {
     );
     this.#spinning.rotation.y += delta * (dead ? 9 : 1.6);
     this.#pilot.rotation.y = Math.sin(time * 1.4) * 0.9 + vy * 0.05;
-    const charging = action === 'aim' ? 1 : 0.35 + 0.3 * Math.sin(time * 6);
+    const armed = action === 'aim' || action === 'beam';
+    const charging = armed ? 1 : 0.35 + 0.3 * Math.sin(time * 6);
     this.#lamps.color
-      .set(action === 'aim' ? '#d07aff' : '#8dff7a')
+      .set(armed ? '#d07aff' : '#8dff7a')
       .multiplyScalar(dead ? 0.1 : 0.5 + charging);
     this.#pain = Math.max(0, this.#pain - delta * 6);
     this.#hull.emissive.set('#ffd9a0').multiplyScalar(this.#pain * 0.5);

@@ -18,7 +18,6 @@ import {
   SHOULDER,
   SICKNESS,
   TICK_RATE,
-  VENOM,
   WEAPONS,
   WRECK,
 } from './tuning.ts';
@@ -67,7 +66,7 @@ export function createPerson(
   return {
     ...{ kind: 'person', owner, ...who, x, y: heightAt(x, z), z, vx: 0, vy: 0, vz: 0 },
     ...{ truck: 0, seat: 0, aim: 0.1, turn: 0, cooldown: 0, health: CREW.health },
-    ...{ venom: 0, action: 'fine', ticks: 0, part: 'none' },
+    ...{ pressure: 0, action: 'fine', ticks: 0, part: 'none' },
   };
 }
 
@@ -303,10 +302,6 @@ function suffer(
   people: readonly [EntityId, Person][],
 ): void {
   const chance = (salt: number) => draft.random(id, 100 + salt);
-  if (person.venom > 0 && draft.tick % Math.round(TICK_RATE / VENOM.rises) === 0) {
-    person.venom = Math.min(VENOM.deadly, person.venom + 1);
-    if (person.venom >= VENOM.deadly) return die(draft, id, person, 'venom', 'head');
-  }
   if (person.action !== 'fine') {
     if (person.ticks < SICKNESS[person.action].ticks) return;
     person.action = 'fine';
@@ -324,7 +319,6 @@ function suffer(
   const nausea =
     SICKNESS.vomit.chance +
     (rough ? SICKNESS.queasy : 0) +
-    (person.venom > 0 ? SICKNESS.venom : 0) +
     // It goes round, but not for ever.
     (disgusting ? (SICKNESS.disgust * 2) / Math.max(2, people.length - 1) : 0);
   const start = (action: 'vomit' | 'cough' | 'squat') =>
@@ -337,5 +331,5 @@ function suffer(
 /** The fight is over, and they get better. */
 export function rest(person: Person): void {
   person.health = Math.min(CREW.health, person.health + CREW.rest);
-  person.venom = 0;
+  person.pressure = 0;
 }

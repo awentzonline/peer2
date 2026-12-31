@@ -170,7 +170,8 @@ also has to add steering to the help in `index.html` and to the README.
 
 - `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, everybody can go across
   the road, and a truck steers to its `lane` by itself. z does not count for the bullets of people there, but for bolts, bites, blasts and being run over. `truck.ts` drives (springs, ramps, dents). `people.ts` is what the NPCs do: run
-  along, hop on, fall off, aim roughly where the player points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
+  along, hop on, fall off, aim roughly where the player points, get sick. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
+  whose `beam` bursts the head of its `prey` unless hits on the saucer break it off,
   `stage.ts` the waves and the parked trucks. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
 - A player's own entity is the `crowd` (`crowd.ts`): the place where its people should be, or that of their truck. Each `person` is an
   entity with an `owner`, and so is each `truck`, whose `owner` is 0 while it is parked. All three are predicted (`isPredicted`), so

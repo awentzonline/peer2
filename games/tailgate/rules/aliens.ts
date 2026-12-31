@@ -2,11 +2,12 @@ import type { EntityId } from '@peer/net';
 import { clamp, type Draft, towards } from './draft.ts';
 import type { Alien, Person, Truck } from './entities.ts';
 import { atOffset, chaseAt, groundHeight, heightAt, isFlat, moveAlong, offsetOf } from './land.ts';
-import { aboard, hurtPerson, isExposed } from './people.ts';
+import { aboard, die, hurtPerson, isExposed } from './people.ts';
 import { crash, hurtAlien, tumble } from './shots.ts';
 import { hurtTruck, isDriving, speedOf, toTruck, toWorld } from './truck.ts';
 import {
   AHEAD,
+  BEAM,
   BOLT,
   GRAVITY,
   GREY,
@@ -42,6 +43,10 @@ export function moveAliens(draft: Draft): void {
     else fly(draft, id, alien, target);
     alien.x = clamp(alien.x, LEVEL.min - 30, LEVEL.max + 30);
     alien.z = clamp(alien.z, -110, 110);
+  }
+  // Whoever got away recovers.
+  for (const [, person] of draft.all('person')) {
+    person.pressure = Math.max(0, person.pressure - BEAM.eases);
   }
   for (const [id, truck] of draft.all('truck')) if (isDriving(truck)) runOver(draft, id, truck);
 }
@@ -140,7 +145,7 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Target | undefi
     alien.vx = towards(alien.vx, 0, 1.2);
     if (alien.ticks < GREY.aimTicks) return;
     const muzzle = { x: alien.x + Math.sign(away) * 0.6, y: alien.y + 1 };
-    shoot(draft, id, alien, target, muzzle, false);
+    shoot(draft, id, alien, target, muzzle);
     alien.cooldown = GREY.cooldown + Math.floor(draft.random(id) * 50);
     return start(alien, 'free');
   }
@@ -248,14 +253,45 @@ function fly(draft: Draft, id: EntityId, alien: Alien, target: Target | undefine
     alien.z = atOffset(alien.x, offset);
   }
   alien.right = alien.vx > 0;
+  if (alien.prey !== 0 && (!beam(draft, alien) || alien.action === 'beam')) return;
   if (!target || alien.cooldown > 0) return;
   if (Math.abs(target.who.x - alien.x) > 17 + 9 * chase) return;
   const from = { x: alien.x, y: alien.y + SPECIES[alien.species].low };
-  if (alien.action !== 'aim') return start(alien, 'aim');
-  if (alien.ticks < 18) return;
+  if (alien.action !== 'aim') {
+    // Whoever sits in a cab is safe from the beam. Then there are only bolts.
+    if (!big || draft.random(id, 5) < BEAM.mothership) alien.prey = choosePrey(draft, id, target);
+    return start(alien, 'aim');
+  }
+  if (alien.ticks < BEAM.aimTicks * (alien.prey === 0 ? 0.7 : 1)) return;
+  if (alien.prey !== 0) return start(alien, 'beam');
   start(alien, 'free');
-  shoot(draft, id, alien, target, from, true);
+  shoot(draft, id, alien, target, from);
   alien.cooldown = big ? 14 : SAUCER.cooldown + Math.floor(draft.random(id) * 40);
+}
+
+function choosePrey(draft: Draft, id: EntityId, { id: whom, who }: Target): EntityId {
+  if (who.kind === 'person') return whom;
+  const people = aboard(draft, whom).filter(([, person]) => isExposed(person));
+  return people[Math.floor(draft.random(id, 6) * people.length)]?.[0] ?? 0;
+}
+
+/** Keeps the beam on somebody's head until it bursts. Returns whether there is still somebody. */
+function beam(draft: Draft, alien: Alien): boolean {
+  const person = draft.entities.get(alien.prey);
+  const lost =
+    person?.kind !== 'person' ||
+    !isExposed(person) ||
+    Math.hypot(person.x - alien.x, person.z - alien.z) > BEAM.reach * (1 + 0.5 * chaseAt(alien.x));
+  if (!lost && alien.action === 'aim') return true;
+  if (!lost) {
+    person.pressure = Math.min(BEAM.bursts, person.pressure + BEAM.rises + BEAM.eases);
+    if (person.pressure < BEAM.bursts) return true;
+    die(draft, alien.prey, person, 'beam', 'head');
+  }
+  alien.prey = 0;
+  alien.cooldown = BEAM.cooldown;
+  start(alien, 'free');
+  return false;
 }
 
 function shoot(
@@ -264,7 +300,6 @@ function shoot(
   alien: Alien,
   { id: whom, who }: Target,
   from: { x: number; y: number },
-  venomous: boolean,
 ): void {
   const dice = draft.random(id, 10);
   let goal = { x: who.x, y: who.y + 1.1, z: who.z };
@@ -282,7 +317,7 @@ function shoot(
   const dz = goal.z + (flat ? 0 : who.vz * lead) - alien.z;
   const long = (flat ? Math.hypot(dx, dy) : Math.hypot(dx, dy, dz)) || 1;
   draft.add({
-    ...{ kind: 'bolt', ...from, z: alien.z, venomous, age: 0 },
+    ...{ kind: 'bolt', ...from, z: alien.z, age: 0 },
     ...{ vx: (dx / long) * BOLT.speed, vy: (dy / long) * BOLT.speed },
     vz: flat ? dz / Math.max(0.2, long / BOLT.speed) : (dz / long) * BOLT.speed,
   });

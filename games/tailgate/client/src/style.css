@@ -117,7 +117,7 @@ h1,
   color: #c4e04a;
 }
 
-#crew li[data-venom="true"] {
+#crew li[data-beamed="true"] {
   background: #4a1f6acc;
 }
 

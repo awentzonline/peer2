@@ -19,6 +19,7 @@ import {
 import * as THREE from 'three';
 import {
   type Alien,
+  BEAM,
   type Body,
   type Crowd,
   chaseAt,
@@ -72,7 +73,6 @@ export interface Theatre {
 }
 
 const BREAKFAST: Fluid = ['#8f8a22', '#a8a03a', '#c9a24a'];
-const VENOMOUS: Fluid = ['#b06ae0', '#8a4ac0', '#9be02f'];
 const RUNS: Fluid = ['#5a3a14', '#6e4a1a', '#7d5a20', '#4a2f12'];
 const SLIME: Fluid = ['#5fd02a', '#48b81f', '#86ea3e'];
 /** A prediction that was wrong should not fire twice, not within this part of the cooldown. */
@@ -110,7 +110,7 @@ const endOf = ({ cause, part }: Body, id: number): Wounds =>
     ? { off: [] }
     : cause === 'wreck' || cause === 'blast'
       ? blownUp(id)
-      : cause === 'venom'
+      : cause === 'beam'
         ? { off: [], pops: true, spills: [...HEAD, 'eyeball', 'brain'] }
         : shotWounds(part, id);
 
@@ -146,6 +146,9 @@ export class GameView implements View {
   readonly #ray = new THREE.Raycaster();
   #world: World = new Map();
   #stage: Stage | undefined;
+  /** How loud beams are, and how close to the end the head in one is. */
+  #beaming = 0;
+  #strain = 0;
 
   constructor(assets: GameAssets, sounds: Sounds<SoundName>, theatre: Theatre) {
     this.#assets = assets;
@@ -227,6 +230,7 @@ export class GameView implements View {
     }
     const guns = this.#countGuns(world);
     let hum = 0;
+    this.#beaming = 0;
     for (const [id, entity] of world) {
       if (entity.kind === 'body') this.#showBody(id, entity, delta);
       else if (entity.kind === 'person')
@@ -241,7 +245,9 @@ export class GameView implements View {
         hum = Math.max(hum, this.#hear(entity).volume);
       }
     }
+    for (const [id, { figure, last }] of this.#saucers) this.#showBeam(id, figure, last, time);
     this.#sounds.loop('hum', { volume: hum * 0.4 });
+    this.#sounds.loop('beam', { volume: this.#beaming * 0.6, rate: 0.8 + this.#strain });
     this.#cleanUp(delta);
 
     this.#watch(own?.kind === 'crowd' ? own : undefined, intent.pointer, delta, time);
@@ -391,11 +397,10 @@ export class GameView implements View {
       object.removeFromParent();
       this.#explode(new THREE.Vector3(last.x, last.y, last.z), 1);
     }
-    for (const { x, y, z, venomous } of this.#shots.spent((id) => isThere(id, 'bolt'))) {
-      const color = venomous ? '#d07aff' : '#9dff6a';
+    for (const { x, y, z } of this.#shots.spent((id) => isThere(id, 'bolt'))) {
       this.#sparks.burst({
         at: { x, y, z },
-        color,
+        color: '#9dff6a',
         count: 14,
         size: 0.16,
         life: 0.3,
@@ -764,15 +769,14 @@ export class GameView implements View {
 
   #sicken(figure: PersonFigure, member: Person, last: Person, delta: number): void {
     const { model, progress } = figure;
-    const { action, venom } = member;
+    const { action } = member;
     if (action === 'fine') return;
     if (last.action !== action) this.#playAt(ILLNESS_SOUNDS[action], middleOf(model), 0.9);
     const { before, now } = progress;
     if (action === 'cough') return this.#red.cough(model, before, now);
     if (action === 'squat') return this.#red.relieve(model, RUNS, before, now, delta);
     // There is always carrot in it.
-    const lumps = venom > 0 ? ['tooth', 'chunk'] : ['carrot', 'carrot'];
-    this.#red.vomit(model, venom > 0 ? VENOMOUS : BREAKFAST, lumps, before, now, delta);
+    this.#red.vomit(model, BREAKFAST, ['carrot', 'carrot'], before, now, delta);
   }
 
   /** A hole where something hit this part, flying this way. */
@@ -809,8 +813,10 @@ export class GameView implements View {
     const wounds = endOf(body, id);
     if (body.ticks > 15) return this.#red.settle(figure.model, wounds);
     this.#red.maim(figure.model, wounds);
-    if (body.sick) this.#red.erupt(figure.model, body.cause === 'venom' ? VENOMOUS : BREAKFAST);
-    if (body.cause !== 'venom') this.#playAt('scream', body, 0.7);
+    if (body.sick) this.#red.erupt(figure.model, BREAKFAST);
+    // Without a head nobody screams.
+    if (body.cause === 'beam') this.#burst(figure.model);
+    else this.#playAt('scream', body, 0.7);
   }
 
   // ---- Aliens ----
@@ -909,6 +915,34 @@ export class GameView implements View {
     }
   }
 
+  /** From a saucer to a head: a thin line that warns, and then the real thing. */
+  #showBeam(id: number, { object }: SaucerFigure, saucer: Alien, time: number): void {
+    const prey = this.#people.get(saucer.prey);
+    if (!prey || !this.#world.has(id)) return;
+    const { model } = prey.figure;
+    const head = model.part('head').getWorldPosition(new THREE.Vector3());
+    head.y += 0.12 * model.part('head').scale.y;
+    const from = object.position.clone();
+    from.y += SPECIES[saucer.species].low;
+    const on = saucer.action === 'beam';
+    const pressure = prey.last.pressure / BEAM.bursts;
+    this.#shots.beam(id, from, head, on ? 0.6 + 0.7 * pressure : 0.05, time);
+    if (!on) return;
+    this.#beaming = Math.max(this.#beaming, this.#hear(head).volume);
+    this.#strain = pressure;
+    this.#sparks.burst({
+      ...{ at: head, color: '#f08aff', count: 1, size: 0.14, life: 0.25, speed: 3, spread: 0.2 },
+    });
+  }
+
+  /** The head was under pressure. */
+  #burst(model: AnimatedModel): void {
+    const at = model.part('neck').getWorldPosition(new THREE.Vector3());
+    this.#red.bleed(at, 3);
+    this.#sparks.burst({ at, color: '#f08aff', count: 30, size: 0.45, life: 0.35, speed: 7 });
+    this.#playAt('pop', at, 1);
+  }
+
   /** A saucer has come down, with somebody in it. */
   #crash({ x, y, z, species }: Alien): void {
     const at = new THREE.Vector3(x, Math.max(y, heightAt(x, z) + 0.4), z);
@@ -939,12 +973,12 @@ export class GameView implements View {
 
   // ---- What flies ----
 
-  #hearBolt({ x, y, z, venomous, age }: Extract<ReturnType<World['get']>, { kind: 'bolt' }>): void {
+  #hearBolt({ x, y, z, age }: Extract<ReturnType<World['get']>, { kind: 'bolt' }>): void {
     if (age > 6) return;
-    this.#playAt(venomous ? 'venom' : 'zap', { x, y, z }, 0.5);
+    this.#playAt('zap', { x, y, z }, 0.5);
     this.#sparks.burst({
       at: { x, y, z },
-      color: venomous ? '#d07aff' : '#9dff6a',
+      color: '#9dff6a',
       count: 8,
       size: 0.35,
       life: 0.15,

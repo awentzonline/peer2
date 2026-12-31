@@ -87,16 +87,15 @@ export class Hud {
 
   #showCrew(people: readonly Person[]): void {
     this.#crew.replaceChildren(
-      ...people.map(({ look, weapon, action, health: left, venom }) => {
+      ...people.map(({ look, weapon, action, health: left, pressure }) => {
         const row = document.createElement('li');
-        Object.assign(row.dataset, { action, venom: venom > 0 });
+        Object.assign(row.dataset, { action, beamed: pressure > 0 });
         const name = document.createElement('span');
         name.textContent = cousinOf(look);
         const meter = document.createElement('meter');
         Object.assign(meter, { max: 60, low: 20, high: 40, optimum: 60, value: left });
         const note = document.createElement('small');
-        const swelling = venom > 55 ? 'head about to pop' : venom > 0 ? 'head is swelling' : '';
-        note.textContent = DOING[action] || swelling || ARMS[weapon];
+        note.textContent = pressure > 0 ? 'ABOUT TO BLOW' : DOING[action] || ARMS[weapon];
         row.append(name, meter, note);
         return row;
       }),

@@ -19,6 +19,7 @@ import {
 } from './testing.ts';
 import { createTruck, laneOf, toWorld } from './truck.ts';
 import {
+  BEAM,
   CREW,
   CROWD,
   GREY,
@@ -28,8 +29,8 @@ import {
   PARKED,
   SPECIES,
   STEERING,
+  TICK_RATE,
   TRUCK,
-  VENOM,
   WAVE,
   WEAPONS,
 } from './tuning.ts';
@@ -141,7 +142,7 @@ describe('the people', () => {
     for (let i = 0; i < 9000; i++) {
       for (const { action } of scene.run(1).people) seen.add(action);
     }
-    for (const action of ['cough', 'fine', 'squat', 'vomit']) expect(seen).toContain(action);
+    for (const action of ['cough', 'fine', 'vomit']) expect(seen).toContain(action);
   });
 });
 
@@ -229,6 +230,9 @@ describe('a crowd', () => {
   });
 });
 
+const saucerOver = (x: number) =>
+  alien({ species: 'saucer', x, y: groundHeight(x) + 8, cooldown: 0 });
+
 describe('crossing the road', () => {
   test('a crowd runs to the other side, and stays on the road', () => {
     const scene = new Scene(4).run(60, { steer: -1 });
@@ -261,7 +265,7 @@ describe('crossing the road', () => {
     const shoot = (steer: number) => {
       const scene = new Scene(1);
       const { x, y } = scene.person(0) as Person;
-      const bolt = { venomous: false, age: 0, vx: -13, vy: 0, vz: 0 };
+      const bolt = { age: 0, vx: -13, vy: 0, vz: 0 };
       put(scene, 4002, { kind: 'bolt', x: x + 9, y: y + 1.2, z: 0, ...bolt });
       return scene.run(35, { steer }).person(0)?.health;
     };
@@ -282,7 +286,7 @@ describe('getting hurt', () => {
   test('bolts bend the truck where they hit', () => {
     const scene = new Scene();
     const at = toWorld(scene.truck, 2, 1.2);
-    put(scene, 4002, { ...boltAt(scene, 1, false), ...at });
+    put(scene, 4002, { ...boltAt(scene, 1), ...at });
     scene.run(15);
     expect(scene.truck.health).toBeLessThan(TRUCK.health);
     expect(scene.truck.dents.front).toBeGreaterThan(0);
@@ -292,7 +296,7 @@ describe('getting hurt', () => {
   test('bolts kill somebody, who leaves a body and is not replaced', () => {
     const scene = new Scene();
     for (let i = 0; i < 3; i++) {
-      put(scene, 4002, boltAt(scene, 2, false));
+      put(scene, 4002, boltAt(scene, 2));
       scene.run(10);
     }
     expect(scene.person(2)).toBeUndefined();
@@ -301,13 +305,37 @@ describe('getting hurt', () => {
     expect(scene.run(600).people).toHaveLength(3);
   });
 
-  test('venom swells a head until it bursts', () => {
-    const scene = new Scene();
-    put(scene, 4002, boltAt(scene, 1, true));
+  test('the beam of a saucer bursts a head in a moment', () => {
+    const scene = new Scene(1, saucerOver(90));
+    scene.until(() => scene.alien()?.action === 'beam', BEAM.aimTicks + 5);
+    expect(scene.person(0)?.pressure).toBeLessThan(10);
+    scene.until(() => !scene.person(0), TICK_RATE);
+    expect(scene.all('body')[0]).toMatchObject({ cause: 'beam', part: 'head' });
+    expect(scene.alien()).toMatchObject({ action: 'free', prey: 0 });
+  });
+
+  test('whoever shoots at the saucer breaks the beam, and the head recovers', () => {
+    const scene = new Scene(1, saucerOver(90));
+    scene.until(() => scene.alien()?.action === 'beam', BEAM.aimTicks + 5);
     scene.run(10);
-    expect(scene.person(1)?.venom).toBeGreaterThanOrEqual(VENOM.dose);
-    scene.until(() => !scene.person(1), 400);
-    expect(scene.all('body')[0]).toMatchObject({ cause: 'venom', part: 'head' });
+    expect(scene.person(0)?.pressure).toBeGreaterThan(20);
+    const { health } = scene.alien() as Alien;
+    for (let i = 0; i < 12 && scene.alien()?.prey !== 0; i++) {
+      const { x, y } = scene.alien() as Alien;
+      scene.run(1, { aimX: x - scene.crowd.x, aimY: y - scene.crowd.y, fire: true });
+    }
+    expect(scene.alien()?.prey).toBe(0);
+    expect(scene.alien()?.health).toBeLessThan(health);
+    scene.run(60);
+    expect(scene.person(0)?.pressure).toBe(0);
+  });
+
+  test('a beam does not reach into the cab', () => {
+    const scene = new Scene({ x: 90 }, saucerOver(90));
+    for (const id of [1, 2, 3])
+      scene.world = new Map([...scene.world].filter(([key]) => key !== CREW_ID + id));
+    scene.until(() => scene.all('bolt').length > 0, 60);
+    expect(scene.person(0)?.pressure).toBe(0);
   });
 
   test('a wreck throws everybody off, and whoever is lucky goes on by foot', () => {
@@ -316,7 +344,7 @@ describe('getting hurt', () => {
       const scene = new Scene({ health: 1 });
       scene.tick = i * 100;
       const at = toWorld(scene.truck, 2, 1.2);
-      put(scene, 4002, { ...boltAt(scene, 1, false), ...at });
+      put(scene, 4002, { ...boltAt(scene, 1), ...at });
       scene.until(() => scene.truck.wrecked > 0, 15);
       expect(scene.people.every(({ truck }) => truck === 0)).toBe(true);
       expect(scene.people.length + scene.all('body').length).toBe(4);
@@ -331,7 +359,7 @@ describe('getting hurt', () => {
     const scene = new Scene(1);
     const { x, y, z } = scene.person(0) as Person;
     put(scene, CREW_ID, { ...(scene.person(0) as Person), health: 1 });
-    const bolt = { venomous: false, age: 0, vx: 0, vy: -13, vz: 0 };
+    const bolt = { age: 0, vx: 0, vy: -13, vz: 0 };
     put(scene, 4002, { kind: 'bolt', x, y: y + 2, z, ...bolt });
     scene.run(15);
     expect(scene.people).toHaveLength(0);

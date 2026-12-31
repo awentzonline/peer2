@@ -126,7 +126,7 @@ function bringBack(draft: Draft, crowds: readonly [EntityId, Crowd][]): void {
     const above = alien.y - heightAt(alien.x, alien.z);
     moveAlong(alien, to);
     alien.y = heightAt(alien.x, alien.z) + above;
-    Object.assign(alien, { action: 'free', ticks: 0, meal: 0 });
+    Object.assign(alien, { action: 'free', ticks: 0, meal: 0, prey: 0 });
   }
 }
 
@@ -161,7 +161,7 @@ function spawn(draft: Draft, crowds: readonly [EntityId, Crowd][]): void {
     z: atOffset(x, flat ? lane : anywhere),
     ...{ right: side < 0, action: 'free', ticks: 0, health: SPECIES[species].health },
     ...{ cooldown: 40 + Math.floor(draft.random(id, 5) * 50), part: 'none' },
-    ...{ cause: 'none', meal: 0 },
+    ...{ cause: 'none', meal: 0, prey: 0 },
   });
 }
 

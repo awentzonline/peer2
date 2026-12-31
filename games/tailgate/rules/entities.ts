@@ -73,7 +73,8 @@ const person = struct({
   cooldown: uint(7),
   health: uint(7),
   /** What the saucers have put in there, up to 100. */
-  venom: uint(7),
+  /** In the head, from the beam of a saucer. */
+  pressure: uint(7),
   /** Those who are not fine have other things to do than to shoot. The names are those of the clips. */
   action: oneOf('fine', 'vomit', 'cough', 'squat'),
   ticks: uint(9),
@@ -144,7 +145,7 @@ const alien = struct({
   z: depth,
   ...{ vx: speed, vy: speed, vz: speed },
   right: bool,
-  action: oneOf('free', 'aim', 'leap', 'bite', 'eat', 'dead'),
+  action: oneOf('free', 'aim', 'leap', 'bite', 'eat', 'beam', 'dead'),
   /** Since the action began. */
   ticks: uint(8),
   health: uint(10),
@@ -154,6 +155,8 @@ const alien = struct({
   cause: oneOf('none', 'bullet', 'truck', 'blast'),
   /** The body it is after; 0 for none. */
   meal: varuint,
+  /** Whose head the beam of a saucer is on, or about to be; 0 for none. */
+  prey: varuint,
 });
 
 /** Somebody who is dead. */
@@ -162,7 +165,7 @@ const body = struct({
   ...place,
   z: depth,
   ...{ vx: speed, vy: speed, vz: speed },
-  cause: oneOf('bolt', 'venom', 'wreck', 'fall', 'bite', 'blast', 'jump'),
+  cause: oneOf('bolt', 'beam', 'wreck', 'fall', 'bite', 'blast', 'jump'),
   part: partName,
   /** Died in the middle of being sick. */
   sick: bool,
@@ -176,7 +179,6 @@ const bolt = struct({
   ...place,
   z: depth,
   ...{ vx: speed, vy: speed, vz: speed },
-  venomous: bool,
   age: uint(7),
 });
 
