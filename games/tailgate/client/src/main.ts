@@ -58,8 +58,8 @@ const view = new GameView(assets, sounds, {
     client
       ? { world: client.view(), playerId: client.playerId }
       : { world: emptyWorld, playerId: 0 },
-  intent() {
-    const intent = readIntent();
+  intent(behind) {
+    const intent = readIntent(behind);
     if (intent.mute) sounds.muted = !sounds.muted;
     return intent;
   },

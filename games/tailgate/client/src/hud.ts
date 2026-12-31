@@ -1,5 +1,6 @@
 import { element } from '@peer/shell';
 import {
+  isOver,
   type Member,
   STAGE,
   type Stage,
@@ -44,7 +45,12 @@ export class Hud {
         Object.assign(row.dataset, {
           ...{ you: id === playerId, wrecked: truck.wrecked > 0 },
           // For tests, which cannot see the trucks.
-          ...{ x: truck.x.toFixed(1), health: truck.health },
+          ...{
+            x: truck.x.toFixed(1),
+            z: truck.z.toFixed(1),
+            yaw: truck.yaw.toFixed(2),
+            health: truck.health,
+          },
           aim: truck.crew.map(({ aim }) => aim.toFixed(2)).join(),
         });
         row.style.setProperty('--paint', paintOf(truck.slot));
@@ -87,6 +93,7 @@ export class Hud {
     this.#wave.textContent = `Wave ${wave + 1}`;
     let text = '';
     if (phase === 'lost') text = 'THAT’S ALL, FOLKS\nThe county is theirs';
+    else if (own && isOver(own)) text = 'WATCH THAT FIRST STEP\nIt’s a doozy';
     else if (phase === 'lull') {
       text = wave === 0 ? 'They’re in the corn' : 'Got ’em! Fresh cousins hop on';
     } else if (ticks < 2 * TICK_RATE) text = wave % 5 === 4 ? 'HERE COMES MAMA' : 'GIT ’EM!';

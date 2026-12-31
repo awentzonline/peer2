@@ -1,16 +1,18 @@
 import type { EntityId } from '@peer/net';
-import { type Draft, towards } from './draft.ts';
+import { clamp, type Draft, towards } from './draft.ts';
 import type { Alien, Truck } from './entities.ts';
-import { groundHeight } from './land.ts';
+import { atOffset, chaseAt, groundHeight, heightAt, isFlat, moveAlong, offsetOf } from './land.ts';
 import { crash, hurtAlien, tumble } from './shots.ts';
-import { hurtTruck, isDriving, laneOf, toTruck, toWorld } from './truck.ts';
+import { hurtTruck, isDriving, speedOf, toTruck, toWorld } from './truck.ts';
 import {
+  AHEAD,
   BOLT,
   GRAVITY,
   GREY,
   LEVEL,
   LIES_FOR,
   PLACES,
+  ROAD,
   SAUCER,
   SPECIES,
   TICK_RATE,
@@ -32,7 +34,8 @@ export function moveAliens(draft: Draft): void {
     const target = nearest(trucks, alien);
     if (alien.species === 'grey') walk(draft, id, alien, target);
     else fly(draft, id, alien, target);
-    alien.x = Math.max(LEVEL.min - 30, Math.min(LEVEL.max + 30, alien.x));
+    alien.x = clamp(alien.x, LEVEL.min - 30, LEVEL.max + 30);
+    alien.z = clamp(alien.z, -110, 110);
   }
   for (const [id, truck] of trucks) runOver(draft, id, truck);
 }
@@ -54,13 +57,14 @@ function fall(draft: Draft, id: EntityId, alien: Alien): void {
   alien.vy -= GRAVITY * 0.55 * DT;
   alien.x += alien.vx * DT;
   alien.y += alien.vy * DT;
-  if (alien.y + SPECIES[alien.species].low > groundHeight(alien.x)) return;
+  alien.z += alien.vz * DT;
+  if (alien.y + SPECIES[alien.species].low > heightAt(alien.x, alien.z)) return;
   crash(draft, alien, alien.species === 'mothership' ? 2 : 1);
   draft.entities.delete(id);
 }
 
 function walk(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefined): void {
-  const ground = groundHeight(alien.x);
+  const ground = heightAt(alien.x, alien.z);
   const flying = alien.y > ground + 0.02 || alien.vy > 0;
   if (flying) {
     alien.vy -= GRAVITY * DT;
@@ -70,11 +74,20 @@ function walk(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefine
     if (alien.action === 'leap') start(alien, 'free');
     think(draft, id, alien, target);
   }
-  alien.x += alien.vx * DT;
-  alien.y = flying
-    ? Math.max(groundHeight(alien.x), alien.y + alien.vy * DT)
-    : groundHeight(alien.x);
+  moveAlong(alien, alien.x + alien.vx * DT);
+  alien.vz = 0;
+  if (target && !isFlat(alien.x)) spreadOut(id, alien, target);
+  const under = heightAt(alien.x, alien.z);
+  alien.y = flying ? Math.max(under, alien.y + alien.vy * DT) : under;
   if (alien.vy > 0 && !flying) alien.y += alien.vy * DT;
+}
+
+/** Where the road is seen from behind, they come to whoever they are after, but not all to one spot. */
+function spreadOut(id: EntityId, alien: Alien, target: Truck): void {
+  const offset = offsetOf(alien.x, alien.z);
+  const wanted = offsetOf(target.x, target.z) + ((id % 5) - 2) * 1.7;
+  const goal = clamp(wanted, ROAD.left + 1, ROAD.right - 0.5);
+  alien.z = atOffset(alien.x, towards(offset, goal, 2.2 * DT));
 }
 
 function start(alien: Alien, action: Alien['action']): void {
@@ -96,7 +109,8 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefin
   if (alien.action === 'aim') {
     alien.vx = towards(alien.vx, 0, 1.2);
     if (alien.ticks < GREY.aimTicks) return;
-    shoot(draft, id, alien, target, { x: alien.x + Math.sign(away) * 0.6, y: alien.y + 1 }, false);
+    const muzzle = { x: alien.x + Math.sign(away) * 0.6, y: alien.y + 1 };
+    shoot(draft, id, alien, target, muzzle, false);
     alien.cooldown = GREY.cooldown + Math.floor(draft.random(id) * 50);
     return start(alien, 'free');
   }
@@ -109,7 +123,11 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefin
     return start(alien, 'leap');
   }
   const near = GREY.near + (id % 4) * 1.3;
-  if (distance < GREY.far && alien.cooldown === 0 && draft.random(id, 4) < 0.12) {
+  if (
+    distance < GREY.far * (1 + chaseAt(alien.x)) &&
+    alien.cooldown === 0 &&
+    draft.random(id, 4) < 0.12
+  ) {
     return start(alien, 'aim');
   }
   const wanted =
@@ -126,7 +144,10 @@ function eats(draft: Draft, id: EntityId, alien: Alien): boolean {
     alien.meal = 0;
     const found = draft
       .all('body')
-      .filter(([, { x, ticks }]) => ticks > 30 && Math.abs(x - alien.x) < GREY.smells)
+      .filter(
+        ([, { x, y, ticks }]) =>
+          ticks > 30 && Math.abs(x - alien.x) < GREY.smells && Math.abs(y - alien.y) < 4,
+      )
       .sort(([, a], [, b]) => Math.abs(a.x - alien.x) - Math.abs(b.x - alien.x))[0];
     if (found) [alien.meal, body] = found;
   }
@@ -158,17 +179,27 @@ function fly(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefined
   const big = alien.species === 'mothership';
   const { speed } = SPECIES[alien.species];
   const sway = Math.sin(draft.tick * (big ? 0.012 : 0.024) + id * 1.7);
-  const over = target ? target.x + target.vx * 0.5 + sway * (big ? 6 : 11) : alien.x;
+  // In a chase they fly in front of the truck, where they can be seen.
+  const chase = target ? chaseAt(target.x) : 0;
+  const lead = target ? target.vx * 0.5 * (1 - chase) + AHEAD.saucer * chase : 0;
+  const over = target ? target.x + lead + sway * (big ? 6 : 11) * (1 - 0.6 * chase) : alien.x;
   const bob = Math.sin(draft.tick * 0.05 + id);
   const height = groundHeight(alien.x) + SAUCER.height + (big ? 5.5 : (id % 3) * 1.6) + bob * 0.6;
   const steer = (value: number, gap: number) =>
     towards(value, Math.max(-1, Math.min(1, gap / 5)) * speed * 1.4, big ? 0.3 : 0.7);
-  alien.vx = steer(alien.vx, over - alien.x);
+  const pace = target ? target.vx * chase : 0;
+  alien.vx = steer(alien.vx - pace, over - alien.x) + pace;
   alien.vy = steer(alien.vy, height - alien.y);
-  alien.x += alien.vx * DT;
+  moveAlong(alien, alien.x + alien.vx * DT);
   alien.y += alien.vy * DT;
+  if (target && chase > 0) {
+    const side = offsetOf(target.x, target.z) + 6 * Math.sin(draft.tick * 0.031 + id * 2.3);
+    const offset = towards(offsetOf(alien.x, alien.z), side, 5 * DT * chase);
+    alien.z = atOffset(alien.x, offset);
+  }
   alien.right = alien.vx > 0;
-  if (!target || alien.cooldown > 0 || Math.abs(target.x - alien.x) > 17) return;
+  if (!target || alien.cooldown > 0) return;
+  if (Math.abs(target.x - alien.x) > 17 + 9 * chase) return;
   const from = { x: alien.x, y: alien.y + SPECIES[alien.species].low };
   if (alien.action !== 'aim') return start(alien, 'aim');
   if (alien.ticks < 18) return;
@@ -191,30 +222,38 @@ function shoot(
   const goal = place
     ? toWorld(target, place.x, TRUCK.bedFloor + 1.1)
     : toWorld(target, (dice - 0.5) * 4, 0.2);
-  const flight = Math.hypot(goal.x - from.x, goal.y - from.y) / BOLT.speed;
+  const flight = Math.hypot(goal.x - from.x, goal.y - from.y, goal.z - alien.z) / BOLT.speed;
   // They know where it is going, but not quite.
-  const lead = target.vx * flight * (0.45 + 0.6 * draft.random(id, 11));
-  const [dx, dy] = [goal.x + lead - from.x, goal.y - from.y];
-  const long = Math.hypot(dx, dy) || 1;
+  const lead = flight * (0.45 + 0.6 * draft.random(id, 11));
+  const flat = isFlat(target.x);
+  const [dx, dy] = [goal.x + target.vx * lead - from.x, goal.y - from.y];
+  const dz = goal.z + (flat ? 0 : target.vz * lead) - alien.z;
+  const long = (flat ? Math.hypot(dx, dy) : Math.hypot(dx, dy, dz)) || 1;
   draft.add({
     ...{ kind: 'bolt', ...from, z: alien.z, venomous, age: 0 },
     ...{ vx: (dx / long) * BOLT.speed, vy: (dy / long) * BOLT.speed },
-    vz: (laneOf(target) - alien.z) / Math.max(0.2, long / BOLT.speed),
+    vz: flat ? dz / Math.max(0.2, long / BOLT.speed) : (dz / long) * BOLT.speed,
   });
 }
 
 /** Greys are soft. */
 function runOver(draft: Draft, id: EntityId, truck: Truck): void {
+  const flat = isFlat(truck.x);
   for (const [, alien] of draft.all('alien')) {
     if (alien.species !== 'grey' || alien.action === 'dead') continue;
-    const at = toTruck(truck, alien.x, alien.y + 0.5);
+    const at = toTruck(truck, alien.x, alien.y + 0.5, flat ? truck.z : alien.z);
+    if (Math.abs(at.z) > 1.35) continue;
     if (at.x > TRUCK.front + 0.2 || at.x < TRUCK.rear - 0.2) continue;
     if (at.y > TRUCK.waist || at.y < TRUCK.bottom - 1) continue;
-    if (Math.abs(truck.vx - alien.vx) > GREY.crushSpeed) {
+    const speed = Math.abs(speedOf(truck));
+    if ((flat ? Math.abs(truck.vx - alien.vx) : speed) > GREY.crushSpeed) {
       hurtAlien(draft, alien, 999, 'truck', id);
       alien.vx = truck.vx * 0.8;
-      alien.vy = 3 + Math.abs(truck.vx) * 0.2;
+      alien.vy = 3 + speed * 0.2;
+      // Off to the side it was hit at.
+      if (!flat) alien.vz = truck.vz * 0.8 + Math.sign(at.z) * 3;
       truck.vx *= 0.97;
+      truck.vz *= 0.97;
       hurtTruck(draft, id, at.x, 1);
     } else {
       alien.vx = (at.x > 0 ? 1 : -1) * 6 + truck.vx;

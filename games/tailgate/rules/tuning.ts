@@ -4,8 +4,23 @@ export const TICK_RATE = 30;
 export const seconds = (count: number): number => Math.round(count * TICK_RATE);
 
 /** Where trucks can go. Behind both ends the road is closed. */
-export const LEVEL = { min: 0, max: 700, start: 90, laneWidth: 3.6 };
+export const LEVEL = { min: 0, max: 900, start: 90, laneWidth: 3.6 };
 export const TRUCKS = 4;
+/** Its edges, as distances to the middle of the first lane: positive is right, or towards the camera. */
+export const ROAD = {
+  right: LEVEL.laneWidth / 2 + 0.5,
+  left: -(TRUCKS - 0.5) * LEVEL.laneWidth - 0.5,
+} as const;
+/** Here the camera is behind the trucks, and they can be steered. It takes `swing` metres to get there. */
+export const CHASE = { from: 300, to: 660, swing: 40 } as const;
+/** Inside of the chase: rock on the left, nothing on the right. `over` metres at both ends lead to it. */
+export const CLIFF = {
+  ...{ from: 440, to: 610, over: 25 },
+  /** Where the ground ends, as a distance to the middle of the first lane. */
+  edge: ROAD.right + 1.2,
+  drop: 45,
+  wall: 20,
+} as const;
 export const GRAVITY = 18;
 
 /**
@@ -38,6 +53,21 @@ export const WHEEL = {
   travel: 0.36,
 } as const;
 export const ENGINE = { ahead: 11, back: 8, topSpeed: 20, topReverse: 12, brakes: 19, coast: 6 };
+export const STEERING = {
+  /** How fast the driver turns the wheel, per second. */
+  hands: 5,
+  /** How much a slow truck turns per metre, in radians. */
+  lock: 0.16,
+  /** What the front wheels can do in a bend, and what all of them can hold before the truck slides. */
+  turn: 15,
+  grip: 13.5,
+  /** Beside the road there is less of it, and mud. */
+  mud: { grip: 0.6, drag: 0.5 },
+  /** Nobody turns round: this far from the direction of the road is the most. */
+  most: 1.3,
+} as const;
+/** What happens beyond the edge: how fast it tips over, and at which depth each of the crew lets go. */
+export const FALL = { push: 8, letsGo: [1, 4, 8], respawn: seconds(3) } as const;
 
 /** Where the crew stands in the bed; z is towards the camera. */
 export const PLACES = [
@@ -57,6 +87,8 @@ export const CREW = {
   replacedAfter: seconds(12),
   /** Nobody shoots into the bed or through the floor. */
   aim: { min: -0.75, max: Math.PI + 0.75 },
+  /** How far to the side somebody can turn, in radians, before going over the top is shorter. */
+  turn: 1.9,
   /** How badly they follow the mouse, in radians. */
   sloppy: 0.035,
   /** A gun goes off when it points this close to where it should. */
@@ -107,6 +139,8 @@ export const GREY = {
 /** Whoever is left this far behind knows a short cut, and turns up again this close, out of sight. */
 export const SHORT_CUT = { from: 46, to: 27 };
 export const SAUCER = { height: 7.5, cooldown: 62, crash: { damage: 60, radius: 4, truck: 12 } };
+/** Where the camera is behind the truck, everybody comes from ahead, or nobody would see them. */
+export const AHEAD = { spawn: 50, spread: 20, behind: 22, tooFar: 115, saucer: 17 };
 export const BOLT = { speed: 13, crewDamage: 26, truckDamage: 5, lives: 110 };
 
 export const WAVE = { lull: seconds(5), first: seconds(3), lost: seconds(6), spawnEvery: 22 };

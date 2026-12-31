@@ -162,12 +162,21 @@ dataclass, and turns up in the designer by itself.
   transparent textures, which cost pixels. `SCENERY` in `land-view.ts` says how many of each a region has.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
-`games/tailgate` is Tailgate, a side-scroller for up to four pickup trucks with a crew of three each, against aliens:
+`games/tailgate` is Tailgate, for up to four pickup trucks with a crew of three each, against aliens. It is a side-scroller,
+but in a part of the road (`CHASE` in `tuning.ts`) the camera swings behind the truck, which can be steered there:
 
-- `rules`: x runs along the road, y is up. Every truck has a lane of its own (`laneOf`) at another z, and trucks never
-  touch. `truck.ts` drives (springs, ramps, dents) and throws people off, `crew.ts` is what the NPCs do: aim roughly where
+- `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, every truck keeps to a lane of its own
+  (`laneOf`), and z does not count for bullets. `truck.ts` drives (springs, ramps, dents) and throws people off, `crew.ts` is what the NPCs do: aim roughly where
   the driver points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
   `stage.ts` the waves. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
+- `land.ts` is the country. `chaseAt(x)` says how much of a chase there is, and everything depends on it: steering, the camera,
+  and by `isFlat` whether z counts. As it only needs the x of a truck, players can be in different parts at once. The road
+  bends (`roadAt`), but always goes on along x; whatever is beside it has an `offset`, square to the road, for
+  `heightBeside` and `atOffset`. It has to be straight, at z = 0, wherever `chaseAt` is below 1; a test checks that.
+- `CLIFF` is a part of the chase with rock on the left and a canyon on the right. Whoever `isOver` the edge dies, and gets another
+  truck on the road after `FALL.respawn`, also when nobody else drives. In a chase aliens come from ahead (`AHEAD`).
+- W and S drive everywhere. A and D drive seen from the side and steer seen from behind; `sideways.ts` lets a key that is
+  held while the camera swings keep its meaning.
 - The input has the point that the mouse is at, relative to the truck, so a late one still fits. The view
   finds it (`#aimAt`), and moves it to an alien that is close to the mouse on the screen.
 - Bullets are never sent: the view sees a `cooldown` jump up, and asks the rules (`reachOf`) how far one went.

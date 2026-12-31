@@ -2,9 +2,20 @@ import type { EntityId } from '@peer/net';
 import { hire, restCrew } from './crew.ts';
 import type { Draft } from './draft.ts';
 import type { Alien, Member, Stage, Truck } from './entities.ts';
-import { groundHeight } from './land.ts';
-import { isDriving, laneOf, repair } from './truck.ts';
-import { LEVEL, NEW_TRUCK_AFTER, SHORT_CUT, SPECIES, TRUCK, WAVE, WHEEL } from './tuning.ts';
+import { atOffset, groundHeight, heightAt, isFlat, moveAlong, roadYaw } from './land.ts';
+import { isDriving, isOver, laneOf, repair } from './truck.ts';
+import {
+  AHEAD,
+  FALL,
+  LEVEL,
+  NEW_TRUCK_AFTER,
+  ROAD,
+  SHORT_CUT,
+  SPECIES,
+  TRUCK,
+  WAVE,
+  WHEEL,
+} from './tuning.ts';
 
 const EXTRA_PER_PLAYER = 0.6;
 
@@ -24,8 +35,14 @@ export function runStage(draft: Draft): void {
     if (stage.ticks > WAVE.lost) restart(draft);
     return;
   }
-  if (!trucks.some(([, truck]) => isDriving(truck))) return enter(stage, 'lost');
+  // Whoever fell off a cliff only has to wait, also alone.
+  if (!trucks.some(([, truck]) => isDriving(truck) || isOver(truck))) return enter(stage, 'lost');
   for (const [id, truck] of trucks) {
+    if (truck.wrecked > FALL.respawn && isOver(truck)) {
+      const crew = (i: number) => draft.random(id, 20 + i);
+      draft.entities.set(id, { ...createTruck(truck.slot, truck.x, crew), score: truck.score });
+      continue;
+    }
     if (truck.wrecked > NEW_TRUCK_AFTER) replace(draft, id, truck, trucks);
   }
   if (stage.phase === 'lull') {
@@ -58,10 +75,19 @@ function bringBack(draft: Draft, trucks: readonly [EntityId, Truck][]): void {
     if (alien.action === 'dead') continue;
     const away = ({ x }: Truck) => Math.abs(x - alien.x);
     const [nearest] = running.sort((a, b) => away(a) - away(b) || a.x - b.x);
-    if (!nearest || away(nearest) < SHORT_CUT.from) continue;
-    const above = alien.y - groundHeight(alien.x);
-    alien.x = nearest.x + Math.sign(alien.x - nearest.x) * SHORT_CUT.to;
-    alien.y = groundHeight(alien.x) + above;
+    if (!nearest) continue;
+    const ahead = alien.x - nearest.x;
+    let to = nearest.x + Math.sign(ahead) * SHORT_CUT.to;
+    if (isFlat(nearest.x)) {
+      if (away(nearest) < SHORT_CUT.from) continue;
+    } else {
+      if (ahead > -AHEAD.behind && ahead < AHEAD.tooFar) continue;
+      to = nearest.x + AHEAD.spawn;
+    }
+    if (to > LEVEL.max) continue;
+    const above = alien.y - heightAt(alien.x, alien.z);
+    moveAlong(alien, to);
+    alien.y = heightAt(alien.x, alien.z) + above;
     Object.assign(alien, { action: 'free', ticks: 0, meal: 0 });
   }
 }
@@ -85,11 +111,16 @@ function spawn(draft: Draft, trucks: readonly [EntityId, Truck][]): void {
   const ahead = target.vx < -3 ? -1 : 1;
   let side = draft.random(id, 2) < 0.68 ? ahead : -ahead;
   if (target.x + side * 30 > LEVEL.max || target.x + side * 30 < LEVEL.min) side = -side;
-  const x = target.x + side * (24 + draft.random(id, 3) * 8);
+  const flat = isFlat(target.x);
+  const x = flat
+    ? target.x + side * (24 + draft.random(id, 3) * 8)
+    : target.x + AHEAD.spawn + draft.random(id, 3) * AHEAD.spread;
   const grey = species === 'grey';
+  const lane = laneOf(target) + (draft.random(id, 4) - 0.5) * (grey ? 2.2 : 1.5) - (grey ? 0 : 0.8);
+  const anywhere = ROAD.left + 1 + draft.random(id, 4) * (ROAD.right - ROAD.left - 2);
   draft.add({
-    ...{ kind: 'alien', species, x, y: groundHeight(x) + (grey ? 0 : 15), vx: 0, vy: 0 },
-    z: laneOf(target) + (draft.random(id, 4) - 0.5) * (grey ? 2.2 : 1.5) - (grey ? 0 : 0.8),
+    ...{ kind: 'alien', species, x, y: groundHeight(x) + (grey ? 0 : 15), vx: 0, vy: 0, vz: 0 },
+    z: atOffset(x, flat ? lane : anywhere),
     ...{ right: side < 0, action: 'free', ticks: 0, health: SPECIES[species].health },
     ...{
       cooldown: 40 + Math.floor(draft.random(id, 5) * 50),
@@ -131,8 +162,10 @@ export function createTruck(slot: number, x: number, dice: (index: number) => nu
   const crew: Member[] = [];
   for (let i = 0; i < 3; i++) crew.push(hire(crew, i, dice(i)));
   return {
-    ...{ kind: 'truck', slot, x, y: groundHeight(x) + WHEEL.radius - WHEEL.low, vx: 0, vy: 0 },
+    ...{ kind: 'truck', slot, x, y: groundHeight(x) + WHEEL.radius - WHEEL.low },
+    ...{ z: atOffset(x, laneOf({ slot })), yaw: roadYaw(x), vx: 0, vy: 0, vz: 0 },
     ...{
+      steer: 0,
       angle: 0,
       spin: 0,
       drive: 0,

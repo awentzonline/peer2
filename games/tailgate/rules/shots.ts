@@ -1,8 +1,8 @@
 import type { EntityId } from '@peer/net';
-import type { Draft } from './draft.ts';
+import { clamp, type Draft } from './draft.ts';
 import type { Alien, Part, Weapon, World } from './entities.ts';
-import { groundHeight } from './land.ts';
-import { hurtTruck, isDriving, laneOf, partAt, throwOff, toTruck } from './truck.ts';
+import { groundHeight, heightAt, isFlat } from './land.ts';
+import { hurtTruck, isDriving, partAt, throwOff, toTruck } from './truck.ts';
 import {
   BOLT,
   GRAVITY,
@@ -19,7 +19,15 @@ import {
 interface Point {
   x: number;
   y: number;
+  z: number;
 }
+
+/** A direction, one metre long, from an angle in an upright plane and the way that plane goes. */
+export const wayOf = (angle: number, turn: number): Point => ({
+  x: Math.cos(angle) * Math.cos(turn),
+  y: Math.sin(angle),
+  z: Math.cos(angle) * Math.sin(turn),
+});
 
 export interface Reach {
   distance: number;
@@ -27,13 +35,12 @@ export interface Reach {
   id: EntityId;
 }
 
-/** How far a bullet gets. */
-export function reachOf(world: World, from: Point, angle: number, range: number): Reach {
-  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-  let best: Reach = { distance: toGround(from, dx, dy, range), id: 0 };
+/** How far a bullet gets. Fired in a part that is seen from the side, it ignores how far away things are. */
+export function reachOf(world: World, from: Point, way: Point, range: number): Reach {
+  let best: Reach = { distance: toGround(from, way, range), id: 0 };
   for (const [id, alien] of world) {
     if (alien.kind !== 'alien' || alien.action === 'dead') continue;
-    const distance = distanceTo(alien, from, dx, dy);
+    const distance = distanceTo(alien, from, way);
     if (distance === undefined || distance > best.distance) continue;
     if (distance === best.distance && best.id !== 0 && best.id < id) continue;
     best = { distance, id };
@@ -41,8 +48,12 @@ export function reachOf(world: World, from: Point, angle: number, range: number)
   return best;
 }
 
-function toGround(from: Point, dx: number, dy: number, range: number): number {
-  const above = (t: number) => from.y + dy * t - groundHeight(from.x + dx * t);
+function toGround(from: Point, way: Point, range: number): number {
+  const flat = isFlat(from.x);
+  const above = (t: number) => {
+    const x = from.x + way.x * t;
+    return from.y + way.y * t - (flat ? groundHeight(x) : heightAt(x, from.z + way.z * t));
+  };
   for (let t = 1; t < range; t += 1) {
     if (above(t) > 0) continue;
     let [low, high] = [t - 1, t];
@@ -57,18 +68,20 @@ function toGround(from: Point, dx: number, dy: number, range: number): number {
 }
 
 /** Everybody is a box. */
-function distanceTo(alien: Alien, from: Point, dx: number, dy: number): number | undefined {
+function distanceTo(alien: Alien, from: Point, way: Point): number | undefined {
   const { halfWidth, low, high } = SPECIES[alien.species];
   let [near, far] = [0, Infinity];
-  for (const [start, way, a, b] of [
-    [from.x, dx, alien.x - halfWidth, alien.x + halfWidth],
-    [from.y, dy, alien.y + low, alien.y + high],
-  ] as const) {
-    if (Math.abs(way) < 1e-9) {
+  const sides = [
+    [from.x, way.x, alien.x - halfWidth, alien.x + halfWidth],
+    [from.y, way.y, alien.y + low, alien.y + high],
+  ] as [number, number, number, number][];
+  if (!isFlat(from.x)) sides.push([from.z, way.z, alien.z - halfWidth, alien.z + halfWidth]);
+  for (const [start, step, a, b] of sides) {
+    if (Math.abs(step) < 1e-9) {
       if (start < a || start > b) return undefined;
       continue;
     }
-    const [t1, t2] = [(a - start) / way, (b - start) / way];
+    const [t1, t2] = [(a - start) / step, (b - start) / step];
     near = Math.max(near, Math.min(t1, t2));
     far = Math.min(far, Math.max(t1, t2));
   }
@@ -91,18 +104,19 @@ export function fireBullet(
   draft: Draft,
   shooter: EntityId,
   from: Point,
-  angle: number,
+  way: Point,
   { range, damage }: (typeof WEAPONS)[Weapon],
   salt: number,
 ): void {
-  const { id, distance } = reachOf(draft.entities, from, angle, range);
+  const { id, distance } = reachOf(draft.entities, from, way, range);
   const alien = draft.entities.get(id);
   if (alien?.kind !== 'alien') return;
   if (alien.species === 'grey') {
-    const height = from.y + Math.sin(angle) * distance - alien.y;
+    const height = from.y + way.y * distance - alien.y;
     alien.part = partOf(height / SPECIES.grey.high, draft.random(id, 70 + salt));
     hurtAlien(draft, alien, damage * ZONES[zoneOf(alien.part)], 'bullet', shooter);
-    alien.vx += Math.cos(angle) * damage * 0.03;
+    alien.vx += way.x * damage * 0.03;
+    alien.vz += way.z * damage * 0.03;
   } else {
     hurtAlien(draft, alien, damage, 'bullet', shooter);
   }
@@ -131,22 +145,27 @@ export function explode(
   { radius, damage, truck: truckDamage = 0 }: { radius: number; damage: number; truck?: number },
   by: EntityId,
 ): void {
+  const flat = isFlat(at.x);
   const share = (distance: number) => Math.max(0, 1 - (distance / radius) ** 2);
   for (const [id, alien] of draft.all('alien')) {
     const { low, high, halfWidth } = SPECIES[alien.species];
     const [dx, dy] = [alien.x - at.x, alien.y + (low + high) / 2 - at.y];
-    const near = share(Math.max(0, Math.hypot(dx, dy) - halfWidth));
+    const dz = flat ? 0 : alien.z - at.z;
+    const near = share(Math.max(0, Math.hypot(dx, dy, dz) - halfWidth));
     if (near === 0) continue;
     if (alien.species === 'grey') {
       alien.vx += Math.sign(dx || 1) * 9 * near;
+      alien.vz += Math.sign(dz) * 7 * near;
       alien.part = partOf(draft.random(id, 80), draft.random(id, 81));
     }
     hurtAlien(draft, alien, damage * (0.3 + 0.7 * near), 'blast', by);
   }
   if (truckDamage === 0) return;
   for (const [id, truck] of draft.all('truck')) {
-    const near = share(Math.max(0, Math.hypot(truck.x - at.x, truck.y - at.y) - 2));
-    if (near > 0) hurtTruck(draft, id, toTruck(truck, at.x, at.y).x, truckDamage * near);
+    const near = share(
+      Math.max(0, Math.hypot(truck.x - at.x, truck.y - at.y, flat ? 0 : truck.z - at.z) - 2),
+    );
+    if (near > 0) hurtTruck(draft, id, toTruck(truck, at.x, at.y, at.z).x, truckDamage * near);
   }
 }
 
@@ -156,16 +175,14 @@ export function moveShots(draft: Draft): void {
   for (const [id, rocket] of draft.all('rocket')) {
     rocket.age++;
     rocket.vy -= ROCKET.gravity * dt;
-    const way = Math.hypot(rocket.vx, rocket.vy) * dt;
-    const { distance } = reachOf(
-      draft.entities,
-      rocket,
-      Math.atan2(rocket.vy, rocket.vx),
-      way + 0.3,
-    );
+    const speed = Math.hypot(rocket.vx, rocket.vy, rocket.vz);
+    const step = speed * dt;
+    const way = { x: rocket.vx / speed, y: rocket.vy / speed, z: rocket.vz / speed };
+    const { distance } = reachOf(draft.entities, rocket, way, step + 0.3);
     rocket.x += rocket.vx * dt;
     rocket.y += rocket.vy * dt;
-    const done = distance <= way || rocket.y <= groundHeight(rocket.x) || rocket.age > 110;
+    rocket.z += rocket.vz * dt;
+    const done = distance <= step || rocket.y <= heightAt(rocket.x, rocket.z) || rocket.age > 110;
     if (done) explode(draft, rocket, ROCKET, rocket.owner);
     if (done || isOutside(rocket)) draft.entities.delete(id);
   }
@@ -179,25 +196,26 @@ export function moveShots(draft: Draft): void {
       bolt.z += (bolt.vz * dt) / 3;
       hit = strike(draft, bolt);
     }
-    const gone = bolt.age > BOLT.lives || bolt.y < groundHeight(bolt.x) || isOutside(bolt);
+    const gone = bolt.age > BOLT.lives || bolt.y < heightAt(bolt.x, bolt.z) || isOutside(bolt);
     if (hit || gone) draft.entities.delete(id);
   }
 }
 
-const isOutside = ({ x, y }: Point) => x < LEVEL.min - 35 || x > LEVEL.max + 35 || y > 55;
+const isOutside = ({ x, y, z }: Point) =>
+  x < LEVEL.min - 35 || x > LEVEL.max + 35 || y > 55 || y < -65 || Math.abs(z) > 115;
 
-function strike(draft: Draft, bolt: Point & { z: number; venomous: boolean }): boolean {
+function strike(draft: Draft, bolt: Point & { venomous: boolean }): boolean {
   for (const [id, truck] of draft.all('truck')) {
-    if (!isDriving(truck) || Math.abs(laneOf(truck) - bolt.z) > 1.7) continue;
-    const hit = partAt(truck, bolt.x, bolt.y);
+    if (!isDriving(truck)) continue;
+    const hit = partAt(truck, bolt);
     if (hit === undefined) continue;
     if (hit === 'truck') {
-      hurtTruck(draft, id, toTruck(truck, bolt.x, bolt.y).x, BOLT.truckDamage);
+      hurtTruck(draft, id, toTruck(truck, bolt.x, bolt.y, bolt.z).x, BOLT.truckDamage);
       return true;
     }
     const member = truck.crew[hit];
     if (!member || truck.immune > 0) return true;
-    const up = toTruck(truck, bolt.x, bolt.y).y;
+    const up = toTruck(truck, bolt.x, bolt.y, bolt.z).y;
     member.part = partOf(up / 1.85, draft.random(id, 90 + hit));
     member.health = Math.max(0, member.health - BOLT.crewDamage);
     if (bolt.venomous) member.venom = Math.min(VENOM.deadly - 1, member.venom + VENOM.dose);
@@ -208,16 +226,19 @@ function strike(draft: Draft, bolt: Point & { z: number; venomous: boolean }): b
 }
 
 /** The dead fly, land and slide. */
-export function tumble(thing: { x: number; y: number; vx: number; vy: number }): void {
+export function tumble(thing: Point & { vx: number; vy: number; vz: number }): void {
   const dt = 1 / TICK_RATE;
-  thing.vy -= GRAVITY * dt;
+  thing.vy = Math.max(-39, thing.vy - GRAVITY * dt);
   thing.x += thing.vx * dt;
   thing.y += thing.vy * dt;
-  const ground = groundHeight(thing.x);
+  thing.z = clamp(thing.z + thing.vz * dt, -110, 110);
+  const ground = heightAt(thing.x, thing.z);
   if (thing.y > ground) return;
   thing.y = ground;
   thing.vy = 0;
-  thing.vx = Math.abs(thing.vx) < 0.4 ? 0 : thing.vx * 0.84;
+  const slide = (speed: number) => (Math.abs(speed) < 0.4 ? 0 : speed * 0.84);
+  thing.vx = slide(thing.vx);
+  thing.vz = slide(thing.vz);
 }
 
 export const crash = (draft: Draft, at: Point, size: number): void =>

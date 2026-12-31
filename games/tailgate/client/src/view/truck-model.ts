@@ -1,6 +1,14 @@
 import { type AnimatedModel, Deformable, detach, getPart, repaint } from '@peer/engine';
 import * as THREE from 'three';
-import { ENGINE, isDriving, laneOf, pressOf, type Truck, WHEEL } from '../../../rules/index.ts';
+import {
+  ENGINE,
+  isDriving,
+  isOver,
+  pressOf,
+  speedOf,
+  type Truck,
+  WHEEL,
+} from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
 import { paintOf } from '../names.ts';
 import { crumple } from './crumple.ts';
@@ -53,12 +61,14 @@ export class TruckModel {
   readonly #steering: THREE.Object3D;
   #shape = '';
   #swing = 0;
+  #roll = 0;
   #swinging = 0;
 
   constructor(assets: GameAssets, slot: number) {
     this.#slot = slot;
     // The model looks along z, the rules along x.
     this.#body.rotation.y = Math.PI / 2;
+    this.object.rotation.order = 'YZX';
     this.object.add(this.#body);
     const original = (getPart(assets.truck, 'shell') as THREE.Mesh).material;
     this.#material = (original as THREE.MeshLambertMaterial).clone();
@@ -94,6 +104,7 @@ export class TruckModel {
       const wheels = [1, -1].map((side) => {
         const copy = wheel.clone();
         copy.position.x = side * TRACK;
+        copy.rotation.order = 'YXZ';
         return copy;
       });
       hanger.add(axle.clone(), ...wheels);
@@ -113,8 +124,18 @@ export class TruckModel {
 
   update(truck: Truck, delta: number, time: number): void {
     const { object } = this;
-    object.position.set(truck.x, truck.y, laneOf(truck));
+    const speed = speedOf(truck);
+    object.position.set(truck.x, truck.y, truck.z);
+    object.rotation.y = -truck.yaw;
     object.rotation.z = truck.angle;
+    if (!isOver(truck)) {
+      // A new one has not been over the edge.
+      if (Math.abs(this.#roll) > 0.5) this.#roll = 0;
+      // It leans out of bends.
+      const lean = -truck.steer * Math.min(1, Math.abs(speed) / 14) * 0.09;
+      this.#roll += (lean - this.#roll) * Math.min(1, delta * 7);
+    } else if (isDriving(truck)) this.#roll += delta * 2.6;
+    object.rotation.x = this.#roll;
     const drives = isDriving(truck);
     // The whole thing shakes with the engine.
     this.#body.position.y = drives
@@ -139,11 +160,10 @@ export class TruckModel {
     this.#driver.play(this.flying ? 'holler' : 'drive');
     this.#driver.update(delta);
     // The tail trails behind.
-    const wanted = Math.max(-1.3, Math.min(1.3, truck.vx * 0.075)) + truck.angle * 0.5;
+    const wanted = Math.max(-1.3, Math.min(1.3, speed * 0.075)) + truck.angle * 0.5;
     this.#swinging += ((wanted - this.#swing) * 60 - this.#swinging * 5) * Math.min(delta, 0.04);
     this.#swing += this.#swinging * Math.min(delta, 0.04);
-    this.#tail.rotation.x =
-      this.#swing + Math.sin(time * 9) * 0.02 * Math.min(4, Math.abs(truck.vx));
+    this.#tail.rotation.x = this.#swing + Math.sin(time * 9) * 0.02 * Math.min(4, Math.abs(speed));
   }
 
   /** Where something on the truck is in the world. */
@@ -172,7 +192,8 @@ export class TruckModel {
     if (!hinge || !opens) return;
     // Bent locks do not hold: it flaps more and more before it goes.
     const loose = Math.max(0, dent / off - 0.45) * 1.1;
-    const flap = loose * (0.35 + 0.3 * Math.sin(time * 11) * Math.min(1, Math.abs(truck.vx) / 8));
+    const flap =
+      loose * (0.35 + 0.3 * Math.sin(time * 11) * Math.min(1, Math.abs(speedOf(truck)) / 8));
     mesh.rotation.set(opens.x * flap, opens.y * flap, opens.z * flap);
     const pivot = new THREE.Vector3(...hinge);
     mesh.position.copy(pivot).sub(pivot.clone().applyEuler(mesh.rotation));
@@ -185,11 +206,13 @@ export class TruckModel {
       if (press > 0) this.flying = false;
       hanger.position.y = WHEEL.low + Math.max(0, Math.min(WHEEL.travel + 0.1, press));
       // In the air they spin as the driver likes.
-      const speed = press > 0 ? truck.vx : truck.drive * ENGINE.topSpeed;
-      for (const wheel of wheels)
+      const speed = press > 0 ? speedOf(truck) : truck.drive * ENGINE.topSpeed;
+      for (const wheel of wheels) {
         wheel.rotation.x += ((speed * delta) / WHEEL.radius) % (2 * Math.PI);
+        if (ahead > 0) wheel.rotation.y = -truck.steer * 0.5;
+      }
     }
-    this.#steering.rotation.y = Math.sin(truck.x * 0.4) * 0.2;
+    this.#steering.rotation.y = Math.sin(truck.x * 0.4) * 0.2 - truck.steer * 1.4;
   }
 }
 

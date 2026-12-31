@@ -21,18 +21,25 @@ import { CREW } from './tuning.ts';
 export const input = struct({
   /** From full reverse to full speed ahead. */
   drive: quantized({ min: -1, max: 1, step: 0.05 }),
+  /** From left to right. Only counts in a chase; trucks keep to their lane elsewhere. */
+  steer: quantized({ min: -1, max: 1, step: 0.05 }),
   /** Where the crew should aim: as seen from the truck, in metres to the right and up. */
   aimX: quantized({ min: -80, max: 80, step: 0.05 }),
   aimY: quantized({ min: -30, max: 60, step: 0.05 }),
+  /** Only counts in a chase. */
+  aimZ: quantized({ min: -80, max: 80, step: 0.05 }),
   fire: bool,
 });
 
-/** x: along the road. y: up. z: towards the camera; only for looks, except for whom a bolt can hit. */
+/**
+ * x: along the road. y: up. z: to the right of the road, which is towards the camera when that is at
+ * the side. There it is only for looks, except for whom a bolt can hit.
+ */
 const place = {
-  x: quantized({ min: -40, max: 760, step: 0.01 }),
-  y: quantized({ min: -20, max: 60, step: 0.01 }),
+  x: quantized({ min: -40, max: 960, step: 0.01 }),
+  y: quantized({ min: -70, max: 60, step: 0.01 }),
 };
-const depth = quantized({ min: -30, max: 10, step: 0.05 });
+const depth = quantized({ min: -120, max: 120, step: 0.05 });
 const speed = quantized({ min: -40, max: 40, step: 0.02 });
 
 /** Bones that something can hit. */
@@ -49,6 +56,8 @@ const member = struct({
   weapon: oneOf(...WEAPON_NAMES),
   /** Where the gun points: 0 is ahead, a quarter turn is up. */
   aim: quantized({ min: CREW.aim.min, max: CREW.aim.max, step: 0.004 }),
+  /** In which upright plane that is: 0 is along x, positive is to the right. */
+  turn: quantized({ min: -CREW.turn, max: CREW.turn, step: 0.004 }),
   /** Ticks until the next shot. */
   cooldown: uint(7),
   health: uint(7),
@@ -68,12 +77,16 @@ const truck = struct({
   /** Its lane and its paint. */
   slot: uint(2),
   ...place,
-  ...{ vx: speed, vy: speed },
+  z: quantized({ min: -120, max: 120, step: 0.01 }),
+  ...{ vx: speed, vy: speed, vz: speed },
+  /** Where it goes: 0 is along x, positive is to the right. */
+  yaw: quantized({ min: -2.4, max: 2.4, step: 0.001 }),
   /** Nose up, in radians, and how fast that changes. */
   angle: quantized({ min: -1.3, max: 1.3, step: 0.002 }),
   spin: quantized({ min: -9, max: 9, step: 0.01 }),
   /** What the driver does, for those who only see it. */
   drive: quantized({ min: -1, max: 1, step: 0.05 }),
+  steer: quantized({ min: -1, max: 1, step: 0.01 }),
   health: uint(7),
   dents: struct({ front: dent, middle: dent, rear: dent }),
   crew: array(member, 3),
@@ -88,7 +101,7 @@ const alien = struct({
   species: oneOf('grey', 'saucer', 'mothership'),
   ...place,
   z: depth,
-  ...{ vx: speed, vy: speed },
+  ...{ vx: speed, vy: speed, vz: speed },
   right: bool,
   action: oneOf('free', 'aim', 'leap', 'eat', 'dead'),
   /** Since the action began. */
@@ -107,8 +120,8 @@ const body = struct({
   look: uint(3),
   ...place,
   z: depth,
-  ...{ vx: speed, vy: speed },
-  cause: oneOf('bolt', 'venom', 'wreck'),
+  ...{ vx: speed, vy: speed, vz: speed },
+  cause: oneOf('bolt', 'venom', 'wreck', 'fall'),
   part: partName,
   /** Died in the middle of being sick. */
   sick: bool,
@@ -130,7 +143,7 @@ const bolt = struct({
 const rocket = struct({
   ...place,
   z: depth,
-  ...{ vx: speed, vy: speed },
+  ...{ vx: speed, vy: speed, vz: speed },
   owner: varuint,
   age: uint(7),
 });

@@ -1,17 +1,16 @@
 import { Controls } from '@peer/engine';
+import { Sideways } from './sideways.ts';
 
-type Control = 'left' | 'right' | 'fire' | 'mute';
+type Control = 'left' | 'right' | 'up' | 'down' | 'fire' | 'mute';
 
 const controls = new Controls<Control>({
   keys: {
-    ArrowLeft: 'left',
-    KeyA: 'left',
-    ArrowRight: 'right',
-    KeyD: 'right',
+    ...{ ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' },
+    ...{ ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' },
     Space: 'fire',
     KeyM: 'mute',
   },
-  padButtons: { 5: 'fire', 6: 'left', 7: 'right', 14: 'left', 15: 'right' },
+  padButtons: { 5: 'fire', 6: 'down', 7: 'up', 12: 'up', 13: 'down', 14: 'left', 15: 'right' },
 });
 
 /** The mouse, or a finger: from -1 to 1, as three.js counts, and whether it is pressed. */
@@ -36,19 +35,31 @@ let muteHeld = false;
 export interface Intent {
   /** From full reverse to full speed ahead. */
   drive: number;
+  /** From left to right. */
+  steer: number;
   fire: boolean;
   pointer: { x: number; y: number };
   /** The key was pressed since the last time. */
   mute: boolean;
 }
 
-export function readIntent(): Intent {
+const sideways = new Sideways();
+const within = (value: number) => Math.max(-1, Math.min(1, value));
+
+/** `behind` is whether the camera is behind the truck. */
+export function readIntent(behind: boolean): Intent {
   const { active, stick } = controls.read();
   const mute = active.has('mute') && !muteHeld;
   muteHeld = active.has('mute');
-  const keys = Number(active.has('right')) - Number(active.has('left'));
+  const all = [
+    sideways.read('left', active.has('left') ? -1 : 0, behind),
+    sideways.read('right', active.has('right') ? 1 : 0, behind),
+    sideways.read('stick', within(stick.x), behind),
+  ];
+  const pedals = Number(active.has('up')) - Number(active.has('down'));
   return {
-    drive: keys || Math.max(-1, Math.min(1, stick.x)),
+    drive: within(all.reduce((sum, { drive }) => sum + drive, pedals)),
+    steer: within(all.reduce((sum, { steer }) => sum + steer, 0)),
     fire: pointer.pressed || active.has('fire'),
     pointer,
     mute,

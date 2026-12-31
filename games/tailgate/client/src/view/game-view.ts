@@ -20,10 +20,13 @@ import * as THREE from 'three';
 import {
   type Alien,
   type Body,
+  chaseAt,
+  heightAt,
   type Input,
   isDriving,
+  isFlat,
+  isOver,
   LEVEL,
-  laneOf,
   type Member,
   type Rocket,
   reachOf,
@@ -31,14 +34,16 @@ import {
   STAGE,
   type Stage,
   shoulderOf,
+  speedOf,
   TICK_RATE,
   type Truck,
   WEAPONS,
   type World,
+  wayOf,
 } from '../../../rules/index.ts';
 import type { Intent } from '../input.ts';
 import type { GameAssets, SoundName } from '../manifest.ts';
-import { SideCamera } from './camera.ts';
+import { TruckCamera } from './camera.ts';
 import {
   BodyFigure,
   CrewFigure,
@@ -49,14 +54,16 @@ import {
   GreyFigure,
   SaucerFigure,
 } from './figures.ts';
-import { buildLand, HAZE, heightAt } from './land-view.ts';
+import { buildHorizon, buildLand, HAZE } from './land-view.ts';
+import { Posts } from './posts.ts';
 import { Shots } from './shots.ts';
 import { TruckModel } from './truck-model.ts';
 
 /** How the view learns what to draw, and tells what the player wants. */
 export interface Theatre {
   world(): { world: World; playerId: number };
-  intent(): Intent;
+  /** `behind` is whether the camera is behind the truck. */
+  intent(behind: boolean): Intent;
   send(input: Input): void;
 }
 
@@ -69,9 +76,6 @@ const CERTAIN = 0.4;
 /** The mouse only has to be this close to an alien, as a part of the height of the screen. */
 const AIM_HELP = 0.045;
 const ILLNESS_SOUNDS = { vomit: 'retch', cough: 'cough', squat: 'squits' } as const;
-
-/** Trucks have no z of their own. */
-type Place = { x: number; y: number; z?: number };
 
 interface TruckEntry {
   model: TruckModel;
@@ -99,16 +103,18 @@ const deathOf = ({ cause, part }: Alien, id: number): Wounds =>
       ? blownUp(id)
       : shotWounds(part, id);
 const endOf = ({ cause, part }: Body, id: number): Wounds =>
-  cause === 'wreck'
-    ? blownUp(id)
-    : cause === 'venom'
-      ? { off: [], pops: true, spills: [...HEAD, 'eyeball', 'brain'] }
-      : shotWounds(part, id);
+  cause === 'fall'
+    ? { off: [] }
+    : cause === 'wreck'
+      ? blownUp(id)
+      : cause === 'venom'
+        ? { off: [], pops: true, spills: [...HEAD, 'eyeball', 'brain'] }
+        : shotWounds(part, id);
 
 /** Draws the game, and turns changes between frames into effects, sounds and worse. */
 export class GameView implements View {
   readonly scene = new THREE.Scene();
-  readonly #side = new SideCamera();
+  readonly #side = new TruckCamera();
   readonly camera = this.#side.camera;
   readonly #assets: GameAssets;
   readonly #sounds: Sounds<SoundName>;
@@ -122,6 +128,8 @@ export class GameView implements View {
   /** The dead whose time is over sink into the ground. */
   #sinking: { model: AnimatedModel; left: number }[] = [];
 
+  readonly #posts = new Posts();
+  readonly #horizon = buildHorizon();
   readonly #shots = new Shots();
   readonly #debris = new Debris(heightAt, 70);
   readonly #sparks = new Particles(1100);
@@ -155,7 +163,14 @@ export class GameView implements View {
     this.#sun.shadow.normalBias = 0.05;
     Object.assign(this.#sun.shadow.camera, { left: -26, right: 26, top: 22, bottom: -16, far: 90 });
     this.scene.add(
-      ...[buildLand(assets), this.#shots.object, this.#debris.object, this.#red.object],
+      ...[
+        buildLand(assets),
+        this.#posts.object,
+        this.#horizon,
+        this.#shots.object,
+        this.#debris.object,
+        this.#red.object,
+      ],
       ...[this.#green.object, this.#smoke.object, this.#sparks.object],
       ...[this.#sun, this.#sun.target, this.#flash],
       new THREE.HemisphereLight('#b9b6e6', '#8d7350', 2.2),
@@ -191,10 +206,11 @@ export class GameView implements View {
     const { world, playerId } = this.#theatre.world();
     this.#world = world;
     const own = world.get(playerId);
-    const intent = this.#theatre.intent();
+    const intent = this.#theatre.intent(own?.kind === 'truck' && !isFlat(own.x));
     if (own?.kind === 'truck') {
       const aim = this.#aimAt(intent.pointer, own);
-      this.#theatre.send({ drive: intent.drive, fire: intent.fire, ...aim });
+      const { drive, steer, fire } = intent;
+      this.#theatre.send({ drive, steer, fire, ...aim });
     }
     const stage = world.get(STAGE);
     if (stage?.kind === 'stage') this.#follow(stage);
@@ -218,6 +234,10 @@ export class GameView implements View {
     this.#cleanUp(delta);
 
     this.#watch(own?.kind === 'truck' ? own : undefined, intent.pointer, delta, time);
+    const running = [...this.#trucks.values()].map(({ last }) => last);
+    for (const at of this.#posts.update(running, this.#debris, delta)) {
+      this.#playAt('clank', at, 0.5);
+    }
     this.#shots.update(delta);
     this.#debris.update(delta);
     this.#red.update(delta);
@@ -235,17 +255,27 @@ export class GameView implements View {
     const watched = own && own.wrecked > 90 ? (others[0] ?? own) : own;
     if (watched) this.#side.update(watched, pointer, delta, time);
     else this.#side.idle(heightAt(LEVEL.start, 0), LEVEL.start, time);
-    const { x, y } = this.camera.position;
-    this.#sun.target.position.set(x, y - 4, -3);
-    this.#sun.position.set(x - 14, y + 24, 24);
+    const { swung, at } = this.#side;
+    const { x, z } = this.camera.position;
+    // Shadows are only where the camera looks.
+    const lit = watched ? at : { x, y: heightAt(x, 0) + 4, z: 0 };
+    const target = { x: lit.x + 13 * swung, y: lit.y - 1.6, z: lit.z * swung - 3 * (1 - swung) };
+    this.#sun.target.position.copy(target);
+    this.#sun.position.set(target.x - 14, target.y + 28, target.z + 27);
+    this.#horizon.visible = swung > 0;
+    this.#horizon.position.set(x, 0, z * 0.8);
   }
 
   /** What the mouse points at, from the truck. Next to an alien it is that alien. */
-  #aimAt(pointer: Intent['pointer'], truck: Truck): { aimX: number; aimY: number } {
+  #aimAt(pointer: Intent['pointer'], truck: Truck): Pick<Input, 'aimX' | 'aimY' | 'aimZ'> {
     this.camera.updateMatrixWorld();
     this.#ray.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), this.camera);
-    const lane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -laneOf(truck));
-    const at = this.#ray.ray.intersectPlane(lane, new THREE.Vector3()) ?? new THREE.Vector3();
+    const flat = isFlat(truck.x);
+    const lane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -truck.z);
+    const at =
+      (flat ? this.#ray.ray.intersectPlane(lane, new THREE.Vector3()) : this.#meetGround()) ??
+      new THREE.Vector3().copy(truck);
+    const half = Math.tan((this.camera.fov / 2) * THREE.MathUtils.DEG2RAD);
     let best = Number.POSITIVE_INFINITY;
     for (const entity of this.#world.values()) {
       if (entity.kind !== 'alien' || entity.action === 'dead') continue;
@@ -253,23 +283,34 @@ export class GameView implements View {
       // They stand at other distances from the camera than the truck does.
       const middle = new THREE.Vector3(entity.x, entity.y + (low + high) / 2, entity.z);
       const seen = middle.clone().project(this.camera);
+      if (seen.z > 1) continue;
       const away = Math.hypot((seen.x - pointer.x) * this.camera.aspect, seen.y - pointer.y) / 2;
-      const size = halfWidth / (2 * middle.distanceTo(this.camera.position) * 0.344);
+      const size = halfWidth / (2 * middle.distanceTo(this.camera.position) * half);
       if (away > AIM_HELP + size || away > best) continue;
       best = away;
-      at.set(middle.x, middle.y, 0);
+      at.copy(middle);
       // Big ones can be hit where one likes.
       if (away < size && entity.species !== 'grey') {
-        const { x, y } = this.#ray.ray.at(
-          middle.distanceTo(this.camera.position),
-          new THREE.Vector3(),
-        );
-        at.set(x, y, 0);
+        this.#ray.ray.at(middle.distanceTo(this.camera.position), at);
       }
     }
     const within = (value: number, low: number, high: number) =>
       Math.max(low, Math.min(high, value));
-    return { aimX: within(at.x - truck.x, -79, 79), aimY: within(at.y - truck.y, -29, 59) };
+    return {
+      aimX: within(at.x - truck.x, -79, 79),
+      aimY: within(at.y - truck.y, -29, 59),
+      aimZ: flat ? 0 : within(at.z - truck.z, -79, 79),
+    };
+  }
+
+  /** Where the mouse points at the ground, or somewhere in the sky. */
+  #meetGround(): THREE.Vector3 {
+    const at = new THREE.Vector3();
+    for (let away = 8; away < 65; away += 1) {
+      this.#ray.ray.at(away, at);
+      if (at.y < heightAt(at.x, at.z)) break;
+    }
+    return at;
   }
 
   // ---- The show as a whole ----
@@ -421,7 +462,7 @@ export class GameView implements View {
     const { model, last } = entry;
     entry.last = truck;
     model.update(truck, delta, time);
-    const velocity = new THREE.Vector3(truck.vx, truck.vy, 0);
+    const velocity = new THREE.Vector3(truck.vx, truck.vy, truck.vz);
     for (const part of model.shed) {
       const away = part.position.clone().sub(model.object.position).normalize();
       this.#debris.add(
@@ -460,6 +501,10 @@ export class GameView implements View {
       this.#playAt('crash', truck, Math.min(1, 0.35 + more / 60));
       if (own) this.#side.shake(more / 60);
     }
+    if (isOver(truck) && !isOver(last) && isDriving(truck)) {
+      this.#playAt('yeehaw', truck, 0.9);
+      this.#playAt('horn', truck, 0.8);
+    }
     if (truck.wrecked > 0 && last.wrecked === 0 && truck.wrecked < 20) {
       this.#explode(model.place(0.8, 0.6), 1.7);
       this.#playAt('scream', truck, 0.8);
@@ -477,7 +522,7 @@ export class GameView implements View {
     const { model } = entry;
     const { volume, pan } = this.#hear(truck);
     const drives = isDriving(truck);
-    const speed = Math.abs(truck.vx);
+    const speed = Math.abs(speedOf(truck));
     const gear = (speed / 20) * 3;
     const revs =
       model.flying && truck.drive
@@ -510,15 +555,16 @@ export class GameView implements View {
       this.#playAt('land', truck, Math.min(1, -last.vy / 9));
       if (own) this.#side.shake(-last.vy / 28);
       for (const ahead of [1.7, -1.7])
-        this.#dust(model.place(ahead, -0.9, 0.8), 8, 1.4, truck.vx * 0.3);
+        this.#dust(model.place(ahead, -0.9, 0.8), 8, 1.4, truck, 0.3);
     }
     if (!model.flying && speed > 4 && Math.random() < delta * speed * 2.4) {
       const side = Math.random() < 0.5 ? 0.8 : -0.8;
       this.#dust(
-        model.place(truck.vx > 0 ? -1.9 : 1.9, -0.85, side),
+        model.place(speedOf(truck) > 0 ? -1.9 : 1.9, -0.85, side),
         1,
         0.8 + speed * 0.04,
-        truck.vx * 0.2,
+        truck,
+        0.2,
       );
     }
     if (drives && Math.random() < delta * (4 + 26 * load)) {
@@ -531,7 +577,7 @@ export class GameView implements View {
         life: 0.9,
         speed: 0.3,
         gravity: -2,
-        drift: { x: truck.vx * 0.4, y: 1.6, z: 0 },
+        drift: { x: truck.vx * 0.4, y: 1.6, z: truck.vz * 0.4 },
       });
     }
     const trouble = drives ? Math.max(0, (55 - truck.health) / 55) : 1;
@@ -546,7 +592,7 @@ export class GameView implements View {
         speed: 0.4,
         gravity: -2,
         spread: 0.4,
-        drift: { x: truck.vx * 0.35, y: 1, z: 0 },
+        drift: { x: truck.vx * 0.35, y: 1, z: truck.vz * 0.35 },
       });
     }
     if ((!drives || truck.health < 20) && Math.random() < delta * 60) {
@@ -560,12 +606,19 @@ export class GameView implements View {
         speed: 0.6,
         spread: 0.35,
         gravity: -5,
-        drift: { x: truck.vx * 0.8, y: 1, z: 0 },
+        drift: { x: truck.vx * 0.8, y: 1, z: truck.vz * 0.8 },
       });
     }
   }
 
-  #dust(at: THREE.Vector3, count: number, size: number, drift: number): void {
+  /** Some of it comes along with what raised it. */
+  #dust(
+    at: THREE.Vector3,
+    count: number,
+    size: number,
+    { vx, vz } = { vx: 0, vz: 0 },
+    share = 0,
+  ): void {
     this.#smoke.burst({
       at,
       color: '#b08f68',
@@ -575,7 +628,7 @@ export class GameView implements View {
       speed: 1,
       gravity: -0.5,
       spread: 0.3,
-      drift: { x: drift, y: 0.6, z: 0 },
+      drift: { x: vx * share, y: 0.6, z: vz * share },
     });
   }
 
@@ -602,7 +655,7 @@ export class GameView implements View {
     const { figure } = there;
     figure.holder.visible = member.action !== 'dead';
     if (member.action === 'dead') return;
-    figure.update(member, truck.angle, delta, time);
+    figure.update(member, truck, delta, time);
 
     const pause = (WEAPONS[member.weapon].cooldown / TICK_RATE) * CERTAIN;
     if (last && member.cooldown > last.cooldown && time - there.firedAt > pause) {
@@ -617,13 +670,13 @@ export class GameView implements View {
 
   #fire(
     truck: Truck,
-    { weapon, aim }: Member,
+    { weapon, aim, turn }: Member,
     figure: CrewFigure,
     index: number,
     own: boolean,
   ): void {
     const muzzle = figure.muzzle();
-    const way = { x: Math.cos(aim), y: Math.sin(aim) };
+    const way = wayOf(aim, turn);
     const big = weapon === 'launcher';
     this.#sparks.burst({
       at: muzzle,
@@ -633,7 +686,7 @@ export class GameView implements View {
       life: 0.09,
       speed: 3,
       spread: 0.08,
-      drift: { x: way.x * 7, y: way.y * 7, z: 0 },
+      drift: { x: way.x * 7, y: way.y * 7, z: way.z * 7 },
     });
     this.#smoke.burst({
       at: muzzle,
@@ -643,7 +696,11 @@ export class GameView implements View {
       life: 0.7,
       speed: 0.6,
       gravity: -0.8,
-      drift: { x: way.x * 2 + truck.vx * 0.5, y: way.y * 2, z: 0 },
+      drift: {
+        x: way.x * 2 + truck.vx * 0.5,
+        y: way.y * 2,
+        z: way.z * 2 + truck.vz * 0.5,
+      },
     });
     this.#light(muzzle, big ? 60 : 34);
     this.#playAt(big ? 'launch' : weapon, muzzle, own ? 0.5 : 0.35);
@@ -652,15 +709,13 @@ export class GameView implements View {
     const { pellets, spread, range } = WEAPONS[weapon];
     const from = shoulderOf(truck, index);
     for (let i = 0; i < pellets; i++) {
-      const angle = aim + (Math.random() * 2 - 1) * spread;
-      const { distance, id } = reachOf(this.#world, from, angle, range);
+      const bend = () => (Math.random() * 2 - 1) * spread;
+      const flat = isFlat(from.x);
+      const way = wayOf(aim + bend(), flat ? 0 : turn + bend());
+      const { distance, id } = reachOf(this.#world, from, way, range);
       const alien = this.#world.get(id);
-      const z = alien?.kind === 'alien' ? alien.z : laneOf(truck);
-      const end = new THREE.Vector3(
-        from.x + Math.cos(angle) * distance,
-        from.y + Math.sin(angle) * distance,
-        z,
-      );
+      const end = new THREE.Vector3().copy(from).addScaledVector(way, distance);
+      if (flat && alien?.kind === 'alien') end.z = alien.z;
       this.#shots.trace(muzzle, end, pellets > 1 ? 0.018 : 0.032);
       if (alien?.kind === 'alien' && alien.species !== 'grey') {
         this.#sparks.burst({
@@ -673,7 +728,7 @@ export class GameView implements View {
           gravity: 9,
         });
         this.#playAt('ping', end, 0.35);
-      } else if (id === 0 && distance < range - 0.5) this.#dust(end, 2, 0.4, 0);
+      } else if (id === 0 && distance < range - 0.5) this.#dust(end, 2, 0.4);
     }
   }
 
@@ -750,15 +805,16 @@ export class GameView implements View {
     const { model } = figure;
     entry.last = alien;
     if (last.action === 'aim' && alien.cooldown > last.cooldown) figure.fired();
-    figure.update(alien, delta);
+    const shooter = this.#nearestTruck(alien.x);
+    figure.update(alien, chaseAt(alien.x) > 0.5 ? shooter : undefined, delta);
 
     const dead = alien.action === 'dead';
     if (dead && !known) {
       model.object.updateMatrixWorld(true);
       return this.#green.settle(model, deathOf(alien, id));
     }
-    const shooter = this.#nearestTruck(alien.x);
-    const way = new THREE.Vector3(alien.x - (shooter?.x ?? alien.x - 1), 0, 0.15);
+    const aside = shooter && !isFlat(alien.x) ? alien.z - shooter.z : 0;
+    const way = new THREE.Vector3(alien.x - (shooter?.x ?? alien.x - 1), 0, aside + 0.15);
     if (!dead && alien.health < last.health) {
       figure.hurt();
       this.#wound(this.#green, model, alien.part, way);
@@ -768,7 +824,7 @@ export class GameView implements View {
     if (dead && last.action !== 'dead') {
       model.object.updateMatrixWorld(true);
       if (alien.cause === 'bullet') this.#wound(this.#green, model, alien.part, way);
-      this.#green.bleed(middleOf(model), 1.6, shooter && { x: shooter.x, z: laneOf(shooter) });
+      this.#green.bleed(middleOf(model), 1.6, shooter && { x: shooter.x, z: shooter.z });
       this.#green.maim(model, deathOf(alien, id));
       this.#playAt('squeal', alien, 0.6);
       if (alien.cause === 'truck') this.#side.shake(0.18);
@@ -882,7 +938,7 @@ export class GameView implements View {
     const { object } = entry;
     entry.last = rocket;
     object.position.set(rocket.x, rocket.y, rocket.z);
-    const way = new THREE.Vector3(rocket.vx, rocket.vy, 0).normalize();
+    const way = new THREE.Vector3(rocket.vx, rocket.vy, rocket.vz).normalize();
     object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way);
     const at = object.position.clone().addScaledVector(way, -0.35);
     const count = Math.max(1, Math.round(delta * 90));
@@ -901,16 +957,18 @@ export class GameView implements View {
 
   // ---- Sound ----
 
-  #hear({ x, y, z = 0 }: Place): { volume: number; pan: number } {
+  #hear({ x, y, z }: THREE.Vector3Like): { volume: number; pan: number } {
     const { at } = this.#side;
     const distance = Math.hypot(x - at.x, y - at.y, (z - at.z) * 0.6);
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
     return {
       volume: 1 / (1 + (distance / 15) ** 2),
-      pan: Math.max(-1, Math.min(1, (x - at.x) / 18)) * 0.7,
+      pan:
+        Math.max(-1, Math.min(1, right.dot({ x: x - at.x, y: y - at.y, z: z - at.z }) / 18)) * 0.7,
     };
   }
 
-  #playAt(name: SoundName, at: Place, loudness: number): void {
+  #playAt(name: SoundName, at: THREE.Vector3Like, loudness: number): void {
     const { volume, pan } = this.#hear(at);
     this.#sounds.play(name, { volume: loudness * volume, pan });
   }

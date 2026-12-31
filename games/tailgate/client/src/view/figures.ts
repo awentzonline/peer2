@@ -9,6 +9,7 @@ import {
   SICKNESS,
   SPECIES,
   TRUCK,
+  type Truck,
 } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
 
@@ -111,14 +112,20 @@ export class CrewFigure {
     this.#pain = 1;
   }
 
-  update(member: Member, angle: number, delta: number, time: number): void {
+  /** `truck` is what they stand on. */
+  update(
+    member: Member,
+    { angle, yaw }: Pick<Truck, 'angle' | 'yaw'>,
+    delta: number,
+    time: number,
+  ): void {
     const { model } = this;
     this.holder.rotation.z = -angle * 0.8;
     // Turning round takes a moment, and nobody does it for a target right above.
     const left = member.aim > Math.PI / 2 + (this.#facing > 0 ? 0.12 : -0.12);
     const wanted = left ? -RIGHT : RIGHT;
     this.#facing += (wanted - this.#facing) * Math.min(1, delta * 14);
-    model.object.rotation.y = this.#facing;
+    model.object.rotation.y = this.#facing + yaw - member.turn;
     this.#kicked += delta;
 
     const well = member.action === 'fine';
@@ -195,12 +202,18 @@ export class GreyFigure {
     this.#pain = 1;
   }
 
-  update({ x, y, z, vx, right, action, ticks }: Alien, delta: number): void {
+  /** `facing` is whom it looks at, where that can be seen. */
+  update(
+    { x, y, z, vx, right, action, ticks }: Alien,
+    facing: THREE.Vector3Like | undefined,
+    delta: number,
+  ): void {
     const { model } = this;
     const { object } = model;
     object.position.set(x, y, z);
     const dead = action === 'dead';
-    if (!dead) this.#turn += ((right ? RIGHT : -RIGHT) - this.#turn) * Math.min(1, delta * 12);
+    const wanted = facing ? Math.atan2(facing.x - x, facing.z - z) : right ? RIGHT : -RIGHT;
+    if (!dead) this.#turn += (wanted - this.#turn) * Math.min(1, delta * 12);
     object.rotation.y = this.#turn;
     this.#zapped += delta;
     this.#gun.visible = !dead && action !== 'eat';
@@ -235,7 +248,7 @@ export class BodyFigure {
     this.#turn = id % 2 ? RIGHT * 0.8 : -RIGHT * 1.15;
   }
 
-  update({ x, y, z, vx, vy, ticks }: Body, ground: number, delta: number): void {
+  update({ x, y, z, vx, vy, ticks, cause }: Body, ground: number, delta: number): void {
     const { model } = this;
     const { object } = model;
     this.#lies ||= y <= ground + 0.03 && ticks > 4;
@@ -244,7 +257,9 @@ export class BodyFigure {
     // Head over heels, until the ground is there.
     if (this.#lies) object.rotation.z *= Math.exp(-delta * 14);
     else object.rotation.z -= (Math.sign(vx) * 3 + vy * 0.2) * delta;
-    model.pose('dead', Math.min(1, ticks / 28), 0.05);
+    // It is a long way down.
+    if (cause === 'fall' && !this.#lies) model.play('panic', 1.6);
+    else model.pose('dead', Math.min(1, ticks / 28), 0.05);
     model.update(delta);
   }
 

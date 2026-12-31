@@ -81,16 +81,18 @@ each other, such as those behind strict company or mobile networks: that takes a
 
 They landed in the wrong county. You drive; three cousins in the back shoot at what you point at.
 
-| Key              | Action                                                   |
-| ---------------- | -------------------------------------------------------- |
-| A, D (or arrows) | Drive forwards and backwards; the other one brakes       |
-| Mouse            | Tell the crew where to aim. They get there when they can |
-| Click, Space     | Open fire                                                |
-| M                | Sound off and on                                         |
-| Enter            | Chat                                                     |
+| Key          | Action                                                                             |
+| ------------ | ---------------------------------------------------------------------------------- |
+| W, S         | Drive forwards and backwards; the other one brakes                                 |
+| A, D         | Steer, with the camera behind you. The same as S and W with the camera at the side |
+| Mouse        | Tell the crew where to aim. They get there when they can                           |
+| Click, Space | Open fire                                                                          |
+| M            | Sound off and on                                                                   |
+| Enter        | Chat                                                                               |
 
 - Keep moving, and run the grey ones over. Whoever stands still gets shot to pieces.
 - The violet bolts of saucers make heads swell until they pop. The end of a wave cures it, if you hurry.
+- Half way down the road the camera swings behind the truck, and you have to steer. Mind the cliff.
 - Rough roads make people sick, and it is catching. The sick do not shoot.
 
 ## Character designer

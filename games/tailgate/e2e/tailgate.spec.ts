@@ -65,9 +65,10 @@ test('p2p: the fight goes on when the host leaves', async ({ browser }) => {
   const host = await join();
   const guest = await join();
   await expect(truck(host, 'Player 2')).toBeVisible();
-  await guest.keyboard.down('KeyD');
+  // The other key for ahead, which means the same wherever the camera is.
+  await guest.keyboard.down('KeyW');
   await expect.poll(() => placeOf(guest, 'You')).toBeGreaterThan(105);
-  await guest.keyboard.up('KeyD');
+  await guest.keyboard.up('KeyW');
 
   await host.close();
   await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 5000 });

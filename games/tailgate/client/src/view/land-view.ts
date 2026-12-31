@@ -1,31 +1,31 @@
 import { createInstances, getPart } from '@peer/engine';
 import { hash } from '@peer/net';
 import * as THREE from 'three';
-import { groundHeight, LEVEL, RAMPS, TRUCKS } from '../../../rules/index.ts';
+import {
+  atOffset,
+  CHASE,
+  CLIFF,
+  chaseAt,
+  cliffAt,
+  groundHeight,
+  heightBeside,
+  LEVEL,
+  RAMPS,
+  ROAD,
+  roadYaw,
+} from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
 
-/** The road goes from in front of the first lane to behind the last one. */
-const NEAR = LEVEL.laneWidth / 2 + 0.5;
-const FAR = -(TRUCKS - 1) * LEVEL.laneWidth - LEVEL.laneWidth / 2 - 0.5;
-const ENDS = { from: LEVEL.min - 60, to: LEVEL.max + 60 };
-const CHUNK = 82;
-export const HAZE = '#f2b57c';
+/*
+ * Everything here is placed by its offset from the first lane, as the rules do, and bends with the road.
+ */
 
-/** The rules only know the road. Beside it, the country does what it wants. */
-export function heightAt(x: number, z: number): number {
-  const road = groundHeight(x);
-  if (z > NEAR) {
-    // A ditch, so that nothing hides the trucks.
-    return road - 0.9 * Math.min(1, (z - NEAR) / 3) ** 1.5 - 0.05 * (z - NEAR);
-  }
-  if (z >= FAR) return road;
-  const away = FAR - z;
-  const hills =
-    2.6 * Math.sin(x * 0.021 + z * 0.03) + 1.6 * Math.sin(x * 0.047 - z * 0.05 + 2) + away * 0.05;
-  const t = Math.min(1, away / 26);
-  const smooth = t * t * (3 - 2 * t);
-  return road * (1 - smooth) + hills * smooth;
-}
+/** The road goes from in front of the first lane to behind the last one. */
+const NEAR = ROAD.right;
+const FAR = ROAD.left;
+const ENDS = { from: LEVEL.min - 60, to: LEVEL.max + 60 };
+const CHUNK = 85;
+export const HAZE = '#f2b57c';
 
 const SIGNS = [
   ['MEEMAW’S', 'JERKY', 'don’t ask'],
@@ -34,6 +34,7 @@ const SIGNS = [
   ['MISSING', '40 cows', 'and a Kevin'],
   ['BAIT · BEER', 'BAZOOKAS', 'open late'],
   ['HAVE YOU BEEN', 'PROBED?', 'call Big Randy'],
+  ['DEAD COUSIN’S', 'CURVE', 'brakes are for quitters'],
 ] as const;
 
 export function buildLand(assets: GameAssets): THREE.Group {
@@ -56,11 +57,14 @@ export function buildLand(assets: GameAssets): THREE.Group {
       land.add(copies);
     }
   };
-  const place = (x: number, z: number, turn = 0, size = 1, sink = 0) =>
+  const place = (x: number, offset: number, turn = 0, size = 1, sink = 0) =>
     new THREE.Matrix4()
-      .makeRotationY(turn)
+      .makeRotationY(turn - roadYaw(x))
       .scale(new THREE.Vector3(size, size, size))
-      .setPosition(x, heightAt(x, z) - sink, z);
+      .setPosition(x, heightBeside(x, offset) - sink, atOffset(x, offset));
+  /** Where nothing is but rock. */
+  const bare = (x: number) => cliffAt(x) > 0.02;
+  const nearCliff = (x: number) => x > CLIFF.from - 20 && x < CLIFF.to + 20;
   /** `count` of them somewhere between two distances behind the road. */
   const scatter = (
     name: string,
@@ -75,60 +79,108 @@ export function buildLand(assets: GameAssets): THREE.Group {
       Array.from({ length: count }, (_, i) => {
         const dice = (salt: number) => hash(seed, i, salt);
         const x = ENDS.from + dice(0) * (ENDS.to - ENDS.from);
-        return place(
-          x,
-          FAR - near - dice(1) ** 1.4 * (far - near),
-          dice(2) * 6.3,
-          size * (0.75 + dice(3) * 0.5),
-          0.05,
-        );
-      }),
+        const away = near + dice(1) ** 1.4 * (far - near);
+        // Only on top of the wall.
+        if (bare(x) && away < 7) return [];
+        return place(x, FAR - away, dice(2) * 6.3, size * (0.75 + dice(3) * 0.5), 0.05);
+      }).flat(),
       near < 12,
     );
   const every = (step: number, from = ENDS.from) =>
     Array.from({ length: Math.ceil((ENDS.to - from) / step) }, (_, i) => from + i * step);
 
-  scatter('oak', 1, 75, 9, 65);
-  scatter('pine', 2, 190, 30, 80, 1.1);
-  scatter('bush', 3, 170, 1.5, 34);
-  scatter('deadtree', 4, 22, 5, 30);
-  scatter('rock', 5, 60, 1.5, 30, 0.8);
-  scatter('grass', 6, 1500, 0.3, 14, 1.5);
-  scatter('flowers', 7, 260, 0.4, 14, 1.5);
-  scatter('hay', 8, 34, 6, 30);
+  scatter('oak', 1, 95, 9, 65);
+  scatter('pine', 2, 240, 30, 80, 1.1);
+  scatter('bush', 3, 210, 1.5, 34);
+  scatter('deadtree', 4, 28, 5, 30);
+  scatter('rock', 5, 75, 1.5, 30, 0.8);
+  scatter('grass', 6, 1900, 0.3, 14, 1.5);
+  scatter('flowers', 7, 320, 0.4, 14, 1.5);
+  scatter('hay', 8, 42, 6, 30);
   // In front of the road, low enough not to hide anything.
   const front = (name: string, seed: number, count: number, size: number) =>
     add(
       name,
       Array.from({ length: count }, (_, i) => {
         const x = ENDS.from + hash(seed, i, 0) * (ENDS.to - ENDS.from);
-        const z = NEAR + 0.3 + hash(seed, i, 1) * 5;
-        return place(x, z, hash(seed, i, 2) * 6.3, size * (0.7 + hash(seed, i, 3) * 0.6), 0.05);
+        const offset = NEAR + 0.3 + hash(seed, i, 1) * 5;
+        if (bare(x)) return [];
+        return place(
+          x,
+          offset,
+          hash(seed, i, 2) * 6.3,
+          size * (0.7 + hash(seed, i, 3) * 0.6),
+          0.05,
+        );
+      }).flat(),
+    );
+  front('grass', 9, 1130, 1.5);
+  front('flowers', 10, 150, 1.4);
+  front('rock', 11, 40, 0.35);
+
+  // Where the camera is behind the truck, there has to be something on its right.
+  const right = (
+    name: string,
+    seed: number,
+    count: number,
+    near: number,
+    far: number,
+    size: number,
+  ) =>
+    add(
+      name,
+      Array.from({ length: count }, (_, i) => {
+        const dice = (salt: number) => hash(seed, i, salt);
+        const x = CHASE.from + 45 + dice(0) * (CHASE.to - CHASE.from - 60);
+        const across =
+          cliffAt(x) > 0 ? CLIFF.edge + 135 + dice(1) * 60 : NEAR + near + dice(1) * far;
+        return place(x, across, dice(2) * 6.3, size * (0.75 + dice(3) * 0.5), 0.05);
       }),
     );
-  front('grass', 9, 900, 1.5);
-  front('flowers', 10, 120, 1.4);
-  front('rock', 11, 40, 0.35);
+  right('oak', 21, 26, 14, 70, 1);
+  right('pine', 22, 90, 20, 90, 1.1);
+  right('bush', 23, 60, 9, 60, 1);
+  right('hay', 24, 14, 12, 40, 1);
 
   add(
     'pole',
-    every(38).map((x) => place(x, FAR - 2.2, 0)),
+    every(38)
+      .filter((x) => !bare(x))
+      .map((x) => place(x, FAR - 2.2, 0)),
     true,
   );
   land.add(buildWires());
-  const fenced = (x: number) => Math.sin(x * 0.017) > -0.2;
+  const fenced = (x: number) =>
+    !nearCliff(x) && (Math.sin(x * 0.017) > -0.2 || (x > CHASE.from && x < CHASE.to));
+  // Each piece goes from one post to the next, however far that is in a bend.
+  const fence = (offset: number) => (x: number) => {
+    const post = (at: number) =>
+      new THREE.Vector3(at, heightBeside(at, offset), atOffset(at, offset));
+    const [from, to] = [post(x - 2), post(x + 2)];
+    const way = to.clone().sub(from);
+    return new THREE.Matrix4()
+      .makeRotationY(-Math.atan2(way.z, way.x))
+      .multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(way.y, Math.hypot(way.x, way.z))))
+      .scale(new THREE.Vector3(way.length() / 4, 1, 1))
+      .setPosition(from.add(to).divideScalar(2));
+  };
   add(
     'fence',
     every(4)
       .filter(fenced)
-      .map((x) => {
-        const rise = Math.atan((heightAt(x + 2, FAR - 3.4) - heightAt(x - 2, FAR - 3.4)) / 4);
-        return place(x, FAR - 3.4).multiply(new THREE.Matrix4().makeRotationZ(rise));
-      }),
+      .map(fence(FAR - 3.4)),
+    true,
+  );
+  const drivable = (x: number) => fenced(x) && chaseAt(x) > 0.9;
+  add(
+    'fence',
+    every(4)
+      .filter(drivable)
+      .map(fence(NEAR + 7.6)),
     true,
   );
   // A farm, and then another one.
-  const farms = [42, 205, 318, 432, 540, 655];
+  const farms = [42, 205, 318, 412, 655, 742, 850];
   add(
     'barn',
     farms.map((x, i) => place(x, FAR - 17, (i % 2 ? -1 : 1) * 0.3, 1, 0.3)),
@@ -144,7 +196,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
     farms.map((x, i) => place(x - 8, FAR - 7, 0.7 + i, 1)),
     true,
   );
-  const homes = [112, 250, 378, 498, 610];
+  const homes = [112, 250, 372, 690, 790];
   add(
     'trailer',
     homes.map((x, i) => place(x, FAR - 9, i % 2 ? 0.16 : -0.12, 1, 0.1)),
@@ -162,7 +214,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
   );
   add(
     'watertower',
-    [150, 400, 590].map((x) => place(x, FAR - 34, 0.4, 1.25, 0.3)),
+    [150, 385, 670, 830].map((x) => place(x, FAR - 34, 0.4, 1.25, 0.3)),
   );
   const corn = (from: number, to: number) =>
     every(2, from)
@@ -172,8 +224,8 @@ export function buildLand(assets: GameAssets): THREE.Group {
           place(x + hash(x, row, 1), FAR - 5.5 - row * 1.3, hash(x, row, 2) - 0.5),
         ),
       );
-  add('corn', [...corn(60, 98), ...corn(270, 306), ...corn(445, 486)]);
-  const boards = [78, 185, 292, 398, 520, 632];
+  add('corn', [...corn(60, 98), ...corn(270, 306), ...corn(340, 362), ...corn(700, 736)]);
+  const boards = [78, 185, 292, 640, 765, 870];
   add(
     'billboard',
     boards.map((x) => place(x, FAR - 6.5)),
@@ -182,6 +234,10 @@ export function buildLand(assets: GameAssets): THREE.Group {
   boards.forEach((x, i) => {
     land.add(buildSign(i, place(x, FAR - 6.5)));
   });
+  // The last thing that some people read: it looks at whoever drives towards it.
+  const warning = place(CLIFF.from - 12, FAR - 4.5, -Math.PI / 2 + 0.35);
+  add('billboard', [warning], true);
+  land.add(buildSign(6, warning));
   const ends = [LEVEL.min - 1.5, LEVEL.max + 1.5];
   const closed = ends.flatMap((x, i) =>
     [0, 1, 2, 3].map((lane) => place(x, -lane * LEVEL.laneWidth, i ? 0 : Math.PI)),
@@ -204,51 +260,107 @@ function buildGround(assets: GameAssets): THREE.Group {
   const field = new THREE.MeshLambertMaterial({ map: assets.field, vertexColors: true });
   const across = Array.from({ length: 9 }, (_, i) => NEAR + ((FAR - NEAR) * i) / 8);
   const behind = [0, 1, 2.5, 4.5, 7, 10, 14, 19, 25, 33, 43, 56, 72, 92].map((far) => FAR - far);
-  const before = [0, 0.8, 1.7, 3, 5, 8, 13, 20].map((near) => NEAR + near).reverse();
+  const before = [0, 0.8, 1.7, 3, 5, 8, 13, 20, 45, 90, 180].map((near) => NEAR + near).reverse();
+  // Rock needs more of them where it is steep.
+  const edge = CLIFF.edge - NEAR;
+  const canyon = [0, edge / 2, edge, edge + 0.5, edge + 1.2, edge + 2, edge + 2.8, edge + 3.6]
+    .concat([8, 13, 22, 38, 60, 84, 92, 100, 108, 116, 124, 135, 160, 220])
+    .map((near) => NEAR + near)
+    .reverse();
+  const wall = [0, 0.8, 1.4, 2, 2.8, 3.6, 4.2, 4.8, 7, 10, 15, 23, 35, 52, 72, 92].map(
+    (far) => FAR - far,
+  );
   for (let from = ENDS.from; from < ENDS.to; from += CHUNK) {
+    const steep = from + CHUNK > CLIFF.from && from < CLIFF.to;
     group.add(
-      strip(from, across, 0.5, road, (x, z) => [
+      strip(from, across, 0.5, road, (x, offset) => [
         x / 9,
-        (z + LEVEL.laneWidth / 2) / LEVEL.laneWidth,
+        (offset + LEVEL.laneWidth / 2) / LEVEL.laneWidth,
       ]),
-      strip(from, behind, 1, field, (x, z) => [x / 7, z / 7]),
-      strip(from, before, 1, field, (x, z) => [x / 7, z / 7]),
+      strip(from, steep ? wall : behind, 1, field, spotOf, road),
+      strip(from, steep ? canyon : before, 1, field, spotOf, road),
     );
   }
   return group;
 }
 
+/** Also up and down, or the texture would be stretched all over the rock. */
+const spotOf = (x: number, offset: number): [number, number] => [
+  x / 7,
+  (offset + (cliffAt(x) > 0 ? heightBeside(x, offset) - groundHeight(x) : 0)) / 7,
+];
+
+const ROCK = [new THREE.Color('#f0bf98'), new THREE.Color('#b98468'), new THREE.Color('#ffe2bd')];
+
+/** From 0 for grass to 1 for rock: where it is steep, at the bottom of the canyon, and at its edge. */
+function rockiness(x: number, offset: number): number {
+  const cliff = cliffAt(x);
+  if (cliff === 0) return 0;
+  const steep = Math.abs(heightBeside(x, offset + 0.4) - heightBeside(x, offset - 0.4)) / 0.8;
+  const canyon = offset > NEAR + 0.3 && offset < CLIFF.edge + 126 ? 1 : 0;
+  return Math.min(1, cliff * 8) * Math.max(canyon, Math.min(1, steep / 1.2));
+}
+
+/** Layers of red and yellow. */
+function rockColor(x: number, height: number): THREE.Color {
+  const layer = Math.sin(height * 0.9 + Math.sin(x * 0.09) * 1.5);
+  const [plain, dark, light] = ROCK as [THREE.Color, THREE.Color, THREE.Color];
+  return plain.clone().lerp(layer > 0 ? light : dark, Math.abs(layer));
+}
+
+/** What is rocky enough is drawn with `rock` instead. */
 function strip(
   from: number,
   rows: readonly number[],
   step: number,
   material: THREE.Material,
-  spot: (x: number, z: number) => [number, number],
+  spot: (x: number, offset: number) => [number, number],
+  rock: THREE.Material = material,
 ): THREE.Mesh {
   const columns = Math.round(CHUNK / step);
   const [places, spots, colors, index]: [number[], number[], number[], number[]] = [[], [], [], []];
   const isRoad = step < 1;
-  rows.forEach((z, row) => {
+  const hardness: number[] = [];
+  /** The same as `index`, for what is made of rock. */
+  const hard: number[] = [];
+  const downwards = (rows[1] ?? 0) < (rows[0] ?? 0);
+  rows.forEach((offset, row) => {
     for (let i = 0; i <= columns; i++) {
       const x = from + i * step;
-      places.push(x, heightAt(x, z), z);
-      spots.push(...spot(x, z));
-      const worn = 0.86 + 0.1 * Math.sin(x * 0.13 + z * 0.4) + 0.07 * Math.sin(x * 0.37 - z);
+      const height = heightBeside(x, offset);
+      places.push(x, height, atOffset(x, offset));
+      spots.push(...spot(x, offset));
+      const worn =
+        0.86 + 0.1 * Math.sin(x * 0.13 + offset * 0.4) + 0.07 * Math.sin(x * 0.37 - offset);
       const ramp = isRoad && RAMPS.some((start) => x > start && x < start + 13) ? 0.88 : 1;
-      colors.push(worn * ramp, worn * ramp, worn * ramp);
+      const color = new THREE.Color().setScalar(worn * ramp);
+      const rocky = isRoad ? 0 : rockiness(x, offset);
+      hardness.push(rocky);
+      if (rocky > 0) color.lerp(rockColor(x, height), rocky);
+      colors.push(color.r, color.g, color.b);
       if (row === 0 || i === 0) continue;
       const here = row * (columns + 1) + i;
       const [left, up] = [here - 1, here - columns - 1];
-      index.push(up - 1, left, here, up - 1, here, up);
+      const corners = [here, left, up, up - 1].map((corner) => hardness[corner] ?? 0);
+      const into = corners.reduce((sum, each) => sum + each) > 2 ? hard : index;
+      into.push(
+        ...(downwards
+          ? [here, left, up - 1, up, here, up - 1]
+          : [up - 1, left, here, up - 1, here, up]),
+      );
     }
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(spots, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(rows[0] !== undefined && (rows[1] ?? 0) < rows[0] ? index.reverse() : index);
+  geometry.setIndex([...index, ...hard]);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material);
+  if (hard.length > 0) {
+    geometry.addGroup(0, index.length, 0);
+    geometry.addGroup(index.length, hard.length, 1);
+  }
+  const mesh = new THREE.Mesh(geometry, hard.length > 0 ? [material, rock] : material);
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -281,13 +393,44 @@ function buildHills(): THREE.Group {
   return group;
 }
 
+/** The same around whoever looks along the road. They stay as far from the camera. */
+export function buildHorizon(): THREE.Group {
+  const group = new THREE.Group();
+  const steps = 120;
+  [
+    { radius: 205, color: '#a58a72', high: 8, seed: 4 },
+    { radius: 240, color: '#c09a7e', high: 17, seed: 5 },
+    { radius: 275, color: '#dca585', high: 29, seed: 6 },
+  ].forEach(({ radius, color, high, seed }) => {
+    const places: number[] = [];
+    const index: number[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const angle = (i / steps - 0.5) * 3.4;
+      const on = angle * radius;
+      const wave = Math.sin(on * 0.013 + seed * 9) + 0.5 * Math.sin(on * 0.031 + seed);
+      const [x, z] = [radius * Math.cos(angle), radius * Math.sin(angle)];
+      places.push(x, -90, z, x, high * (0.6 + 0.25 * wave), z);
+      const at = i * 2;
+      if (i < steps) index.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
+    }
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+    shape.setIndex(index);
+    const paint = { color, fog: false, side: THREE.DoubleSide };
+    group.add(new THREE.Mesh(shape, new THREE.MeshBasicMaterial(paint)));
+  });
+  return group;
+}
+
 function buildWires(): THREE.LineSegments {
   const points: number[] = [];
   for (let x = ENDS.from; x + 38 < ENDS.to; x += 38) {
     for (const side of [-1, 1]) {
-      const z = FAR - 2.2 + side;
-      const [a, b] = [heightAt(x, FAR - 2.2) + 7.9, heightAt(x + 38, FAR - 2.2) + 7.9];
-      const at = (t: number) => [x + t * 38, a + (b - a) * t - 4.4 * t * (1 - t), z];
+      if (cliffAt(x) > 0.02 || cliffAt(x + 38) > 0.02) continue;
+      const end = (from: number) => heightBeside(from, FAR - 2.2) + 7.9;
+      const [a, b] = [end(x), end(x + 38)];
+      const [z, to] = [atOffset(x, FAR - 2.2 + side), atOffset(x + 38, FAR - 2.2 + side)];
+      const at = (t: number) => [x + t * 38, a + (b - a) * t - 4.4 * t * (1 - t), z + (to - z) * t];
       for (let i = 0; i < 8; i++) points.push(...at(i / 8), ...at((i + 1) / 8));
     }
   }
@@ -323,7 +466,6 @@ function buildSign(index: number, place: THREE.Matrix4): THREE.Mesh {
     new THREE.PlaneGeometry(6.4, 2.95),
     new THREE.MeshLambertMaterial({ map }),
   );
-  sign.applyMatrix4(place);
-  sign.position.add({ x: 0, y: 4, z: 0.09 });
+  sign.applyMatrix4(place.clone().multiply(new THREE.Matrix4().makeTranslation(0, 4, 0.09)));
   return sign;
 }

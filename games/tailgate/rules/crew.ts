@@ -1,8 +1,9 @@
 import type { EntityId } from '@peer/net';
 import { clamp, type Draft, towards } from './draft.ts';
 import type { Input, Member, Truck, Weapon } from './entities.ts';
-import { fireBullet } from './shots.ts';
-import { laneOf, throwOff, toWorld } from './truck.ts';
+import { isFlat } from './land.ts';
+import { fireBullet, wayOf } from './shots.ts';
+import { throwOff, toWorld } from './truck.ts';
 import {
   CREW,
   LOOKS,
@@ -30,22 +31,36 @@ export function hire(crew: readonly Member[], index: number, dice: number): Memb
   const free = ARMS.filter((arm) => others.every(({ weapon }) => weapon !== arm));
   const weapon = free[Math.floor(((dice * LOOKS) % 1) * free.length)] ?? 'rifle';
   return {
-    ...{ look, weapon, aim: 0.1, cooldown: 0, health: CREW.health },
+    ...{ look, weapon, aim: 0.1, turn: 0, cooldown: 0, health: CREW.health },
     ...{ venom: 0, action: 'fine', ticks: 0, part: 'none' },
   };
 }
 
 /** Where the gun of somebody is held. */
-export function shoulderOf(truck: Pick<Truck, 'x' | 'y' | 'angle'>, index: number) {
+export function shoulderOf(truck: Pick<Truck, 'x' | 'y' | 'z' | 'yaw' | 'angle'>, index: number) {
   const place = PLACES[index] ?? PLACES[0];
   const feet = toWorld(truck, place.x, TRUCK.bedFloor);
-  return { x: feet.x, y: feet.y + SHOULDER };
+  return { ...feet, y: feet.y + SHOULDER };
 }
 
 /** An angle such that the way from any other goes over the top, and never through the truck. */
 export function overTheTop(angle: number): number {
   const turned = angle < -Math.PI / 2 ? angle + 2 * Math.PI : angle;
   return clamp(turned, CREW.aim.min, CREW.aim.max);
+}
+
+/**
+ * How to point at something: an angle in an upright plane, and which way that plane goes. Whatever is
+ * behind is over the top, so that nobody has to turn their plane for it.
+ */
+export function pointAt(dx: number, dy: number, dz: number): { angle: number; turn: number } {
+  const around = Math.atan2(dz, dx);
+  const behind = Math.abs(around) > CREW.turn;
+  const away = Math.hypot(dx, dz);
+  return {
+    angle: Math.atan2(dy, behind ? -away : away),
+    turn: behind ? around - Math.sign(around) * Math.PI : around,
+  };
 }
 
 /** Everybody on a truck does what the driver points at, in their own way and time. */
@@ -75,36 +90,39 @@ function aimAndShoot(
   const weapon = WEAPONS[member.weapon];
   const from = shoulderOf(truck, index);
   const [dx, dy] = [truck.x + input.aimX - from.x, truck.y + input.aimY - from.y];
+  const flat = isFlat(truck.x);
+  const dz = flat ? 0 : truck.z + input.aimZ - from.z;
+  const away = Math.hypot(dx, dz);
   // A rocket falls on its way.
-  const drop =
-    member.weapon === 'launcher' ? (ROCKET.gravity * Math.abs(dx)) / (2 * ROCKET.speed ** 2) : 0;
+  const drop = member.weapon === 'launcher' ? (ROCKET.gravity * away) / (2 * ROCKET.speed ** 2) : 0;
   const sway =
     Math.sin(draft.tick * 0.07 + index * 2.1 + id) + Math.sin(draft.tick * 0.031 + index);
-  const wanted = overTheTop(Math.atan2(dy + drop * Math.abs(dx), dx) + sway * CREW.sloppy * 0.5);
+  const { angle, turn } = pointAt(dx, dy + drop * away, dz);
+  const wanted = overTheTop(angle + sway * CREW.sloppy * 0.5);
+  member.turn = towards(member.turn, turn, weapon.turn / TICK_RATE);
   member.aim = towards(member.aim, wanted, weapon.turn / TICK_RATE);
-  if (!input.fire || member.cooldown > 0 || Math.abs(member.aim - wanted) > CREW.close) return;
+  if (!input.fire || member.cooldown > 0) return;
+  if (Math.hypot(member.aim - wanted, member.turn - turn) > CREW.close) return;
 
   // Not all at once, and never quite as fast as the time before.
   member.cooldown =
     weapon.cooldown + Math.floor(draft.random(id, 40 + index) * Math.min(6, weapon.cooldown / 2));
-  const bend = (salt: number) =>
-    member.aim + (draft.random(id, 60 + index * 10 + salt) * 2 - 1) * weapon.spread;
-  const muzzle = (angle: number) => ({
-    x: from.x + Math.cos(angle) * MUZZLE,
-    y: from.y + Math.sin(angle) * MUZZLE,
-  });
+  const spread = (salt: number) => (draft.random(id, salt) * 2 - 1) * weapon.spread;
+  const bend = (i: number) => member.aim + spread(60 + index * 10 + i);
+  const bendTurn = (i: number) => (flat ? 0 : member.turn + spread(200 + index * 10 + i));
   if (member.weapon === 'launcher') {
-    const angle = bend(0);
+    const way = wayOf(bend(0), bendTurn(0));
     draft.add({
-      ...{ kind: 'rocket', ...muzzle(angle), z: laneOf(truck), owner: id, age: 0 },
-      vx: Math.cos(angle) * ROCKET.speed + truck.vx * 0.5,
-      vy: Math.sin(angle) * ROCKET.speed,
+      ...{ kind: 'rocket', owner: id, age: 0 },
+      ...{ x: from.x + way.x * MUZZLE, y: from.y + way.y * MUZZLE, z: from.z + way.z * MUZZLE },
+      vx: way.x * ROCKET.speed + truck.vx * 0.5,
+      vy: way.y * ROCKET.speed,
+      vz: way.z * ROCKET.speed + (flat ? 0 : truck.vz * 0.5),
     });
   }
   for (let i = 0; i < weapon.pellets; i++) {
-    const angle = bend(i);
     // From the shoulder, or whoever stands right in front of it would be safe.
-    fireBullet(draft, id, from, angle, weapon, i);
+    fireBullet(draft, id, from, wayOf(bend(i), bendTurn(i)), weapon, i);
   }
 }
 
