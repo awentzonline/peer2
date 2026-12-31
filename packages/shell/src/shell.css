@@ -55,6 +55,10 @@ ol {
   background: var(--panel);
 }
 
+#lobby a {
+  color: var(--dim);
+}
+
 h1 {
   margin: 0;
   font:

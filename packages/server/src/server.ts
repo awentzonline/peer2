@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { HostedGame } from '@peer/net';
 import { CloseCode } from '@peer/rooms/signaling';
 import { type WebSocket, WebSocketServer } from 'ws';
+import { serveFiles } from './files.ts';
 import { GameRooms } from './rooms.ts';
 import { joinSignaling } from './signaling.ts';
 
@@ -12,13 +13,23 @@ const PING_MS = 20_000;
 const ROOM_PATTERN = /^[\w-]{1,64}$/;
 
 /** Starts a server for one game. Routes: /health, /ws/play?room=x and /ws/signal?room=x. */
-export async function startServer<I, E, C, H>(
+export const startServer = <I, E, C, H>(
   hosted: HostedGame<I, E, C, H>,
   options: { port: number; host: string },
+) => startArcade({ '': new GameRooms(hosted) }, options);
+
+/**
+ * Starts a server for several games. Each has routes below its own path, such as /derby/ws/play, and rooms of its
+ * own: two games can both have a room called lobby. `files` is a folder with everything else, such as their pages.
+ */
+export async function startArcade(
+  games: Readonly<Record<string, Pick<GameRooms<never, never, never, never>, 'join'>>>,
+  options: { port: number; host: string; files?: string },
 ) {
-  const rooms = new GameRooms(hosted);
   const http = createServer((request, response) => {
-    response.writeHead(request.url === '/health' ? 200 : 404).end();
+    if (request.url === '/health') response.writeHead(200).end();
+    else if (options.files) serveFiles(options.files, request, response);
+    else response.writeHead(404).end();
   });
   const sockets = new WebSocketServer({ server: http, maxPayload: 64 * 1024 });
 
@@ -41,8 +52,10 @@ export async function startServer<I, E, C, H>(
     const room = url?.searchParams.get('room') ?? '';
     if (!ROOM_PATTERN.test(room)) return socket.close(CloseCode.invalidRequest, 'invalid room');
 
-    if (url?.pathname === '/ws/play') rooms.join(room, socket);
-    else if (url?.pathname === '/ws/signal') joinSignaling(room, socket);
+    const [, path = '', kind] = /^(.*)\/ws\/(play|signal)$/.exec(url?.pathname ?? '') ?? [];
+    const rooms = Object.hasOwn(games, path) ? games[path] : undefined;
+    if (rooms && kind === 'play') rooms.join(room, socket);
+    else if (rooms && kind === 'signal') joinSignaling(`${path}/${room}`, socket);
     else socket.close(CloseCode.invalidRequest, 'unknown path');
   });
 

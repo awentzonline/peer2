@@ -9,6 +9,7 @@ Run `nvm use` first in every new shell (`. ~/.nvm/nvm.sh && nvm use`); the machi
 
 | Command                   | Purpose                                                                                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm start`               | Builds all games and serves them with the landing page on http://localhost:5170 (override with `PORT`). Does not notice changes                                                            |
 | `npm run dev`             | Client on http://localhost:5173 and server on port 8787 (override with `PORT` and `SERVER_PORT`)                                                                                           |
 | `npm run dev:derby`       | The same for the derby game; one of them at a time, or set other ports                                                                                                                     |
 | `npm run dev:trailblazer` | The same for Trailblazer                                                                                                                                                                   |
@@ -29,7 +30,7 @@ With `REDNECK=yes` in front they are the kind that Tailgate needs, with `STYLE=r
 `npm run balance -w @game/trailblazer -- <scouts> <seed>` lets computer scouts play a whole journey
 (about half a minute) and prints who survived. Run it after changing numbers in its `tuning.ts`.
 
-One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`.
+One test: `npx vitest run <file>` or `npm run test:e2e -- -g "<name>"`. The landing page: `npx playwright test -c arcade`.
 
 The e2e suites of the games run one after another. They share their ports, so a second one started at the same
 time refuses to run: together they are too slow and fail. The tests of Trailblazer also run one by one.
@@ -79,6 +80,11 @@ To use the designer for a game, give it an `assets/cast.json` (`{"generator": "h
 `make_all`, such as `people.py` of Trailblazer. The generator can also be a module of the game's own in
 `assets/lib`; `casting.py` says what it has to have. A new trait is a field with limits in the
 dataclass, and turns up in the designer by itself.
+
+`arcade` is the landing page, where people pick a game, and the server for all of them (`npm start`). `games.ts` lists the
+games by path, `client/index.html` has their posters, and a test compares both with the folders in `games`. `build.ts` builds each
+client below its path, such as `/derby/`, with a link back to the page in its lobby, and sets `VITE_SERVER_URL` to that path: `startArcade`
+in `packages/server` has separate rooms for each. The pictures in `client/src/pictures` are screenshots, 1440 by 900.
 
 `games/monsters` is Monsters vs. Mob, a side-scrolling beat-'em-up, with everything only it needs:
 
@@ -221,7 +227,7 @@ public PeerJS server. To try that, which needs the internet:
 
 A new game is a new folder in `games` with the same parts: a `Game` and its `HostedGame`, a
 `main.ts` that calls `startServer`, and a client that calls `joinRoom`. The root scripts name
-each game: add it to `typecheck`, `build` and `test:e2e`, with the same ports as the others in
+each game: add it to `typecheck`, `build` and `test:e2e`, and to `arcade` with a poster, with the same ports as the others in
 `playwright.config.ts`.
 
 `NetHost` is the central idea: the same class is the authority in the Node process

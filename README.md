@@ -11,10 +11,12 @@ networking. `packages` holds the reusable engine and networking, `games` the gam
 ```bash
 nvm install
 npm install
-npm run dev
+npm start
 ```
 
-Open http://localhost:5173 in two windows, side by side, and pick the same mode and room in both.
+Open http://localhost:5170 and pick a game. To play with somebody, or with yourself in two windows side by side, pick the
+same mode and room in both. The commands above run a single game on http://localhost:5173 instead, and show changes to
+its code at once.
 
 ## Monsters vs. Mob
 

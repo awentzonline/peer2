@@ -1,5 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { type HostedGame, NetClient, NetHost, type Transport } from '@peer/net';
 import { type Body, game, type Input } from '@peer/net/test-world';
@@ -7,7 +11,8 @@ import { CloseCode } from '@peer/rooms/signaling';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createIceServers } from './ice.ts';
-import { startServer } from './server.ts';
+import { GameRooms } from './rooms.ts';
+import { startArcade, startServer } from './server.ts';
 
 /** The server knows nothing about any real game, and neither do its tests. */
 const hosted: HostedGame<Input, Body, string, string> = {
@@ -235,6 +240,76 @@ test('bad requests are closed and do not bring the server down', async () => {
     }
   }
   expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
+});
+
+describe('several games', () => {
+  let folder: string;
+  let arcade: Awaited<ReturnType<typeof startArcade>>;
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'arcade-'));
+    await mkdir(join(folder, 'site/one'), { recursive: true });
+    await writeFile(join(folder, 'secret.txt'), 'secret');
+    await writeFile(join(folder, 'site/index.html'), 'all games');
+    await writeFile(join(folder, 'site/one/index.html'), 'game one');
+    arcade = await startArcade(
+      { '/one': new GameRooms(hosted), '/two': new GameRooms(hosted) },
+      { port: 0, host: '127.0.0.1', files: join(folder, 'site') },
+    );
+  });
+  afterAll(async () => {
+    await arcade.close();
+    await rm(folder, { recursive: true });
+  });
+
+  /** Not fetch, which tidies up a path before it asks for it. */
+  const get = async (path: string, headers = {}) => {
+    const asked = request({ port: arcade.port, host: '127.0.0.1', path, headers }).end();
+    const [response] = await once(asked, 'response');
+    return {
+      code: response.statusCode,
+      headers: response.headers,
+      body: (await response.toArray()).join(''),
+    };
+  };
+
+  test('rooms of the same name are separate', async () => {
+    const enter = (path: string, key: string) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${arcade.port}${path}/ws/signal?room=lobby`);
+      socket.on('open', () => socket.send(JSON.stringify({ t: 'join', as: 'any', key })));
+      return once(socket, 'message').then(([raw]) => ({
+        socket,
+        ...JSON.parse(raw.toString()),
+      }));
+    };
+    const first = await enter('/one', hostKey);
+    const guest = await enter('/one', guestKey);
+    const other = await enter('/two', guestKey);
+    expect([first, guest, other].map(({ hosting }) => hosting)).toEqual([true, false, true]);
+    for (const { socket } of [guest, first, other]) socket.close(CloseCode.left);
+
+    for (const path of ['/three', '', '/constructor', '/__proto__']) {
+      const socket = new WebSocket(`ws://127.0.0.1:${arcade.port}${path}/ws/play?room=lobby`);
+      expect((await once(socket, 'close'))[0]).toBe(CloseCode.invalidRequest);
+    }
+  });
+
+  test('serves the pages', async () => {
+    expect(await get('/?room=x')).toMatchObject({ code: 200, body: 'all games' });
+    const page = await get('/one/');
+    expect(page).toMatchObject({ code: 200, body: 'game one' });
+    expect(page.headers['content-type']).toContain('text/html');
+    expect((await get('/one/', { 'if-none-match': page.headers.etag })).code).toBe(304);
+    expect((await get('/one?room=x')).headers.location).toBe('/one/?room=x');
+    expect((await get('//one')).headers.location).toBe('/one/');
+  });
+
+  test('serves nothing from outside the folder', async () => {
+    const paths = ['/../secret.txt', '/%2e%2e/secret.txt', '/one/..%2f..%2fsecret.txt', '/%00'];
+    for (const path of [...paths, '/nothing', '/index.html/']) {
+      expect(await get(path), path).toMatchObject({ code: 404, body: '' });
+    }
+    expect((await get('/%')).code).toBe(400);
+  });
 });
 
 test('TURN credentials expire and never contain the secret', () => {

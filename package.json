@@ -10,6 +10,7 @@
     "games/*"
   ],
   "scripts": {
+    "start": "node arcade/build.ts && node arcade/main.ts",
     "dev": "npm run dev -w @game/monsters --",
     "dev:derby": "npm run dev -w @game/derby --",
     "dev:trailblazer": "npm run dev -w @game/trailblazer --",
@@ -23,9 +24,9 @@
     "build": "npm run build -w @game/monsters -w @game/derby -w @game/trailblazer -w @game/tailgate --",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "typecheck": "concurrently -g \"tsc -p packages/net\" \"tsc -p packages/engine\" \"tsc -p packages/rooms\" \"tsc -p packages/server\" \"tsc -p packages/shell\" \"npm run typecheck -w @peer/designer\" \"npm run typecheck -w @game/monsters\" \"npm run typecheck -w @game/derby\" \"npm run typecheck -w @game/trailblazer\" \"npm run typecheck -w @game/tailgate\"",
+    "typecheck": "concurrently -g \"tsc -p packages/net\" \"tsc -p packages/engine\" \"tsc -p packages/rooms\" \"tsc -p packages/server\" \"tsc -p packages/shell\" \"tsc -p arcade\" \"tsc -p arcade/e2e\" \"npm run typecheck -w @peer/designer\" \"npm run typecheck -w @game/monsters\" \"npm run typecheck -w @game/derby\" \"npm run typecheck -w @game/trailblazer\" \"npm run typecheck -w @game/tailgate\"",
     "test": "vitest run",
-    "test:e2e": "npm run test:e2e -w @game/monsters -w @game/derby -w @game/trailblazer -w @game/tailgate -- --pass-with-no-tests",
+    "test:e2e": "npm run test:e2e -w @game/monsters -w @game/derby -w @game/trailblazer -w @game/tailgate -- --pass-with-no-tests && playwright test -c arcade",
     "check": "concurrently -g \"npm:lint\" \"npm:typecheck\" \"npm:test\""
   },
   "devDependencies": {

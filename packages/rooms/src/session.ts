@@ -29,7 +29,10 @@ export interface Connector<Entity> {
 export interface JoinOptions<HostMessage> {
   mode: Mode;
   room: string;
-  /** WebSocket origin of the server, such as wss://example.com. Default: that of the page. */
+  /**
+   * WebSocket origin of the server, such as wss://example.com. Default: that of the page.
+   * Only a path, such as /derby, is one of several games there.
+   */
   server?: string | undefined;
   /** Introduces p2p players over a PeerJS server, such as the public one, instead of `server`. */
   peerjs?: PeerJsAddress | undefined;
@@ -51,7 +54,10 @@ export function joinRoom<Input, Entity, ClientMessage, HostMessage>(
   options: JoinOptions<HostMessage>,
 ): Session<Input, Entity, ClientMessage, HostMessage> {
   const { mode, room, peerjs, conditions } = options;
-  const server = options.server || location.origin.replace(/^http/, 'ws');
+  // A path is one of the games on the server that this page comes from.
+  const { server: at = '' } = options;
+  const own = location.origin.replace(/^http/, 'ws');
+  const server = at === '' || at.startsWith('/') ? own + at : at;
   const address: RoomAddress = { server, room };
   const connector: Connector<Entity> =
     mode === 'p2p'
