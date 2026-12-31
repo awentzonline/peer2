@@ -26,6 +26,7 @@ import {
 import { PARTY } from '../names.ts';
 import { GAITS } from './figure.ts';
 import { BEASTS as INSIDES } from './gore.ts';
+import { FISH } from './pond-view.ts';
 
 // The scripts in /assets and the game have to agree on these names.
 const crowd = (kind: string, count: number) =>
@@ -314,7 +315,7 @@ test('the props and the scenery are complete', () => {
     'mesa',
     'peak',
   ];
-  for (const name of [...plants, ...stones, 'deadfish', 'house', 'fort', 'arch']) {
+  for (const name of [...plants, ...stones, ...FISH, 'house', 'fort', 'arch']) {
     getPart(model('scenery'), name);
   }
 });

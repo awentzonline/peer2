@@ -4,6 +4,7 @@ import os
 import random
 import sys
 
+import deadfish
 import nature
 from modeling import Model, export, reset
 
@@ -129,15 +130,7 @@ def scenery():
             lily.ball((0.06, 0.035, 0.15), (reach * math.cos(a), reach * math.sin(a), 0.08 + ring * 0.03), color, turn=(0, tilt, math.degrees(a)))
     lily.ball((0.05, 0.05, 0.05), (0, 0, 0.11), "#e8b83a")
     lily.build()
-    fish = Model("deadfish")  # belly up, one eye popped
-    fish.ball((0.15, 0.46, 0.15), (0, 0, 0.0), "#7f8c86", detail=2)
-    fish.ball((0.125, 0.4, 0.1), (0, -0.01, 0.045), "#e9e4d2", detail=2)
-    fish.box((0.035, 0.17, 0.2), (0, 0.28, 0.01), "#6d7a75", turn=(0, 74, 0), bevel=0)
-    for x in (1, -1):
-        fish.box((0.12, 0.07, 0.015), (x * 0.1, -0.05, 0.04), "#94a09a", turn=(0, x * -24, 0), bevel=0)
-        fish.ball((0.055, 0.055, 0.055), (x * 0.065, -0.165, 0.02), "#f4f1e6")
-        fish.ball((0.026, 0.026, 0.026), (x * 0.09, -0.175, 0.03), "#1c1a18")
-    fish.build()
+    deadfish.everything()
     bones = Model("bones")
     for i in range(6):
         for x in (1, -1):

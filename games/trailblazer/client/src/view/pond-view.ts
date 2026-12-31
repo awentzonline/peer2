@@ -232,12 +232,17 @@ export function waterMaterial(
         `#include <color_fragment>
         // Running water has smaller waves, which glitter less.
         float runs = step( 0.01, flow );
-        vec2 drift = ( vPlace.xy - vec2( 0.0, time * flow ) ) * ( 1.0 + 0.9 * runs );
-        vec2 slower = ( vPlace.xy - vec2( 0.0, time * flow * 0.6 ) ) * ( 1.0 + 0.9 * runs );
-        float wave = texture2D( ripples, drift * 0.13 + time * vec2( 0.006, 0.011 ) ).g
-          + texture2D( ripples, slower.yx * 0.17 - time * vec2( 0.009, 0.004 ) ).g - 1.6;
+        vec2 drift = ( vPlace.xy - vec2( 0.0, time * flow ) ) * ( 1.25 + 0.65 * runs );
+        vec2 slower = ( vPlace.xy - vec2( 0.0, time * flow * 0.6 ) ) * ( 1.25 + 0.65 * runs );
+        // Two webs of light that slide over each other at an odd angle, and bend all the time.
+        vec2 swell = texture2D( ripples, slower * 0.071 + time * vec2( 0.008, -0.006 ) ).gb - 0.5;
+        vec2 bend = 0.09 * swell;
+        float web = 0.62 * texture2D( ripples, mat2( 0.82, 0.57, -0.57, 0.82 ) * drift * 0.12 + bend + time * vec2( 0.006, 0.009 ) ).r
+          + 0.38 * texture2D( ripples, mat2( -0.36, 0.93, -0.93, -0.36 ) * slower * 0.17 - bend.yx - time * vec2( 0.008, 0.003 ) ).r;
+        float wave = 1.3 * ( web - 0.33 ) + 0.4 * swell.x;
         // Scum drifts together in patches.
-        float scum = vPlace.z * smoothstep( 0.02, 0.14, texture2D( ripples, vPlace.yx * 0.045 + time * 0.0015 ).g - 0.74 );
+        vec2 foam = texture2D( ripples, vPlace.yx * 0.085 + bend + time * 0.0015 ).gb;
+        float scum = vPlace.z * smoothstep( 0.56, 0.68, foam.x + 0.25 * ( foam.y - 0.5 ) );
         diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 + 0.35 * wave ), vec3( 0.32, 0.36, 0.1 ), scum * 0.65 );
         float bubble = vPlace.z * bubbles( vPlace.xy * 1.3 );
         diffuseColor.rgb += bubble * vec3( 0.3, 0.32, 0.16 );`,
@@ -251,7 +256,7 @@ export function waterMaterial(
           float flat_ = pow( 1.0 - max( dot( normalize( vViewPosition ), up ), 0.0 ), 4.0 );
           float mirror = flat_ * ( 0.75 - 0.4 * vPlace.z ) * ( 1.0 - 0.7 * scum );
           outgoingLight = mix( outgoingLight, sky, mirror );
-          outgoingLight += sky * ( 0.22 - 0.14 * runs ) * smoothstep( 0.12, 0.36, wave ) * ( 1.0 - scum );
+          outgoingLight += sky * ( 0.22 - 0.14 * runs ) * smoothstep( 0.12, 0.75, wave ) * ( 1.0 - scum );
         #endif
         #include <opaque_fragment>`,
       );
@@ -259,8 +264,11 @@ export function waterMaterial(
   return material;
 }
 
+/** Belly up, on its side, and what others have left of one. */
+export const FISH = ['deadfish', 'deadfish_2', 'deadfish_3'] as const;
+
 export interface Growth {
-  name: 'cattail' | 'lily' | 'deadfish' | 'stone_grey';
+  name: 'cattail' | 'lily' | (typeof FISH)[number] | 'stone_grey';
   at: THREE.Matrix4;
   tone: THREE.Color;
 }
@@ -273,7 +281,7 @@ export function lifeOf(land: Land, index: number, pond: Pond): Growth[] {
   const life: Growth[] = [];
   const add = (name: Growth['name'], angle: number, away: number, scale: number, i: number) => {
     const { x, z } = shape.at(angle, away);
-    const floats = name === 'lily' || name === 'deadfish';
+    const floats = name === 'lily' || name.startsWith('deadfish');
     const y = floats ? shape.surface + 0.005 : shape.height(angle, away) - 0.04;
     const at = new THREE.Matrix4()
       .makeRotationY(dice(i, 1) * 6.3)
@@ -318,7 +326,8 @@ export function lifeOf(land: Land, index: number, pond: Pond): Growth[] {
     const fish = Math.floor(1 + dice(0, 7) * 4);
     for (let i = 0; i < fish; i++) {
       const id = 120 + i;
-      add('deadfish', dice(id, 4) * 6.3, -1.4 - dice(id, 5) * 2, 0.9 + dice(id, 6) * 0.7, id);
+      const name = FISH[(i + Math.floor(dice(0, 8) * 3)) % 3] ?? 'deadfish';
+      add(name, dice(id, 4) * 6.3, -1.4 - dice(id, 5) * 2, 0.9 + dice(id, 6) * 0.7, id);
     }
   }
   for (let i = 0; i < 9; i++) {

@@ -97,6 +97,8 @@ export class LandView {
     this.land = land;
     this.#ripples = assets.ripples.clone();
     this.#ripples.wrapS = this.#ripples.wrapT = THREE.RepeatWrapping;
+    // It has numbers for the shader, and no colours.
+    this.#ripples.colorSpace = THREE.NoColorSpace;
     this.#own.push(this.#ripples);
     this.#work = this.#buildAll(assets);
   }

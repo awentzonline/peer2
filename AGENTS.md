@@ -154,6 +154,8 @@ dataclass, and turns up in the designer by itself.
   once for whoever enters a room, which takes half a second, and a few milliseconds per frame when another
   party gathers in Missouri after a journey.
   `pond-view.ts` lays finer ground with a shore over it at each water hole, and has the material of all water.
+  Its light comes from `ripples.jpg`, which has numbers in each channel and no picture; `media.py` says which.
+  The dead `FISH` of foul ones are made in `assets/lib/deadfish.py`.
   `grass-view.ts` plants grass only around the camera, one square per frame, in the colour of the ground there.
 - Plants, rocks and mountains are made in `tools/blender/nature.py`, houses and forts in `assets/props.py`. Foliage is
   plain triangles with the normals of the whole crown, and light and dark painted into the colours: no

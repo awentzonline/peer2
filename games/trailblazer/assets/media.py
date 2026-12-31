@@ -2,7 +2,7 @@
 import numpy as np
 from media_tools import filtered, hiss, loop, noise, rng, save_image, save_sound, seconds, tone, voice
 
-# ---- Textures: the first two are multiplied with the colours that the game gives the land and water ----
+# ---- Textures: the ground is multiplied with the colours that the game gives the land ----
 
 
 def ground(size=1024):
@@ -14,12 +14,36 @@ def ground(size=1024):
     return np.repeat((0.6 + n * 0.5 + pebbles + fine * 0.3 - clods * 0.35)[..., None], 3, axis=2)
 
 
-def ripples(size=512):
-    y, x = np.mgrid[0:size, 0:size] / size * 2 * np.pi
-    bend = noise(size, 5) * 5 + noise(size, 11) * 2.5
-    wave = np.sin(y * 9 + bend + np.sin(x * 2)) * 0.5 + 0.5
-    glint = np.clip(wave - 0.8, 0, 1) * 1.6 * noise(size, 22)
-    return np.repeat((0.7 + 0.2 * noise(size, 9) + glint)[..., None], 3, axis=2)
+def ripples(size=512, rays=2048):
+    """Red: light on the ground below water, as waves bend it: many rays end up in curved lines. Green and
+    blue: two smooth patterns. All of it repeats seamlessly, for the shader of the water."""
+    own = np.random.default_rng(1852)
+    at = np.arange(rays) / rays * 2 * np.pi
+    x, y = at[None, :], at[:, None]
+    ways = [(i, j) for i in range(-6, 7) for j in range(-6, 7) if 2.4 < np.hypot(i, j) < 6.6]
+    dx = dy = 0
+    for i, j in ways:
+        # No direction is stronger than others, or it would look like cloth.
+        phase, high = own.random() * 2 * np.pi, own.normal() / np.hypot(i, j) ** 1.7
+        slope = high * np.cos(i * x + j * y + phase)
+        dx, dy = dx + i * slope, dy + j * slope
+    bend = 0.021 / np.std(dx) * size
+    column = np.arange(rays)[None, :] * size / rays + dx * bend
+    row = np.arange(rays)[:, None] * size / rays + dy * bend
+    light = np.zeros(size * size)
+    left, top = np.floor(column), np.floor(row)
+    for i in (0, 1):
+        for j in (0, 1):
+            share = np.abs(1 - i - (column - left)) * np.abs(1 - j - (row - top))
+            place = ((top + j) % size) * size + (left + i) % size
+            light += np.bincount(place.astype(int).ravel(), share.ravel(), size * size)
+    light = light.reshape(size, size) * (size / rays) ** 2
+    for axis in (0, 1):  # softer
+        light = (np.roll(light, 1, axis) + 2 * light + np.roll(light, -1, axis)) / 4
+    light = 1 - np.exp(-0.42 * light)
+    rng.random(711)  # as many as there once were here, or all sounds would change
+    smooth = [noise(size, 4, own) * 0.6 + noise(size, 9, own) * 0.4 for _ in range(2)]
+    return np.dstack([light, *smooth])
 
 
 def clouds(size=512):
