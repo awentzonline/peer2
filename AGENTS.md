@@ -109,6 +109,8 @@ in `packages/server` has separate rooms for each. The pictures in `client/src/pi
   never bends a wrist further than it can: the forearm decides, and the weapon points as closely as possible to where it should.
 - With somebody over its head, a monster throws (grab), rips off a limb (attack) or tears them apart (jump). The `arm` or `leg` is a
   weapon like any other, whose `limbOf` says whose it was: `createLimb` in `actor.ts` cuts it off that villager's model.
+- A thrown pitchfork is a spear (`SPEAR`): it kills whoever it hits, and is then `stuck` in that `victim`. The item goes where the body goes, and the
+  view hangs it on the chest (`Actor.impale`), until somebody picks it up or the body is gone. One that misses is `stuck` in the ground.
 - Villagers near a death may get sick (`DISGUST`): `vomit` is an action like the others. `actionTicks` stops at 127, so
   `KO_TICKS` has to stay below.
 - `e2e`: Playwright tests that run the same scenario against each architecture.

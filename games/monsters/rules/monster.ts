@@ -7,6 +7,7 @@ import {
   MONSTER,
   moveOf,
   SLAM,
+  SPEAR,
   STEP,
   TEAR,
   THROWN,
@@ -127,9 +128,11 @@ function letFly(draft: Draft, id: EntityId, monster: Monster): void {
     start(victim, 'thrown'); // keeps `holder`, so that the thrower sees it leave without delay
   } else if (monster.weapon !== 'none') {
     const { x, z, right, weapon, weaponUses, limbOf } = monster;
+    const { speed, lift } = weapon === 'pitchfork' ? SPEAR : TOSS;
     draft.add({
       ...{ kind: 'item', weapon, weaponUses, limbOf, right, thrower: id, age: 0 },
-      ...{ x: x + direction, y: 1.5, z, vx: direction * TOSS.speed, vy: TOSS.lift, vz: 0 },
+      ...{ x: x + direction, y: 1.5, z, vx: direction * speed, vy: lift, vz: 0 },
+      ...{ stuck: false, victim: 0 },
     });
     monster.weapon = 'none';
     monster.weaponUses = 0;

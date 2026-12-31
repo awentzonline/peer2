@@ -146,6 +146,16 @@ def add_fights(motions):
     level = forking(0.06, 10, 14)
     clip("stab", 18, [(0, level), (0.25, forking(-0.1, 2, 6)), (0.4, forking(0.36, 24, 0, 1.1, LUNGE, apart=0.7)), (0.6, forking(0.33, 22, 2, 1.1, LUNGE, apart=0.7)), (1, level)])
 
+    # Over the shoulder and away, like a spear. The left arm shows where to.
+    def hurling(back, high, up, spine, turn, feet):
+        pose = standing(ANGRY, {"move": (0, -0.1, -0.06 if back < 0 else 0.12), "hips": (0, turn * 0.5, 0), "spine": (spine, turn, 0), "head": (-spine * 0.6, -turn * 1.3, 0),
+                                "arm_R": (-120, 0, -40), "fore_R": (-70, 0, 0), "arm_L": (-80, 0, 12) if back < 0 else (20, 0, 24), "fore_L": (-12, 0, 0)}, **feet)  # fmt: skip
+        return wield(pose, "R", (-0.26, high, back), up, 4, bend=60)
+
+    aim = hurling(-0.24, 1.66, 8, -14, -34, OTHER)
+    gone = hurling(0.62, 1.5, -4, 26, 30, LUNGE)
+    clip("hurl", 18, [(0, level), (0.24, aim), (0.4, gone), (0.6, gone), (1, ready)])
+
     # How the mob comes along: for the upper half, above any legs.
     clip("fork", 30, [(i / 8, forking(0.06 + 0.03 * wave(i / 8), 10, 14 + 3 * wave(i / 8, 0.2), breath=0.012 * wave(i / 8, 0, 2))) for i in range(8)], loop=True)
 

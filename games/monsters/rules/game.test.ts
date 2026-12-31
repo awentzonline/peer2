@@ -213,8 +213,49 @@ describe('weapons', () => {
     const far = scene.villager(13, 'none', { z: 1 });
     scene.tap('grab', 20);
     expect(scene.me.weapon).toBe('none');
-    expect(scene.get<Villager>(far).health).toBeLessThan(VILLAGER.health);
-    expect(scene.run(30).all<Item>('item')).toMatchObject([{ weapon: 'pitchfork', y: 0 }]);
+    expect(scene.get<Villager>(far)).toMatchObject({ action: 'ko', cause: 'impaled' });
+  });
+
+  /** Without the club that lies there from the start. */
+  const thingsIn = (scene: Scene) =>
+    scene.all<Item>('item').filter(({ x, z }) => x !== 8 || z !== 1);
+
+  test('a thrown pitchfork stays in whoever it hits, until somebody pulls it out', () => {
+    const scene = new Scene().edit(1, { weapon: 'pitchfork', weaponUses: 5 });
+    const id = scene.villager(9);
+    const behind = scene.villager(10.5);
+    scene.tap('grab', 40);
+    const body = scene.get<Villager>(id);
+    expect(body).toMatchObject({ action: 'ko', cause: 'impaled' });
+    expect(scene.get<Villager>(behind).health).toBe(VILLAGER.health);
+    const { x, z } = body;
+    expect(thingsIn(scene)).toMatchObject([{ stuck: true, victim: id, x, y: 0, z }]);
+    expect(scene.me.score).toBe(1);
+
+    const pulled = new Scene();
+    pulled.world = scene.world;
+    pulled
+      .edit(behind, { x: 30 })
+      .edit(1, { x: x - 0.8 })
+      .tap('grab', 12);
+    expect(pulled.me.weapon).toBe('pitchfork');
+    expect(thingsIn(pulled)).toEqual([]);
+
+    // The body does not stay for ever.
+    scene.edit(behind, { x: 30 }).run(KO_TICKS + 30);
+    expect(scene.world.has(id)).toBe(false);
+    expect(thingsIn(scene)).toMatchObject([{ stuck: false, victim: 0, y: 0 }]);
+  });
+
+  test('a pitchfork that hits nobody sticks in the ground; a dropped one does not', () => {
+    const thrown = new Scene().edit(1, { weapon: 'pitchfork', weaponUses: 5 }).tap('grab', 40);
+    expect(thingsIn(thrown)).toMatchObject([{ stuck: true, victim: 0, thrower: 0, y: 0 }]);
+    const club = new Scene().edit(1, { weapon: 'club', weaponUses: 5 }).tap('grab', 40);
+    expect(thingsIn(club)).toMatchObject([{ stuck: false }]);
+    const dropped = new Scene();
+    dropped.villager(6.2, 'pitchfork', { health: 1 });
+    dropped.tap('attack', 40);
+    expect(thingsIn(dropped)).toMatchObject([{ weapon: 'pitchfork', stuck: false }]);
   });
 
   test('a torch sets villagers on fire, who run around and may burn down', () => {
@@ -276,7 +317,8 @@ describe('the end of a villager', () => {
     expect(causeOf({ action: 'smash', actionTicks: 0 }, (scene) => scene.run(12))).toBe('smash');
     for (const weapon of ['club', 'pitchfork', 'torch'] as const) {
       expect(causeOf({ weapon, weaponUses: 5 }, hit)).toBe(weapon);
-      expect(causeOf({ weapon, weaponUses: 5 }, (scene) => scene.tap('grab', 20), 10)).toBe(weapon);
+      const thrown = causeOf({ weapon, weaponUses: 5 }, (scene) => scene.tap('grab', 20), 10);
+      expect(thrown).toBe(weapon === 'pitchfork' ? 'impaled' : weapon);
     }
     expect(causeOf({}, (scene) => scene.tap('grab', 12).tap('grab', 30))).toBe('thrown');
   });

@@ -17,6 +17,11 @@ const ENDS: Record<Cause, readonly Wounds[]> = {
   slam: [SQUASHED, { off: ['leg_L', 'leg_R'], spills: ['bone', 'bone', 'gut_rope', 'chunk'] }],
   club: [HEADLESS, BURST],
   pitchfork: [],
+  // All in one piece, or the pitchfork would have nothing to stick in.
+  impaled: [
+    { off: [], spills: ['liver', 'chunk', 'chunk'] },
+    { off: [], spills: ['kidney', 'gut_rope', 'chunk'] },
+  ],
   // Well done.
   torch: [{ off: ['fore_L'], spills: ['steak', 'bone'] }],
   burn: [

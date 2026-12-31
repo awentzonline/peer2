@@ -103,6 +103,8 @@ export class Actor {
   #weapon: THREE.Object3D | undefined;
   #yaw: number;
   #backwards = false;
+  /** Throws a pitchfork, which has left its hand halfway through. */
+  #hurls = false;
   #flash = 0;
   /** After it was held by hands, it still is a bit where these were. */
   readonly #late = new THREE.Vector3();
@@ -163,6 +165,16 @@ export class Actor {
     object.position.copy(at);
   }
 
+  /** A pitchfork that went in at the front, and out at the back. */
+  impale(fork: THREE.Object3D, quiver: number): void {
+    const chest = this.model.part('spine');
+    if (fork.parent !== chest) chest.add(fork);
+    const size = chest.getWorldScale(new THREE.Vector3()).x;
+    fork.scale.setScalar(1 / size);
+    fork.position.set(0.03, 0.2 + 0.1 / size, 1 / size);
+    fork.rotation.set(-Math.PI / 2 - 0.12 + quiver, 0, 0);
+  }
+
   /** What is left disappears below the ground. False once it has. */
   sink(delta: number): boolean {
     this.#sinking += delta;
@@ -190,12 +202,13 @@ export class Actor {
     progress.before = progress.now;
     progress.now = 0;
     if (action === 'held') return model.play('held');
+    this.#hurls = action === 'throw' && (this.#hurls || fighter.weapon === 'pitchfork');
     if (action !== 'free') {
       const part = actionTicks / (moveOf(fighter)?.ticks ?? CLIP_TICKS[action] ?? 20);
       progress.now = part;
       if (progress.before > part) progress.before = 0;
       if (action === 'ko') return model.pose('dead', part, 0.08);
-      return model.pose(action, action === 'thrown' ? part % 1 : part);
+      return model.pose(this.#hurls ? 'hurl' : action, action === 'thrown' ? part % 1 : part);
     }
     if (fighter.y > 0) return model.pose('jump', 0.5 - fighter.vy / 20, 0.1);
     const speed = Math.hypot(fighter.vx, fighter.vz) / this.#size;

@@ -38,6 +38,10 @@ const DARKNESS = 0.4;
 /** After so many ticks, whoever died did so before we came. */
 const OLD_NEWS = 15;
 
+/** From the grip of a pitchfork to its points. */
+const FORK = 1.43;
+const UP = new THREE.Vector3(0, 1, 0);
+
 const isLimb = (weapon: Weapon) => weapon === 'arm' || weapon === 'leg';
 
 /**
@@ -157,6 +161,7 @@ export class GameView implements View {
     });
     for (const [id, item] of this.#items) {
       if (world.has(id)) continue;
+      this.#pullOut(world, this.#before.get(id));
       item.removeFromParent();
       this.#items.delete(id);
     }
@@ -224,7 +229,8 @@ export class GameView implements View {
     const wounds = villager ? endOf(fighter.cause, id) : comeApart(id);
     actor.charred = villager && (fighter.cause === 'burn' || fighter.cause === 'torch');
     if (fighter.actionTicks > OLD_NEWS) return gore.settle(model, wounds);
-    if (villager && fighter.cause === 'pitchfork') this.#pierce(gore, actor, fighter);
+    if (villager && (fighter.cause === 'pitchfork' || fighter.cause === 'impaled'))
+      this.#pierce(gore, actor, fighter);
     if (villager && (fighter.cause === 'armless' || fighter.cause === 'legless')) {
       // What came off does not fly away: somebody holds it.
       gore.settle(model, wounds);
@@ -284,11 +290,60 @@ export class GameView implements View {
       object = createWeapon(this.#assets, item.weapon, item.limbOf);
       this.#items.set(id, object);
       this.scene.add(object);
-      if (isNew) this.#play('clatter', item.x, 0.5);
+      if (isNew && (item.thrower === 0 || item.weapon !== 'pitchfork')) {
+        this.#play('clatter', item.x, 0.5);
+      }
+    }
+    if (item.weapon === 'pitchfork' && (item.stuck || item.thrower !== 0)) {
+      return this.#showSpear(object, item, time);
+    }
+    if (object.parent !== this.scene) {
+      this.scene.add(object);
+      object.scale.setScalar(1);
     }
     const flying = item.y > 0;
     object.position.set(item.x, item.y + 0.08, item.z);
     object.rotation.set(flying ? 0 : Math.PI / 2, 0, flying ? -time * 18 : 0.9);
+  }
+
+  /** Points first, until they are in something. */
+  #showSpear(object: THREE.Object3D, item: Item, time: number): void {
+    const { userData } = object;
+    const ahead = item.right ? 1 : -1;
+    if (!item.stuck) {
+      object.position.set(item.x - ahead * 0.3, item.y, item.z);
+      object.quaternion.setFromUnitVectors(
+        UP,
+        new THREE.Vector3(item.vx, item.vy, item.vz).normalize(),
+      );
+      userData.flew = true;
+      return;
+    }
+    if (userData.flew) {
+      userData.flew = false;
+      userData.since = time;
+      if (item.victim === 0) this.#play('slam', item.x, 0.35);
+    }
+    // The handle goes on trembling for a moment.
+    const age = time - (userData.since ?? Number.NEGATIVE_INFINITY);
+    const quiver = 0.13 * Math.exp(-age * 5) * Math.sin(age * 55);
+    const victim = this.#actors.get(item.victim);
+    if (victim) return victim.impale(object, quiver);
+    const way = new THREE.Vector3(ahead * 0.72, -0.7, -0.12).normalize();
+    object.position.set(item.x + ahead * 0.7, 0.14, item.z).addScaledVector(way, 0.3 - FORK);
+    object.quaternion.setFromUnitVectors(UP, way);
+    object.rotateX(quiver);
+  }
+
+  /** Whoever wants the pitchfork back gets some more with it. */
+  #pullOut(world: World, item: Entity | undefined): void {
+    if (item?.kind !== 'item' || item.victim === 0 || !world.has(item.victim)) return;
+    const body = this.#actors.get(item.victim);
+    if (!body) return;
+    const at = middleOf(body.model);
+    this.#red.bleed(at, 1.2);
+    this.#red.throwBits(['gut_rope', 'chunk', 'chunk'], at, 3.5, 1);
+    this.#play('squelch', at.x, 1);
   }
 
   /** Sound, sparks and shaking for whatever has just happened to a fighter. */

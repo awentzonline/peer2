@@ -60,6 +60,7 @@ const causeName = oneOf(
   'slam',
   'club',
   'pitchfork',
+  'impaled',
   'torch',
   'burn',
   'thrown',
@@ -122,6 +123,10 @@ const item = struct({
   limbOf: uint(4),
   /** The monster that threw it, while it flies; 0 once it lies still. */
   thrower: varuint,
+  /** Its points are in something: the ground, or the body of `victim`. */
+  stuck: bool,
+  /** The dead villager that it sticks in, and lies with; 0 for none. */
+  victim: varuint,
   age: uint(10),
 });
 

@@ -125,6 +125,8 @@ export function layOutWeapons(draft: Draft): void {
       right: true,
       thrower: 0,
       limbOf: 0,
+      stuck: false,
+      victim: 0,
     },
     ...{ x: 8, y: 0, z: 1, vx: 0, vy: 0, vz: 0, age: 0 },
   });

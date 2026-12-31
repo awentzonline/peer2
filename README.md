@@ -20,13 +20,13 @@ its code at once.
 
 ## Monsters vs. Mob
 
-| Key          | Action                                                                                                           |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| WASD, arrows | Walk                                                                                                             |
-| J (or Z)     | Punch: three in a row end in a smash. Swing a weapon. With a villager in hand: rip off a limb, which is a weapon |
-| K (or X)     | Pick up a weapon, or grab a villager. With full hands: throw                                                     |
-| Space (or L) | Jump; J in the air slams the ground. With a villager in hand: rip it apart                                       |
-| Enter        | Chat                                                                                                             |
+| Key          | Action                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| WASD, arrows | Walk                                                                                                               |
+| J (or Z)     | Punch: three in a row end in a smash. Swing a weapon. With a villager in hand: rip off a limb, which is a weapon   |
+| K (or X)     | Pick up a weapon, or grab a villager. With full hands: throw. A pitchfork is a spear, and stays in whoever it hits |
+| Space (or L) | Jump; J in the air slams the ground. With a villager in hand: rip it apart                                         |
+| Enter        | Chat                                                                                                               |
 
 ## Last Car Rolling
 

@@ -2,7 +2,16 @@ import type { EntityId } from '@peer/net';
 import { hurtVillager, slam } from './combat.ts';
 import { type Draft, start } from './draft.ts';
 import type { Fighter, Item } from './entities.ts';
-import { ARENA_HALF_WIDTH, GRAVITY, LEVEL, THROWN, TICK_RATE, WAVES, WEAPONS } from './tuning.ts';
+import {
+  ARENA_HALF_WIDTH,
+  GRAVITY,
+  LEVEL,
+  SPEAR,
+  THROWN,
+  TICK_RATE,
+  WAVES,
+  WEAPONS,
+} from './tuning.ts';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -102,25 +111,52 @@ const MAX_ITEM_AGE = 30 * TICK_RATE;
 
 export function moveItems(draft: Draft): void {
   for (const [id, item] of draft.items()) {
+    if (item.victim !== 0 && staysIn(draft, item)) continue;
+    const isSpear = item.weapon === 'pitchfork';
     if (item.y === 0) {
+      if (isSpear && item.thrower !== 0) item.stuck = true;
       item.vx = item.vz = 0;
       item.thrower = 0;
     }
     integrate(item);
     if (++item.age > MAX_ITEM_AGE) draft.entities.delete(id);
     if (item.thrower === 0 || item.weapon === 'none') continue;
-    for (const [, villager] of draft.villagers()) {
+    for (const [victim, villager] of draft.villagers()) {
       const near = Math.abs(villager.x - item.x) < 0.8 && Math.abs(villager.z - item.z) < 0.9;
       if (!near || item.y > villager.y + 2) continue;
       const { damage, push, cause } = WEAPONS[item.weapon];
-      const blow = {
-        ...{ damage, cause, push: Math.sign(item.vx) * push, lift: 4 },
-        ...{ by: item.thrower, ignites: item.weapon === 'torch' },
-      };
-      if (!hurtVillager(draft, villager, blow)) continue;
+      const way = Math.sign(item.vx);
+      const by = item.thrower;
+      const hit = isSpear
+        ? hurtVillager(draft, villager, {
+            ...{ damage: SPEAR.damage, cause: 'impaled', by },
+            ...{ push: way * SPEAR.push, lift: SPEAR.lift2 },
+          })
+        : hurtVillager(draft, villager, {
+            ...{ damage, cause, by, push: way * push, lift: 4 },
+            ignites: item.weapon === 'torch',
+          });
+      if (!hit) continue;
       item.vx *= -0.2;
       item.thrower = 0;
+      if (isSpear) {
+        Object.assign(item, { stuck: true, victim });
+        staysIn(draft, item);
+      }
       break;
     }
   }
+}
+
+/** Goes wherever the body goes, until that is gone or somebody pulls it out. */
+function staysIn(draft: Draft, item: Item): boolean {
+  const body = draft.villager(item.victim);
+  if (body?.action === 'ko') {
+    const { x, y, z } = body;
+    Object.assign(item, { x, y, z, vx: 0, vy: 0, vz: 0 });
+    return true;
+  }
+  // Nothing holds it up any more.
+  Object.assign(item, { victim: 0, stuck: false, y: 1 });
+  return false;
 }
