@@ -18,6 +18,7 @@ import {
 
 const COMBO = { punch1: 'punch2', punch2: 'smash' } as const;
 const REACH_TO_GRAB = 1.7;
+const ROLL_OFF = { speed: 3, lift: 2.5 };
 
 /** Turns a player's input into actions. */
 export function controlMonster(draft: Draft, id: EntityId, monster: Monster, input: Input): void {
@@ -106,6 +107,10 @@ function grabOrThrow(draft: Draft, id: EntityId, monster: Monster): void {
     monster.weapon = item[1].weapon;
     monster.weaponUses = item[1].weaponUses;
     monster.limbOf = item[1].limbOf;
+    const onTop = item[1].second ? draft.villager(item[1].victim) : undefined;
+    // Rolls off the other one, to where there is more space.
+    if (onTop)
+      Object.assign(onTop, { vy: ROLL_OFF.lift, vz: ROLL_OFF.speed * (onTop.z > 0 ? -1 : 1) });
     draft.entities.delete(item[0]);
     return start(monster, 'grab');
   }
@@ -132,7 +137,7 @@ function letFly(draft: Draft, id: EntityId, monster: Monster): void {
     draft.add({
       ...{ kind: 'item', weapon, weaponUses, limbOf, right, thrower: id, age: 0 },
       ...{ x: x + direction, y: 1.5, z, vx: direction * speed, vy: lift, vz: 0 },
-      ...{ stuck: false, victim: 0 },
+      ...{ stuck: false, victim: 0, second: 0 },
     });
     monster.weapon = 'none';
     monster.weaponUses = 0;

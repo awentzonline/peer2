@@ -121,12 +121,14 @@ const item = struct({
   weapon: weaponName,
   weaponUses: uint(4),
   limbOf: uint(4),
-  /** The monster that threw it, while it flies; 0 once it lies still. */
+  /** The monster that threw it, while it can still hit somebody; 0 after that. */
   thrower: varuint,
   /** Its points are in something: the ground, or the body of `victim`. */
   stuck: bool,
   /** The dead villager that it sticks in, and lies with; 0 for none. */
   victim: varuint,
+  /** Who stood behind the victim, and is on the same pitchfork now; 0 for none. */
+  second: varuint,
   age: uint(10),
 });
 

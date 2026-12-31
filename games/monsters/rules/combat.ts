@@ -175,7 +175,7 @@ export function dropWeapon(draft: Draft, fighter: Fighter): void {
   const { x, y, z, right, weapon, weaponUses, limbOf } = fighter;
   draft.add({
     ...{ kind: 'item', weapon, weaponUses, limbOf, right, thrower: 0, age: 0 },
-    ...{ stuck: false, victim: 0 },
+    ...{ stuck: false, victim: 0, second: 0 },
     ...{ x, y: y + 1, z, vx: -directionOf(fighter), vy: 4, vz: 0 },
   });
   fighter.weapon = 'none';

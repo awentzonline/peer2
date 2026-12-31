@@ -36,6 +36,8 @@ const HOLDS = {
   ...{ none: 'fists', pitchfork: 'fork', club: 'club', torch: 'torch', arm: 'club', leg: 'club' },
 } as const;
 const FLASH_SECONDS = 0.12;
+/** How far apart two are who are on the same pitchfork. */
+const BETWEEN = 0.3;
 /** Metres per second at the speed of the clip: see `add_monstrous` and tools/blender/motions.py. */
 const PACE = { lumber: (1.9 * 30) / 27, walk: 1.65, run: (2.6 * 30) / 18 };
 /** A body on the ground sinks away in the end. */
@@ -165,20 +167,37 @@ export class Actor {
     object.position.copy(at);
   }
 
-  /** A pitchfork that went in at the front, and out at the back. */
-  impale(fork: THREE.Object3D, quiver: number): void {
+  /**
+   * Shares a pitchfork with `second`, who is behind it, back to front: next to each other as long as they stand, and
+   * on top once they lie.
+   */
+  leanOn(second: Actor): void {
+    const front = new THREE.Vector3(0, 0, BETWEEN).applyQuaternion(
+      this.model.part('spine').getWorldQuaternion(new THREE.Quaternion()),
+    );
+    this.model.object.position.y += Math.max(0, front.y);
+    second.model.object.position.x -= front.x;
+    second.model.object.position.z -= front.z;
+  }
+
+  /** A pitchfork that went in at the front, and out at the back, and maybe through somebody else as well. */
+  impale(fork: THREE.Object3D, quiver: number, throughTwo: boolean): void {
     const chest = this.model.part('spine');
     if (fork.parent !== chest) chest.add(fork);
     const size = chest.getWorldScale(new THREE.Vector3()).x;
     fork.scale.setScalar(1 / size);
-    fork.position.set(0.03, 0.2 + 0.1 / size, 1 / size);
+    fork.position.set(0.03, 0.2 + 0.1 / size, (throughTwo ? 1 - BETWEEN : 1) / size);
     fork.rotation.set(-Math.PI / 2 - 0.12 + quiver, 0, 0);
   }
 
   /** What is left disappears below the ground. False once it has. */
   sink(delta: number): boolean {
+    const { position } = this.model.object;
+    const depth = () => 0.55 * (this.#sinking / SINKS_FOR) ** 2;
+    const before = depth();
     this.#sinking += delta;
-    this.model.object.position.y = -0.55 * (this.#sinking / SINKS_FOR) ** 2;
+    // Whoever lay on top of somebody comes down first.
+    position.y = position.y > 0 ? Math.max(0, position.y - delta) : position.y + before - depth();
     return this.#sinking < SINKS_FOR;
   }
 

@@ -138,10 +138,11 @@ export function moveItems(draft: Draft): void {
           });
       if (!hit) continue;
       item.vx *= -0.2;
-      item.thrower = 0;
       if (isSpear) {
         Object.assign(item, { stuck: true, victim });
         staysIn(draft, item);
+      } else {
+        item.thrower = 0;
       }
       break;
     }
@@ -154,9 +155,33 @@ function staysIn(draft: Draft, item: Item): boolean {
   if (body?.action === 'ko') {
     const { x, y, z } = body;
     Object.assign(item, { x, y, z, vx: 0, vy: 0, vz: 0 });
+    if (item.thrower !== 0 && item.second === 0) skewer(draft, item, body);
+    if (body.actionTicks >= SPEAR.carries) item.thrower = 0;
+    const second = draft.villager(item.second);
+    if (second) {
+      // From now on the two do everything together.
+      const { vx, vy, vz, right, actionTicks } = body;
+      Object.assign(second, { x, y, z, vx, vy, vz, right, actionTicks });
+    }
     return true;
   }
   // Nothing holds it up any more.
-  Object.assign(item, { victim: 0, stuck: false, y: 1 });
+  Object.assign(item, { victim: 0, second: 0, thrower: 0, stuck: false, y: 1 });
   return false;
+}
+
+/** The points stick out at the back of `body`, which flies on, into the closest one behind it. */
+function skewer(draft: Draft, item: Item, body: Fighter): void {
+  const way = Math.sign(body.vx);
+  const ahead = (one: Fighter) => (one.x - body.x) * way;
+  const [found] = draft
+    .villagers()
+    .filter(([id, one]) => id !== item.victim && Math.abs(one.z - body.z) < 0.9 && one.y < 2)
+    .filter(([, one]) => ahead(one) > -0.2 && ahead(one) < 0.9)
+    .sort(([a, one], [b, other]) => ahead(one) - ahead(other) || a - b);
+  if (!found) return;
+  const [id, villager] = found;
+  const { damage, push, lift2: lift } = SPEAR;
+  const blow = { damage, cause: 'impaled', push: way * push, lift, by: item.thrower } as const;
+  if (hurtVillager(draft, villager, blow)) item.second = id;
 }

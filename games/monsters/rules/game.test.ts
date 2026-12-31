@@ -223,7 +223,7 @@ describe('weapons', () => {
   test('a thrown pitchfork stays in whoever it hits, until somebody pulls it out', () => {
     const scene = new Scene().edit(1, { weapon: 'pitchfork', weaponUses: 5 });
     const id = scene.villager(9);
-    const behind = scene.villager(10.5);
+    const behind = scene.villager(13.5);
     scene.tap('grab', 40);
     const body = scene.get<Villager>(id);
     expect(body).toMatchObject({ action: 'ko', cause: 'impaled' });
@@ -245,6 +245,34 @@ describe('weapons', () => {
     scene.edit(behind, { x: 30 }).run(KO_TICKS + 30);
     expect(scene.world.has(id)).toBe(false);
     expect(thingsIn(scene)).toMatchObject([{ stuck: false, victim: 0, y: 0 }]);
+  });
+
+  test('a thrown pitchfork skewers whoever stands behind the first one, but not a third', () => {
+    const scene = new Scene().edit(1, { weapon: 'pitchfork', weaponUses: 5 });
+    // Not in the order in which they stand.
+    const [third, second, first] = [11.2, 10.2, 9].map((x) => scene.villager(x)) as [
+      ...[EntityId, EntityId, EntityId],
+    ];
+    scene.tap('grab', 40);
+    for (const id of [first, second]) {
+      expect(scene.get<Villager>(id)).toMatchObject({ action: 'ko', cause: 'impaled' });
+    }
+    expect(scene.get<Villager>(third).health).toBe(VILLAGER.health);
+    expect(scene.me.score).toBe(2);
+    const { x, z, actionTicks } = scene.get<Villager>(first);
+    expect(scene.get<Villager>(second)).toMatchObject({ x, z, actionTicks });
+    expect(thingsIn(scene)).toMatchObject([{ victim: first, second, thrower: 0, x, z }]);
+
+    const pulled = new Scene();
+    pulled.world = scene.world;
+    pulled.edit(third, { x: 30 }).edit(1, { x: x - 0.8 });
+    expect(pulled.tap('grab', 25).me.weapon).toBe('pitchfork');
+    const apart = pulled.get<Villager>(first).z - pulled.get<Villager>(second).z;
+    expect(Math.abs(apart)).toBeGreaterThan(0.5);
+
+    scene.edit(third, { x: 30 }).run(KO_TICKS);
+    expect(scene.world.has(first) || scene.world.has(second)).toBe(false);
+    expect(thingsIn(scene)).toMatchObject([{ stuck: false, victim: 0, second: 0 }]);
   });
 
   test('a pitchfork that hits nobody sticks in the ground; a dropped one does not', () => {

@@ -210,9 +210,13 @@ export class GameView implements View {
     }
   }
 
-  /** Those who are held lie in hands, wherever these are in the present pose. */
+  /** Those who are held lie in hands, wherever these are in the present pose. A pitchfork can hold two. */
   #letLie(world: World): void {
     for (const [id, entity] of world) {
+      if (entity.kind === 'item' && entity.second !== 0) {
+        const second = this.#actors.get(entity.second);
+        if (second) this.#actors.get(entity.victim)?.leanOn(second);
+      }
       if (entity.kind !== 'villager' || entity.action !== 'held') continue;
       const holder = this.#actors.get(entity.holder);
       if (holder) this.#actors.get(id)?.lieIn(holder);
@@ -328,7 +332,7 @@ export class GameView implements View {
     const age = time - (userData.since ?? Number.NEGATIVE_INFINITY);
     const quiver = 0.13 * Math.exp(-age * 5) * Math.sin(age * 55);
     const victim = this.#actors.get(item.victim);
-    if (victim) return victim.impale(object, quiver);
+    if (victim) return victim.impale(object, quiver, item.second !== 0);
     const way = new THREE.Vector3(ahead * 0.72, -0.7, -0.12).normalize();
     object.position.set(item.x + ahead * 0.7, 0.14, item.z).addScaledVector(way, 0.3 - FORK);
     object.quaternion.setFromUnitVectors(UP, way);
@@ -338,12 +342,14 @@ export class GameView implements View {
   /** Whoever wants the pitchfork back gets some more with it. */
   #pullOut(world: World, item: Entity | undefined): void {
     if (item?.kind !== 'item' || item.victim === 0 || !world.has(item.victim)) return;
-    const body = this.#actors.get(item.victim);
-    if (!body) return;
-    const at = middleOf(body.model);
-    this.#red.bleed(at, 1.2);
-    this.#red.throwBits(['gut_rope', 'chunk', 'chunk'], at, 3.5, 1);
-    this.#play('squelch', at.x, 1);
+    for (const id of [item.victim, item.second]) {
+      const body = this.#actors.get(id);
+      if (!body) continue;
+      const at = middleOf(body.model);
+      this.#red.bleed(at, 1.2);
+      this.#red.throwBits(['gut_rope', 'chunk', 'chunk'], at, 3.5, 1);
+      this.#play('squelch', at.x, 1);
+    }
   }
 
   /** Sound, sparks and shaking for whatever has just happened to a fighter. */

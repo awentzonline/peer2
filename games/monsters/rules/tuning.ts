@@ -133,6 +133,11 @@ export const TEAR = { heal: 10, lift: 3 };
 /** Whoever has to watch somebody die this close by may get sick. */
 export const DISGUST = { radius: 4.5, chance: 0.3 };
 export const TOSS = { speed: 15, lift: 2.5 };
-/** A thrown pitchfork flies like a spear. Nobody survives it, and it stays where it went in. */
-export const SPEAR = { speed: 19, lift: 2, damage: VILLAGER.health, push: 7, lift2: 3.5 };
+/**
+ * A thrown pitchfork flies like a spear. Nobody survives it, and it stays where it went in. For `carries` ticks the
+ * victim is knocked back with it, and whoever is in the way ends up on the same one.
+ */
+export const SPEAR = {
+  ...{ speed: 19, lift: 2, damage: VILLAGER.health, push: 7, lift2: 3.5, carries: 12 },
+};
 export const HOLD_HEIGHT = 1.75;
