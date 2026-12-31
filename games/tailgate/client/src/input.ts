@@ -1,16 +1,26 @@
 import { Controls } from '@peer/engine';
 import { Sideways } from './sideways.ts';
 
-type Control = 'left' | 'right' | 'up' | 'down' | 'fire' | 'mute';
+type Control = 'left' | 'right' | 'up' | 'down' | 'fire' | 'board' | 'mute';
 
 const controls = new Controls<Control>({
   keys: {
     ...{ ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' },
     ...{ ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' },
     Space: 'fire',
+    KeyE: 'board',
     KeyM: 'mute',
   },
-  padButtons: { 5: 'fire', 6: 'down', 7: 'up', 12: 'up', 13: 'down', 14: 'left', 15: 'right' },
+  padButtons: {
+    2: 'board',
+    5: 'fire',
+    6: 'down',
+    7: 'up',
+    12: 'up',
+    13: 'down',
+    14: 'left',
+    15: 'right',
+  },
 });
 
 /** The mouse, or a finger: from -1 to 1, as three.js counts, and whether it is pressed. */
@@ -38,6 +48,8 @@ export interface Intent {
   /** From left to right. */
   steer: number;
   fire: boolean;
+  /** Get into a truck, or out of it. */
+  board: boolean;
   pointer: { x: number; y: number };
   /** The key was pressed since the last time. */
   mute: boolean;
@@ -46,7 +58,7 @@ export interface Intent {
 const sideways = new Sideways();
 const within = (value: number) => Math.max(-1, Math.min(1, value));
 
-/** `behind` is whether the camera is behind the truck. */
+/** `behind` is whether the camera is behind them. */
 export function readIntent(behind: boolean): Intent {
   const { active, stick } = controls.read();
   const mute = active.has('mute') && !muteHeld;
@@ -61,6 +73,7 @@ export function readIntent(behind: boolean): Intent {
     drive: within(all.reduce((sum, { drive }) => sum + drive, pedals)),
     steer: within(all.reduce((sum, { steer }) => sum + steer, 0)),
     fire: pointer.pressed || active.has('fire'),
+    board: active.has('board'),
     pointer,
     mute,
   };

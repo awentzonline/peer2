@@ -18,7 +18,7 @@ import { COUSINS } from '../names.ts';
 import { crumple } from './crumple.ts';
 
 // The scripts in /assets and the game have to agree on these names.
-const PEOPLE = [...COUSINS.map((_, look) => `people/cousin_${look}`), 'people/driver'];
+const PEOPLE = COUSINS.map((_, look) => `people/cousin_${look}`);
 const THINGS = ['truck', 'grey', 'aliens', 'props', 'scenery', 'gore', 'slime', 'people/moves'];
 let models: Record<string, AssetTypes['model']>;
 
@@ -38,12 +38,12 @@ const model = (name: string) => {
   return found;
 };
 
-test('the cast of the designer is who can stand on a truck', () => {
+test('the cast of the designer is who can turn up', () => {
   expect(COUSINS).toHaveLength(LOOKS);
   const { folder, characters } = cast;
   expect(Object.keys(characters).map((id) => `${folder}/${id}`)).toEqual(PEOPLE);
   const names = Object.values(characters).map(({ name }) => name);
-  expect(names.slice(0, LOOKS)).toEqual([...COUSINS]);
+  expect(names).toEqual([...COUSINS]);
 });
 
 test('all clips fit everybody, greys included', () => {

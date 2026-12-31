@@ -1,4 +1,4 @@
-import { type AnimatedModel, Deformable, detach, getPart, repaint } from '@peer/engine';
+import { Deformable, detach, getPart, repaint } from '@peer/engine';
 import * as THREE from 'three';
 import {
   ENGINE,
@@ -12,7 +12,6 @@ import {
 import type { GameAssets } from '../manifest.ts';
 import { paintOf } from '../names.ts';
 import { crumple } from './crumple.ts';
-import { createPerson } from './figures.ts';
 
 type Zone = keyof Truck['dents'];
 /** What comes off when its zone is bent this much, and how it opens before: around x, y or z. */
@@ -43,7 +42,7 @@ interface Panel {
 
 /** One truck: its bodywork bends with its dents, and it loses the parts that are bent too much. */
 export class TruckModel {
-  /** At the origin of the rules, x is ahead. The crew stands in here. */
+  /** At the origin of the rules, x is ahead. People stand in here. */
   readonly object = new THREE.Group();
   /** Parts that came off in the last update, already placed in the world. */
   shed: THREE.Object3D[] = [];
@@ -51,12 +50,11 @@ export class TruckModel {
   flying = false;
 
   readonly #body = new THREE.Group();
-  readonly #slot: number;
+  readonly #paint: number;
   readonly #material: THREE.MeshLambertMaterial;
   readonly #fixed: Deformable[] = [];
   readonly #panels: Panel[] = [];
   readonly #axles: { ahead: number; hanger: THREE.Group; wheels: THREE.Object3D[] }[] = [];
-  readonly #driver: AnimatedModel;
   readonly #tail: THREE.Object3D;
   readonly #steering: THREE.Object3D;
   #shape = '';
@@ -64,8 +62,8 @@ export class TruckModel {
   #roll = 0;
   #swinging = 0;
 
-  constructor(assets: GameAssets, slot: number) {
-    this.#slot = slot;
+  constructor(assets: GameAssets, paint: number) {
+    this.#paint = paint;
     // The model looks along z, the rules along x.
     this.#body.rotation.y = Math.PI / 2;
     this.object.rotation.order = 'YZX';
@@ -77,8 +75,8 @@ export class TruckModel {
       const mesh = getPart(assets.truck, name).clone() as THREE.Mesh;
       mesh.position.set(0, 0, 0);
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.geometry = repaint(mesh.geometry, paintOf(slot));
-      if (dirty) soil(mesh.geometry, slot);
+      mesh.geometry = repaint(mesh.geometry, paintOf(paint));
+      if (dirty) soil(mesh.geometry, paint);
       mesh.material = this.#material;
       return mesh;
     };
@@ -115,11 +113,9 @@ export class TruckModel {
     this.#steering = part('steering', false);
     this.#steering.position.set(0.3, 0.42, 0.42);
     this.#steering.rotation.x = -1.1;
-    this.#driver = createPerson(assets, 'driver');
-    this.#driver.object.position.set(0.3, -0.36, -0.12);
     this.#tail = part('coontail', false);
     this.#tail.position.set(-0.86, 1.6, 0.73);
-    this.#body.add(this.#steering, this.#driver.object, this.#tail);
+    this.#body.add(this.#steering, this.#tail);
   }
 
   update(truck: Truck, delta: number, time: number): void {
@@ -138,9 +134,10 @@ export class TruckModel {
     object.rotation.x = this.#roll;
     const drives = isDriving(truck);
     // The whole thing shakes with the engine.
-    this.#body.position.y = drives
-      ? Math.sin(time * 71 + this.#slot) * (0.004 + 0.004 * Math.abs(truck.drive))
-      : 0;
+    this.#body.position.y =
+      drives && truck.owner !== 0
+        ? Math.sin(time * 71 + this.#paint) * (0.004 + 0.004 * Math.abs(truck.drive))
+        : 0;
     this.#material.color.setScalar(drives ? 1 : 0.28);
     this.shed = [];
 
@@ -148,7 +145,7 @@ export class TruckModel {
     const shape = `${front},${middle},${rear}`;
     if (shape !== this.#shape) {
       this.#shape = shape;
-      const bend = (point: THREE.Vector3) => crumple(point, truck.dents, this.#slot * 1.9);
+      const bend = (point: THREE.Vector3) => crumple(point, truck.dents, this.#paint * 1.9);
       for (const body of this.#fixed) body.deform(bend);
       for (const { body } of this.#panels) body.deform(bend);
     }
@@ -156,9 +153,6 @@ export class TruckModel {
     for (const panel of this.#panels) this.#updatePanel(panel, truck, delta, time);
     this.#updateWheels(truck, delta);
 
-    this.#driver.object.visible = drives;
-    this.#driver.play(this.flying ? 'holler' : 'drive');
-    this.#driver.update(delta);
     // The tail trails behind.
     const wanted = Math.max(-1.3, Math.min(1.3, speed * 0.075)) + truck.angle * 0.5;
     this.#swinging += ((wanted - this.#swing) * 60 - this.#swinging * 5) * Math.min(delta, 0.04);
@@ -174,7 +168,6 @@ export class TruckModel {
   dispose(): void {
     for (const body of this.#fixed) body.dispose();
     for (const { body } of this.#panels) body.dispose();
-    this.#driver.dispose();
     this.#material.dispose();
     this.object.removeFromParent();
   }

@@ -40,7 +40,7 @@ export const TRUCK = {
   bedFloor: 0.05,
   health: 100,
   /** How much of it a truck gets back when a wave is over. */
-  repair: 45,
+  repair: 8,
   inertia: 2.4,
 } as const;
 export const WHEEL = {
@@ -69,24 +69,39 @@ export const STEERING = {
   most: 1.3,
 } as const;
 /** What happens beyond the edge: how fast it tips over, and at which depth each of the crew lets go. */
-export const FALL = { push: 8, letsGo: [1, 4, 8], respawn: seconds(3) } as const;
+export const FALL = { push: 8, letsGo: 1.2 } as const;
 
-/** Where the crew stands in the bed; z is towards the camera. */
+/**
+ * Where everybody goes: x is ahead, y up from the origin of the truck, z towards the camera. The first
+ * one drives. The more there are, the less comfortable it gets.
+ */
 export const PLACES = [
-  { x: -1.15, z: 0.3 },
-  { x: -1.8, z: -0.35 },
-  { x: -2.45, z: 0.32 },
+  { x: -0.12, y: -0.36, z: -0.3 },
+  ...[
+    { x: -1.15, y: 0.05, z: 0.3 },
+    { x: -1.8, y: 0.05, z: -0.35 },
+    { x: -2.45, y: 0.05, z: 0.32 },
+    { x: -1.25, y: 0.05, z: -0.42 },
+    { x: -1.95, y: 0.05, z: 0.42 },
+    { x: -2.55, y: 0.05, z: -0.42 },
+  ],
+  // On the roof and the hood. Nobody says that this is a good idea.
+  { x: 0.5, y: 1.22, z: 0.25 },
+  { x: -0.3, y: 1.22, z: -0.2 },
+  { x: 1.7, y: 0.5, z: 0.1 },
 ] as const;
+/** From this place on they do not stand in the bed. */
+export const OUTSIDE = 7;
 /** From the floor to where a gun is held, and from there to its muzzle. */
 export const SHOULDER = 1.32;
 export const MUZZLE = 0.95;
 
-/** Different people in assets/cast.json who can stand on a truck. */
-export const LOOKS = 8;
+/** Different people in assets/cast.json. */
+export const LOOKS = 9;
 export const CREW = {
   health: 60,
-  /** Until a cousin takes the place of somebody who died in a fight. */
-  replacedAfter: seconds(12),
+  /** What they get back when a wave is over. */
+  rest: 20,
   /** Nobody shoots into the bed or through the floor. */
   aim: { min: -0.75, max: Math.PI + 0.75 },
   /** How far to the side somebody can turn, in radians, before going over the top is shorter. */
@@ -96,6 +111,53 @@ export const CREW = {
   /** A gun goes off when it points this close to where it should. */
   close: 0.14,
 };
+
+/** Everybody who follows one player. When the last one of all crowds is dead, it is over. */
+export const CROWD = {
+  start: 5,
+  /** Those who come later bring fewer. */
+  later: 3,
+  most: PLACES.length,
+  /** How fast they run, and by how much they differ. */
+  pace: 6.2,
+  uneven: 0.05,
+  /** Metres from one to the next. */
+  gap: 0.95,
+  /** How far the player can get ahead of the average of them. */
+  leash: 4.5,
+  /** From where they can get into a truck, and how fast that may be, compared to them. */
+  reach: 7,
+  hop: 7.5,
+  /** Whoever jumps off a truck that is faster gets hurt, per metre per second. */
+  safeJump: 9,
+  jumpDamage: 3,
+  /** Until a player who has lost everybody gets somebody from a friend. */
+  borrow: seconds(2.5),
+} as const;
+/** What a landing does to those on the back, by how hard it is. Those outside have less to hold on to. */
+export const BUMP = { from: 6.5, inside: 0.06, outside: 0.4, damage: 8 } as const;
+/** A truck takes everybody along when it goes, but some of them live. */
+export const WRECK = { least: 10, most: 72 } as const;
+
+/** Trailers with people in them, who have to be told that it is safe. */
+export const HIDEOUTS = [112, 250, 372, 470, 590, 690, 790] as const;
+export const HIDING = {
+  /** How close somebody has to be, for how long, and how slow. */
+  near: 6,
+  calls: seconds(1.6),
+  next: seconds(0.7),
+  slow: 2.5,
+  /** The door of the trailer, behind the road. */
+  door: ROAD.left - 6.5,
+  most: 2,
+  /** How likely there is somebody at the beginning. */
+  some: 0.4,
+  /** Greys at the door, and from how far away they are there. */
+  guards: 2,
+  notices: 34,
+} as const;
+/** Trucks stand around. When there are too few, another one turns up after a while. */
+export const PARKED = { after: seconds(16), from: 60, to: 100 } as const;
 
 export const WEAPONS = {
   rifle: { damage: 48, pellets: 1, spread: 0.012, range: 70, cooldown: 25, turn: 5 },
@@ -137,16 +199,20 @@ export const GREY = {
   crushSpeed: 4.5,
   mealTicks: 105,
   smells: 14,
+  /** Half of them come close to whoever is on foot. */
+  bite: { reach: 0.95, ticks: 12, damage: 20, cooldown: 34 },
 };
 /** Whoever is left this far behind knows a short cut, and turns up again this close, out of sight. */
 export const SHORT_CUT = { from: 46, to: 27 };
-export const SAUCER = { height: 7.5, cooldown: 62, crash: { damage: 60, radius: 4, truck: 12 } };
+export const SAUCER = {
+  height: 7.5,
+  cooldown: 62,
+  crash: { damage: 60, radius: 4, truck: 12, people: 34 },
+};
 /** Where the camera is behind the truck, everybody comes from ahead, or nobody would see them. */
 export const AHEAD = { spawn: 50, spread: 20, behind: 22, tooFar: 115, saucer: 17 };
-export const BOLT = { speed: 13, crewDamage: 26, truckDamage: 5, lives: 110 };
+export const BOLT = { speed: 13, crewDamage: 21, truckDamage: 13, lives: 110 };
 
 export const WAVE = { lull: seconds(5), first: seconds(3), lost: seconds(6), spawnEvery: 22 };
-/** A wreck is replaced after this, if anybody else is still driving. */
-export const NEW_TRUCK_AFTER = seconds(9);
 /** How long the dead lie around. */
-export const LIES_FOR = { alien: 240, body: 500 };
+export const LIES_FOR = { alien: 240, body: 500, truck: 450 };

@@ -1,17 +1,11 @@
 import { decode, encode } from '@peer/net';
 import { describe, expect, test, vi } from 'vitest';
-import type { Input } from './entities.ts';
-import { input } from './entities.ts';
-import { game } from './game.ts';
-import { atOffset, chaseAt, groundHeight, heightAt, offsetOf, roadYaw } from './land.ts';
+import { type Input, input } from './entities.ts';
+import { atOffset, chaseAt, groundHeight, heightAt, roadYaw } from './land.ts';
 import { reachOf, wayOf } from './shots.ts';
-import { createTruck } from './stage.ts';
-import { isOver, laneOf, toTruck } from './truck.ts';
-import { CHASE, CLIFF, FALL, LEVEL, TRUCK } from './tuning.ts';
-
-const _none = game.neutralInput;
-
 import { alien, fight, none, put, Scene } from './testing.ts';
+import { createTruck, isOver, laneOf, toTruck } from './truck.ts';
+import { CHASE, CLIFF, LEVEL } from './tuning.ts';
 
 // The game may be without one, but it still has to work.
 vi.mock('./tuning.ts', async (original) => ({ ...(await original<object>()), CHASE_ON: true }));
@@ -45,9 +39,10 @@ describe('a chase', () => {
   });
 
   test('nobody can steer where it is seen from the side', () => {
-    const { truck } = new Scene({ x: 90 }).run(60, { drive: 1, steer: 1, aimZ: 30 });
+    const scene = new Scene({ x: 90 }).run(60, { drive: 1, steer: 1, aimZ: 30 });
+    const { truck } = scene;
     expect(truck).toMatchObject({ z: 0, yaw: 0, vz: 0 });
-    expect(truck.crew.every(({ turn }) => turn === 0)).toBe(true);
+    expect(scene.people.every(({ turn }) => turn === 0)).toBe(true);
   });
 
   test('the road is straight wherever the camera is at the side', () => {
@@ -58,17 +53,12 @@ describe('a chase', () => {
     expect(heightAt(520, atOffset(520, CLIFF.edge - 0.1))).toBeGreaterThan(groundHeight(520) - 1);
   });
 
-  test('a cliff kills, but the fight goes on after a few seconds', () => {
-    const scene = new Scene({ ...at(500), score: 7 });
+  test('a cliff kills everybody who is on the truck', () => {
+    const scene = new Scene(at(500));
     scene.until(() => isOver(scene.truck), 150, { drive: 1, steer: 1 });
     scene.until(() => scene.truck.wrecked > 0, 120);
-    expect(scene.all('body').map(({ cause }) => cause)).toEqual(['fall', 'fall', 'fall']);
+    expect(scene.all('body').filter(({ cause }) => cause === 'fall')).toHaveLength(4);
     expect(scene.truck.y).toBeLessThan(groundHeight(scene.truck.x) - 35);
-    scene.until(() => scene.truck.wrecked === 0, FALL.respawn + 5);
-    const { x, z, health, score } = scene.truck;
-    expect(scene.stage.phase).toBe('fight');
-    expect(offsetOf(x, z)).toBeCloseTo(0, 1);
-    expect({ health, score }).toEqual({ health: TRUCK.health, score: 7 });
   });
 
   test('a wall and a fence only cost some paint', () => {
@@ -96,8 +86,8 @@ describe('a chase', () => {
 
   test('trucks do not drive through each other', () => {
     const scene = new Scene(at(500));
-    const other = createTruck(1, 500, () => 0.5);
-    put(scene, 2, { ...other, z: atOffset(500, -1) });
+    const other = createTruck({ slot: 1, paint: 1, x: 500 });
+    put(scene, 4500, { ...other, z: atOffset(500, -1) });
     scene.run(30);
     const [a, b] = scene.all('truck');
     expect(Math.hypot((a?.x ?? 0) - (b?.x ?? 0), (a?.z ?? 0) - (b?.z ?? 0))).toBeGreaterThan(1.9);

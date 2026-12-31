@@ -40,7 +40,7 @@ h1,
   font-weight: 700;
 }
 
-#players li[data-wrecked="true"] {
+#players li[data-gone="true"] {
   opacity: 0.5;
   text-decoration: line-through;
 }
@@ -67,6 +67,15 @@ h1,
   white-space: pre-line;
 }
 
+#hint {
+  position: absolute;
+  inset: 14px 230px auto;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  white-space: pre;
+}
+
 #truck {
   position: absolute;
   right: 18px;
@@ -76,7 +85,7 @@ h1,
   justify-items: end;
 }
 
-#truck > label {
+#truck > label:not([hidden]) {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -84,13 +93,17 @@ h1,
 
 #crew {
   display: grid;
-  grid-auto-flow: column;
+  grid-template-columns: repeat(5, 116px);
+  direction: rtl;
   gap: 6px;
 }
 
 #crew li {
   display: grid;
-  width: 168px;
+  overflow: hidden;
+  direction: ltr;
+  font-size: 13px;
+  white-space: nowrap;
   padding: 2px 8px;
   border-radius: 4px;
   background: #14131c80;
@@ -100,11 +113,7 @@ h1,
   color: var(--dim);
 }
 
-#crew li[data-action="dead"] {
-  opacity: 0.55;
-}
-
-#crew li:not([data-action="fine"], [data-action="dead"]) small {
+#crew li:not([data-action="fine"]) small {
   color: #c4e04a;
 }
 

@@ -15,7 +15,14 @@ export class Draft {
     this.entities = new Map();
     for (const [id, entity] of world) this.entities.set(id, copy(entity));
     const stage = this.entities.get(STAGE);
-    const fresh = { phase: 'lull', wave: 0, ticks: 0, toSpawn: 0, nextId: STAGE + 1 } as const;
+    const fresh = {
+      phase: 'lull',
+      wave: 0,
+      ticks: 0,
+      toSpawn: 0,
+      short: 0,
+      nextId: STAGE + 1,
+    } as const;
     this.stage = stage?.kind === 'stage' ? stage : { kind: 'stage', ...fresh };
     this.entities.set(STAGE, this.stage);
     this.tick = tick;
@@ -29,8 +36,10 @@ export class Draft {
     return found.sort(([a], [b]) => a - b);
   }
 
-  add(entity: Entity): void {
-    this.entities.set(this.stage.nextId++, entity);
+  add(entity: Entity): EntityId {
+    const id = this.stage.nextId++;
+    this.entities.set(id, entity);
+    return id;
   }
 
   /**
@@ -42,11 +51,8 @@ export class Draft {
   }
 }
 
-function copy(entity: Entity): Entity {
-  if (entity.kind !== 'truck') return { ...entity };
-  const crew = entity.crew.map((member) => ({ ...member }));
-  return { ...entity, dents: { ...entity.dents }, crew };
-}
+const copy = (entity: Entity): Entity =>
+  entity.kind === 'truck' ? { ...entity, dents: { ...entity.dents } } : { ...entity };
 
 /** Moves a value towards another by at most this much, and ends exactly on it. */
 export const towards = (value: number, wanted: number, most: number): number =>

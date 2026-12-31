@@ -7,14 +7,23 @@ import {
   isOver,
   offsetOf,
   roadYaw,
-  type Truck,
 } from '../../../rules/index.ts';
 
 const SIDE = { away: 20, up: 2.4, fov: 38, far: 420 };
 const BEHIND = { away: 10.5, up: 5.2, fov: 58, far: 330, ahead: 11 };
 
+/** A truck, or a bunch of people. */
+export interface Watched {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+}
+
 /**
- * Watches a truck from the side, or from behind where the road is made for that. In between it swings
+ * Watches a truck or people from the side, or from behind where the road is made for that. In between it swings
  * around the truck. It looks ahead to where the truck goes and where it aims.
  */
 export class TruckCamera {
@@ -31,7 +40,7 @@ export class TruckCamera {
   }
 
   /** `pointer` goes from -1 to 1. */
-  update(truck: Truck, pointer: { x: number; y: number }, delta: number, time: number): void {
+  update(truck: Watched, pointer: { x: number; y: number }, delta: number, time: number): void {
     const { camera } = this;
     const swung = chaseAt(truck.x);
     const over = isOver(truck);

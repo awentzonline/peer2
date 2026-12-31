@@ -1,33 +1,33 @@
 import { expect, type Page, test } from '@playwright/test';
 
-const trucks = (page: Page) => page.locator('#players li');
-const truck = (page: Page, name: string) => trucks(page).filter({ hasText: name });
+const crowds = (page: Page) => page.locator('#players li');
+const crowd = (page: Page, name: string) => crowds(page).filter({ hasText: name });
 const status = (page: Page) => page.getByRole('status');
 const newRoom = () => crypto.randomUUID();
 
 const placeOf = async (page: Page, name: string) =>
-  Number(await truck(page, name).getAttribute('data-x'));
-/** Where the first of the crew aims: 0 is ahead, and half a turn is behind. */
+  Number(await crowd(page, name).getAttribute('data-x'));
+/** Where the first of the people aims: 0 is ahead, and half a turn is behind. */
 const aimOf = async (page: Page, name: string) =>
-  Number((await truck(page, name).getAttribute('data-aim'))?.split(',')[0]);
+  Number((await crowd(page, name).getAttribute('data-aim'))?.split(',')[0]);
 const aliens = async (page: Page) =>
   Number(await page.locator('#players').getAttribute('data-alien'));
 
 for (const mode of ['server', 'p2p'] as const) {
-  test(`${mode}: two trucks drive, aim and fight`, async ({ page: one, context }) => {
+  test(`${mode}: two crowds run, aim and fight`, async ({ page: one, context }) => {
     const errors: string[] = [];
     context.on('weberror', (error) => errors.push(error.error().message));
     const room = newRoom();
     await one.goto(`/?mode=${mode}&room=${room}`);
-    await expect(truck(one, 'You')).toBeVisible();
+    await expect(crowd(one, 'You')).toBeVisible();
     // The second player has a bad connection.
     const two = await context.newPage();
     await two.goto(`/?mode=${mode}&room=${room}&lag=60&jitter=20&loss=3`);
-    await expect(truck(one, 'Player 2')).toBeVisible();
-    await expect(truck(two, 'Player 1')).toBeVisible();
-    await expect(two.locator('#crew li')).toHaveCount(3);
+    await expect(crowd(one, 'Player 2')).toBeVisible();
+    await expect(crowd(two, 'Player 1')).toBeVisible();
+    await expect(two.locator('#crew li')).toHaveCount(5);
 
-    // The crew follows the mouse, over the top to the other side.
+    // They follow the mouse, over the top to the other side.
     await two.mouse.move(300, 130);
     await expect.poll(() => aimOf(one, 'Player 2')).toBeLessThan(1.2);
     await two.mouse.move(10, 130);
@@ -49,22 +49,41 @@ for (const mode of ['server', 'p2p'] as const) {
     await two.mouse.up();
 
     await two.close();
-    await expect(truck(one, 'Player 2')).toHaveCount(0, { timeout: 3000 });
+    await expect(crowd(one, 'Player 2')).toHaveCount(0, { timeout: 3000 });
     expect(errors).toEqual([]);
   });
 }
+
+test('everybody gets into the truck, drives off, and gets out again', async ({ page }) => {
+  await page.goto(`/?mode=server&room=${newRoom()}`);
+  const own = crowd(page, 'You');
+  await expect(own).toBeVisible();
+  await page.keyboard.down('KeyD');
+  await expect(page.locator('#hint')).toContainText('Everybody in', { timeout: 20_000 });
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('KeyE', { delay: 100 });
+  await expect.poll(async () => Number(await own.getAttribute('data-riding'))).toBeGreaterThan(2);
+  await expect(page.locator('#health')).toBeVisible();
+  const before = await placeOf(page, 'You');
+  await page.keyboard.down('KeyA');
+  await expect.poll(() => placeOf(page, 'You')).toBeLessThan(before - 6);
+  await page.keyboard.up('KeyA');
+  await page.keyboard.press('KeyE', { delay: 100 });
+  await expect(own).toHaveAttribute('data-riding', '0');
+  await expect(page.locator('#health')).toBeHidden();
+});
 
 test('p2p: the fight goes on when the host leaves', async ({ browser }) => {
   const url = `/?mode=p2p&room=${newRoom()}`;
   const join = async () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(url);
-    await expect(truck(page, 'You')).toBeVisible();
+    await expect(crowd(page, 'You')).toBeVisible();
     return page;
   };
   const host = await join();
   const guest = await join();
-  await expect(truck(host, 'Player 2')).toBeVisible();
+  await expect(crowd(host, 'Player 2')).toBeVisible();
   // The other key for ahead, which means the same wherever the camera is.
   await guest.keyboard.down('KeyW');
   await expect.poll(() => placeOf(guest, 'You')).toBeGreaterThan(105);
@@ -72,7 +91,7 @@ test('p2p: the fight goes on when the host leaves', async ({ browser }) => {
 
   await host.close();
   await expect(status(guest)).toHaveText('Hosting (p2p)', { timeout: 5000 });
-  await expect(truck(guest, 'Player 1')).toHaveCount(0);
+  await expect(crowd(guest, 'Player 1')).toHaveCount(0);
   expect(await placeOf(guest, 'You')).toBeGreaterThan(100);
   await expect.poll(() => aliens(guest), { timeout: 20_000 }).toBeGreaterThan(1);
 });

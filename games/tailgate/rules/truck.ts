@@ -1,6 +1,6 @@
 import type { EntityId } from '@peer/net';
 import { clamp, type Draft, towards } from './draft.ts';
-import type { Input, Part, Truck, Zone } from './entities.ts';
+import type { Input, Truck, Zone } from './entities.ts';
 import {
   atOffset,
   boundsAt,
@@ -18,7 +18,6 @@ import {
   FALL,
   GRAVITY,
   LEVEL,
-  PLACES,
   ROAD,
   STEERING,
   TICK_RATE,
@@ -29,7 +28,7 @@ import {
 const SUBSTEPS = 4;
 
 /** How far the lane of a truck is from the first one, square to the road. */
-export const laneOf = ({ slot }: Pick<Truck, 'slot'>): number => -slot * LEVEL.laneWidth;
+export const laneOf = ({ slot }: { slot: number }): number => -slot * LEVEL.laneWidth;
 export const isDriving = ({ wrecked }: Truck): boolean => wrecked === 0;
 /** How fast it goes ahead, whichever way that is. */
 export const speedOf = ({ vx, vz, yaw }: Pick<Truck, 'vx' | 'vz' | 'yaw'>): number =>
@@ -83,18 +82,21 @@ function slopeUnder(truck: Pose, x: number, z: number): number {
   return (groundUnder(truck, x + dx, z + dz) - groundUnder(truck, x - dx, z - dz)) / 0.3;
 }
 
-/** An engine that has been hit a lot has less to give. */
-const powerOf = ({ health, dents }: Truck): number =>
-  0.65 + 0.35 * Math.min(1, health / 45) * (1 - dents.front / 250);
+/** An engine that has been hit a lot has less to give, and people are heavy. */
+const powerOf = ({ health, dents }: Truck, load: number): number =>
+  (0.65 + 0.35 * Math.min(1, health / 45) * (1 - dents.front / 250)) * (1 - 0.025 * load);
 
-/** Springs, tyres and gravity. Returns how hard it hit whatever is beside the road. */
-export function drive(truck: Truck, input: Input): number {
+/**
+ * Springs, tyres and gravity. `load` is how many are on it. Returns how hard it hit whatever is beside
+ * the road.
+ */
+export function drive(truck: Truck, input: Pick<Input, 'drive' | 'steer'>, load: number): number {
   const dt = 1 / TICK_RATE / SUBSTEPS;
   truck.drive = isDriving(truck) ? input.drive : 0;
   const free = chaseAt(truck.x);
   const wheel = isDriving(truck) ? input.steer * free + keepLane(truck) * (1 - free) : 0;
   truck.steer = towards(truck.steer, wheel, STEERING.hands / TICK_RATE);
-  for (let i = 0; i < SUBSTEPS; i++) roll(truck, dt);
+  for (let i = 0; i < SUBSTEPS; i++) roll(truck, dt, load);
   const [low, high] = [LEVEL.min + 3, LEVEL.max - 3];
   if (truck.x < low || truck.x > high) {
     truck.x = clamp(truck.x, low, high);
@@ -136,7 +138,7 @@ function stayBeside(truck: Truck): number {
   return Math.abs(across);
 }
 
-function roll(truck: Truck, dt: number): void {
+function roll(truck: Truck, dt: number, load: number): void {
   const over = isOver(truck);
   const [c, s] = [Math.cos(truck.yaw), Math.sin(truck.yaw)];
   const speed = speedOf(truck);
@@ -160,7 +162,7 @@ function roll(truck: Truck, dt: number): void {
     const stop = Math.max(0, press - WHEEL.travel) * 900;
     const push = Math.max(0, WHEEL.spring * press + stop + WHEEL.damping * sinking);
     const along = vx * tx + vy * ty;
-    const pull = traction(truck, along, dt) / 2;
+    const pull = traction(truck, along, dt, load) / 2;
     const [fx, fy] = [tx * pull - ty * push, ty * pull + tx * push];
     ahead += fx;
     ay += fy;
@@ -208,15 +210,9 @@ function roll(truck: Truck, dt: number): void {
   }
 }
 
-/** Over the edge: the crew lets go one by one, and the truck does not survive the bottom. */
-export function plunge(draft: Draft, id: EntityId, truck: Truck): void {
-  if (!isDriving(truck) || !isOver(truck)) return;
-  const depth = groundHeight(truck.x) - truck.y;
-  FALL.letsGo.forEach((deep, i) => {
-    if (depth > deep) throwOff(draft, id, truck, i, 'fall', 'none');
-  });
-  if (depth > CLIFF.drop - 2.5) wreck(draft, id, truck);
-}
+/** How far below the road it is, after going over the edge. */
+export const depthOf = (truck: Truck): number =>
+  isOver(truck) ? groundHeight(truck.x) - truck.y : 0;
 
 const RADIUS = 1.05;
 const CIRCLES = [-1.9, 0, 1.9];
@@ -254,7 +250,7 @@ export function keepApart(trucks: readonly [EntityId, Truck][]): void {
 }
 
 /** What engine and brakes do to the speed, per second. */
-function traction(truck: Truck, speed: number, dt: number): number {
+function traction(truck: Truck, speed: number, dt: number, load: number): number {
   const { drive } = truck;
   const stopping = -speed / dt;
   if (drive === 0) return clamp(stopping, -ENGINE.coast, ENGINE.coast);
@@ -263,13 +259,13 @@ function traction(truck: Truck, speed: number, dt: number): number {
   }
   const top = drive > 0 ? ENGINE.topSpeed : ENGINE.topReverse;
   const force = drive > 0 ? ENGINE.ahead : ENGINE.back;
-  return drive * force * powerOf(truck) * Math.max(0, 1 - (Math.abs(speed) / top) ** 3);
+  return drive * force * powerOf(truck, load) * Math.max(0, 1 - (Math.abs(speed) / top) ** 3);
 }
 
 const zoneAt = (ahead: number): Zone =>
   ahead > TRUCK.cab.front ? 'front' : ahead < TRUCK.cab.rear ? 'rear' : 'middle';
 
-/** Something hits the truck, `ahead` of its middle. */
+/** Something hits the truck, `ahead` of its middle. What becomes of a wreck is up to `leaveWreck`. */
 export function hurtTruck(draft: Draft, id: EntityId, ahead: number, damage: number): void {
   const truck = draft.entities.get(id);
   if (truck?.kind !== 'truck' || !isDriving(truck) || truck.immune > 0) return;
@@ -279,54 +275,19 @@ export function hurtTruck(draft: Draft, id: EntityId, ahead: number, damage: num
   if (truck.health === 0) wreck(draft, id, truck);
 }
 
-function wreck(draft: Draft, id: EntityId, truck: Truck): void {
+export function wreck(draft: Draft, id: EntityId, truck: Truck): void {
   truck.health = 0;
   truck.wrecked = 1;
   truck.vy += 7;
   truck.spin += 2 * (draft.random(id, 5) - 0.5);
-  truck.crew.forEach((_, i) => {
-    throwOff(draft, id, truck, i, 'wreck', 'none');
-  });
 }
 
-/** One of the crew is dead, and leaves the truck. */
-export function throwOff(
-  draft: Draft,
-  id: EntityId,
-  truck: Truck,
-  index: number,
-  cause: 'bolt' | 'venom' | 'wreck' | 'fall',
-  part: Part,
-): void {
-  const member = truck.crew[index];
-  const place = PLACES[index];
-  if (!member || !place || member.action === 'dead') return;
-  const at = toWorld(truck, place.x, TRUCK.bedFloor, place.z);
-  const chance = (salt: number) => draft.random(id, 50 + index * 8 + salt);
-  const force = cause === 'wreck' ? 2.2 : 1;
-  draft.add({
-    ...{ kind: 'body', look: member.look, cause, part, ticks: 0, eaten: 0 },
-    ...{ ...at, y: Math.max(at.y, groundUnder(truck, at.x, at.z)) },
-    vx: truck.vx * 0.7 + (chance(0) - 0.5) * 5 * force,
-    // Seen from the side, they stay near the road.
-    vz: isFlat(truck.x) ? 0 : truck.vz * 0.7 + (chance(2) - 0.5) * 5 * force,
-    vy: 3.5 + (2 + chance(1) * 2.5) * force,
-    sick: member.action !== 'fine',
-  });
-  Object.assign(member, { action: 'dead', ticks: 0, health: 0, part });
-}
-
-/** Where on the truck something would be, seen from the side, or nothing if it is not there. */
-export function partAt(truck: Truck, { x, y, z }: Point): 'truck' | number | undefined {
+/** Whether something would hit the bodywork there, seen from the side. */
+export function isBodywork(truck: Truck, { x, y, z }: Point): boolean {
   const at = toTruck(truck, x, y, z);
-  if (Math.abs(at.z) > (isFlat(truck.x) ? 1.7 : 1.15)) return undefined;
-  const waist = at.x < TRUCK.cab.front && at.x > TRUCK.cab.rear ? TRUCK.roof : TRUCK.waist;
-  if (at.x < TRUCK.front && at.x > TRUCK.rear && at.y > TRUCK.bottom - 0.4 && at.y < waist) {
-    return 'truck';
-  }
-  if (at.y < waist || at.y > TRUCK.bedFloor + 1.85) return undefined;
-  const index = PLACES.findIndex((place) => Math.abs(place.x - at.x) < 0.34);
-  return truck.crew[index] && truck.crew[index].action !== 'dead' ? index : undefined;
+  if (Math.abs(at.z) > (isFlat(truck.x) ? 1.7 : 1.15)) return false;
+  const top = at.x < TRUCK.cab.front && at.x > TRUCK.cab.rear ? TRUCK.roof : TRUCK.waist;
+  return at.x < TRUCK.front && at.x > TRUCK.rear && at.y > TRUCK.bottom - 0.4 && at.y < top;
 }
 
 /** Slowly, so that it can be seen, back to somewhere near its old shape. */
@@ -340,3 +301,13 @@ export function repair(truck: Truck): void {
 export const calmDown = (truck: Truck): void => {
   truck.immune = towards(truck.immune, 0, 1);
 };
+
+export function createTruck(at: { slot: number; paint: number; x: number }): Truck {
+  const { x, slot } = at;
+  return {
+    ...{ kind: 'truck', owner: 0, ...at, y: groundHeight(x) + WHEEL.radius - WHEEL.low },
+    ...{ z: atOffset(x, laneOf({ slot })), yaw: roadYaw(x), vx: 0, vy: 0, vz: 0 },
+    ...{ angle: 0, spin: 0, drive: 0, steer: 0, health: TRUCK.health, wrecked: 0, immune: 0 },
+    dents: { front: 0, middle: 0, rear: 0 },
+  };
+}

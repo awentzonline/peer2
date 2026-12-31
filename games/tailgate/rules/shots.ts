@@ -2,7 +2,8 @@ import type { EntityId } from '@peer/net';
 import { clamp, type Draft } from './draft.ts';
 import type { Alien, Part, Weapon, World } from './entities.ts';
 import { groundHeight, heightAt, isFlat } from './land.ts';
-import { hurtTruck, isDriving, partAt, throwOff, toTruck } from './truck.ts';
+import { hurtPerson, isExposed } from './people.ts';
+import { hurtTruck, isBodywork, isDriving, toTruck } from './truck.ts';
 import {
   BOLT,
   GRAVITY,
@@ -134,15 +135,23 @@ export function hurtAlien(
   if (alien.health > 0) return;
   Object.assign(alien, { action: 'dead', ticks: 0, cause, meal: 0 });
   if (cause === 'blast') alien.vy = Math.max(alien.vy, 6);
-  const truck = draft.entities.get(by);
-  if (truck?.kind === 'truck') truck.score += SPECIES[alien.species].points;
+  const crowd = draft.entities.get(by);
+  if (crowd?.kind === 'crowd') crowd.score += SPECIES[alien.species].points;
+}
+
+interface Blast {
+  radius: number;
+  damage: number;
+  /** What it does to trucks, and to people. */
+  truck?: number;
+  people?: number;
 }
 
 /** Hurts whoever is near, less so further away. `by` gets the points. */
 export function explode(
   draft: Draft,
   at: Point,
-  { radius, damage, truck: truckDamage = 0 }: { radius: number; damage: number; truck?: number },
+  { radius, damage, truck: truckDamage = 0, people = 0 }: Blast,
   by: EntityId,
 ): void {
   const flat = isFlat(at.x);
@@ -159,6 +168,16 @@ export function explode(
       alien.part = partOf(draft.random(id, 80), draft.random(id, 81));
     }
     hurtAlien(draft, alien, damage * (0.3 + 0.7 * near), 'blast', by);
+  }
+  if (people > 0) {
+    for (const [id, person] of draft.all('person')) {
+      if (!isExposed(person)) continue;
+      const aside = flat ? 0 : person.z - at.z;
+      const near = share(Math.hypot(person.x - at.x, person.y + 0.9 - at.y, aside));
+      // Whoever is on a truck can duck.
+      const damage = people * near * (person.truck === 0 ? 1 : 0.3);
+      if (near > 0) hurtPerson(draft, id, person, damage, 'blast', 'none');
+    }
   }
   if (truckDamage === 0) return;
   for (const [id, truck] of draft.all('truck')) {
@@ -206,20 +225,20 @@ const isOutside = ({ x, y, z }: Point) =>
 
 function strike(draft: Draft, bolt: Point & { venomous: boolean }): boolean {
   for (const [id, truck] of draft.all('truck')) {
-    if (!isDriving(truck)) continue;
-    const hit = partAt(truck, bolt);
-    if (hit === undefined) continue;
-    if (hit === 'truck') {
-      hurtTruck(draft, id, toTruck(truck, bolt.x, bolt.y, bolt.z).x, BOLT.truckDamage);
-      return true;
-    }
-    const member = truck.crew[hit];
-    if (!member || truck.immune > 0) return true;
-    const up = toTruck(truck, bolt.x, bolt.y, bolt.z).y;
-    member.part = partOf(up / 1.85, draft.random(id, 90 + hit));
-    member.health = Math.max(0, member.health - BOLT.crewDamage);
-    if (bolt.venomous) member.venom = Math.min(VENOM.deadly - 1, member.venom + VENOM.dose);
-    if (member.health === 0) throwOff(draft, id, truck, hit, 'bolt', member.part);
+    if (!isDriving(truck) || !isBodywork(truck, bolt)) continue;
+    // Nobody shoots at a truck that just stands there, so it does not get in the way either.
+    if (truck.owner === 0) continue;
+    hurtTruck(draft, id, toTruck(truck, bolt.x, bolt.y, bolt.z).x, BOLT.truckDamage);
+    return true;
+  }
+  const flat = isFlat(bolt.x);
+  for (const [id, person] of draft.all('person')) {
+    const up = bolt.y - person.y;
+    if (!isExposed(person) || Math.abs(person.x - bolt.x) > 0.34 || up < 0 || up > 1.85) continue;
+    if (Math.abs(person.z - bolt.z) > (flat ? 2.6 : 0.5)) continue;
+    if (bolt.venomous) person.venom = Math.min(VENOM.deadly - 1, person.venom + VENOM.dose);
+    const part = partOf(up / 1.85, draft.random(id, 90));
+    hurtPerson(draft, id, person, BOLT.crewDamage, 'bolt', part);
     return true;
   }
   return false;
@@ -249,6 +268,7 @@ export const crash = (draft: Draft, at: Point, size: number): void =>
       radius: SAUCER.crash.radius * size,
       damage: SAUCER.crash.damage * size,
       truck: SAUCER.crash.truck * size,
+      people: SAUCER.crash.people * size,
     },
     0,
   );

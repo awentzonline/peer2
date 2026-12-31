@@ -50,10 +50,9 @@ export const manifest = {
   gore: asset.model(media('gore.glb')),
   slime: asset.model(media('slime.glb')),
   moves: person('moves'),
-  driver: person('driver'),
   ...{ cousin_0: person('cousin_0'), cousin_1: person('cousin_1'), cousin_2: person('cousin_2') },
   ...{ cousin_3: person('cousin_3'), cousin_4: person('cousin_4'), cousin_5: person('cousin_5') },
-  ...{ cousin_6: person('cousin_6'), cousin_7: person('cousin_7') },
+  ...{ cousin_6: person('cousin_6'), cousin_7: person('cousin_7'), cousin_8: person('cousin_8') },
 
   dirt: asset.texture(media('dirt.jpg')),
   field: asset.texture(media('field.jpg')),

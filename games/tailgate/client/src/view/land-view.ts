@@ -9,6 +9,7 @@ import {
   chaseAt,
   cliffAt,
   groundHeight,
+  HIDEOUTS,
   heightBeside,
   LEVEL,
   RAMPS,
@@ -201,7 +202,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
     farms.map((x, i) => place(x - 8, FAR - 7, 0.7 + i, 1)),
     true,
   );
-  const homes = [112, 250, 372, ...without(470, 590), 690, 790];
+  const homes = HIDEOUTS.filter((x) => !CHASE_ON || (x !== 470 && x !== 590));
   add(
     'trailer',
     homes.map((x, i) => place(x, FAR - 9, i % 2 ? 0.16 : -0.12, 1, 0.1)),

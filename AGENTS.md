@@ -162,27 +162,35 @@ dataclass, and turns up in the designer by itself.
   transparent textures, which cost pixels. `SCENERY` in `land-view.ts` says how many of each a region has.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
-`games/tailgate` is Tailgate, for up to four pickup trucks with a crew of three each, against aliens. It is a side-scroller.
+`games/tailgate` is Tailgate, a side-scroller for up to four players, against aliens. Each leads a crowd of people, on foot or in a
+pickup truck. It is over when the last of all crowds is dead.
 There is also a chase, which is switched off for now (`CHASE_ON` in `tuning.ts`): in a part of the road (`CHASE`) the camera
 swings behind the truck, which can be steered there. `chase.test.ts` tests it with the switch on. Whoever turns it on
 also has to add W, S and steering to the help in `index.html` and to the README.
 
 - `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, every truck keeps to a lane of its own
-  (`laneOf`), and z does not count for bullets. `truck.ts` drives (springs, ramps, dents) and throws people off, `crew.ts` is what the NPCs do: aim roughly where
-  the driver points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
-  `stage.ts` the waves. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
+  (`laneOf`), and z does not count for bullets. `truck.ts` drives (springs, ramps, dents). `people.ts` is what the NPCs do: run
+  along, hop on, fall off, aim roughly where the player points, get sick, swell from venom. `shots.ts` has bullets, rockets and bolts, `aliens.ts` greys and saucers,
+  `stage.ts` the waves and the parked trucks. Numbers are in `tuning.ts`; the shape of the truck there has to match `assets/truck.py`, and a test compares them.
+- A player's own entity is the `crowd` (`crowd.ts`): the place where its people should be, or that of their truck. Each `person` is an
+  entity with an `owner`, and so is each `truck`, whose `owner` is 0 while it is parked. All three are predicted (`isPredicted`), so
+  the view must not take an id for the same thing in the next frame without looking at its `kind`. Whoever has nobody left gets
+  somebody from a friend, and people whose player has left join others.
+- People wait in the trailers of `HIDEOUTS` (`hideouts.ts`), which the view also builds there, until a crowd stops in front. The dead stay dead.
+- `npm run balance -w @game/tailgate -- <games> <minutes>` lets a computer play (15 seconds for 8 games) and prints how long it lasted, who
+  died of what, and how much of it was in a truck. Run it after changing numbers in `tuning.ts`.
 - `land.ts` is the country. `chaseAt(x)` says how much of a chase there is, and everything depends on it: steering, the camera,
   and by `isFlat` whether z counts. As it only needs the x of a truck, players can be in different parts at once. The road
   bends (`roadAt`), but always goes on along x; whatever is beside it has an `offset`, square to the road, for
   `heightBeside` and `atOffset`. It has to be straight, at z = 0, wherever `chaseAt` is below 1; a test checks that.
-- `CLIFF` is a part of the chase with rock on the left and a canyon on the right. Whoever `isOver` the edge dies, and gets another
-  truck on the road after `FALL.respawn`, also when nobody else drives. In a chase aliens come from ahead (`AHEAD`).
+- `CLIFF` is a part of the chase with rock on the left and a canyon on the right. Everybody in a truck that
+  `isOver` the edge dies. In a chase aliens come from ahead (`AHEAD`).
 - W and S drive everywhere. A and D drive seen from the side and steer seen from behind; `sideways.ts` lets a key that is
   held while the camera swings keep its meaning.
-- The input has the point that the mouse is at, relative to the truck, so a late one still fits. The view
+- The input has the point that the mouse is at, relative to the crowd, so a late one still fits. The view
   finds it (`#aimAt`), and moves it to an alien that is close to the mouse on the screen.
 - Bullets are never sent: the view sees a `cooldown` jump up, and asks the rules (`reachOf`) how far one went.
-- Everybody hired brings a random gun, never two the same on one truck. A new one needs an entry in `WEAPONS`, a name in
+- Everybody brings a gun, as different from those of the others as possible (`recruit`). A new one needs an entry in `WEAPONS`, a name in
   `entities.ts`, a model and a sound of that name, and its `MUZZLES` and `CLIPS` in `figures.ts`.
 - People are caricatures with the redneck traits of `human.py` (mullet, plaid, camouflage, trucker hat, overalls), which any
   game can use; `Human.countrified` makes one of anybody. Who is who is in `assets/cast.json`; a test compares it with

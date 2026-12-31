@@ -27,11 +27,12 @@
     </form>
 
     <div id="hud" hidden>
-      <ol id="players" aria-label="Trucks"></ol>
+      <ol id="players" aria-label="Players"></ol>
       <p id="wave"></p>
       <p id="banner" aria-live="polite"></p>
+      <p id="hint" aria-live="polite"></p>
       <div id="truck">
-        <ol id="crew" aria-label="Crew"></ol>
+        <ol id="crew" aria-label="Your people"></ol>
         <label>Truck <meter id="health" min="0" max="100" low="25" high="55" optimum="100"></meter></label>
       </div>
       <div id="talk">
@@ -41,7 +42,8 @@
         </form>
       </div>
       <p id="help">
-        <kbd>A</kbd> <kbd>D</kbd> drive <kbd>Mouse</kbd> aim <kbd>Click</kbd> open fire
+        <kbd>A</kbd> <kbd>D</kbd> run or drive <kbd>Mouse</kbd> aim <kbd>Click</kbd> open fire
+        <kbd>E</kbd> in or out of a truck
         <kbd>M</kbd> no sound
       </p>
       <p id="network"><span id="status" role="status"></span> <span id="stats"></span></p>

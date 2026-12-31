@@ -11,6 +11,7 @@
     "build": "vite build client",
     "assets": "../../tools/blender/build.sh .",
     "typecheck": "concurrently -g \"tsc -p rules\" \"tsc -p server\" \"tsc -p client\" \"tsc -p e2e\"",
+    "balance": "node server/balance.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

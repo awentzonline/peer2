@@ -6,7 +6,7 @@ networking. `packages` holds the reusable engine and networking, `games` the gam
 - **Monsters vs. Mob**, a co-op beat-'em-up for one to four players: `npm run dev`
 - **Last Car Rolling**, a demolition derby for one to eight: `npm run dev:derby`
 - **Trailblazer**, a co-op trek along the Oregon Trail for one to six: `npm run dev:trailblazer`
-- **Tailgate**, guys in pickup trucks against aliens, for one to four (a prototype): `npm run dev:tailgate`
+- **Tailgate**, armed cousins and their pickup trucks against aliens, for one to four (a prototype): `npm run dev:tailgate`
 
 ```bash
 nvm install
@@ -79,19 +79,24 @@ each other, such as those behind strict company or mobile networks: that takes a
 
 ## Tailgate
 
-They landed in the wrong county. You drive; three cousins in the back shoot at what you point at.
+They landed in the wrong county. You lead a bunch of armed cousins, on foot or in a pickup truck, who shoot at what you point
+at. The dead stay dead, and when the last one is gone, so is the county.
 
-| Key          | Action                                                   |
-| ------------ | -------------------------------------------------------- |
-| A, D         | Drive backwards and forwards; the other one brakes       |
-| Mouse        | Tell the crew where to aim. They get there when they can |
-| Click, Space | Open fire                                                |
-| M            | Sound off and on                                         |
-| Enter        | Chat                                                     |
+| Key          | Action                                             |
+| ------------ | -------------------------------------------------- |
+| A, D         | Run or drive; in a truck the other one brakes      |
+| Mouse        | Where they aim. They get there when they can       |
+| Click, Space | Open fire                                          |
+| E            | Everybody into the truck, or out of it             |
+| M            | Sound off and on                                   |
+| Enter        | Chat                                               |
 
-- Keep moving, and run the grey ones over. Whoever stands still gets shot to pieces.
+- Where a bed sheet says HELP, somebody is hiding. Stop in front of the trailer until they are out: up to ten can follow you.
+- A truck is fast, and flattens the grey ones, but it does not last. Whoever crawls out of the wreck runs until there is another.
+- Do not jump off at full speed, and do not expect those on the hood to stay there.
 - The violet bolts of saucers make heads swell until they pop. The end of a wave cures it, if you hurry.
 - Rough roads make people sick, and it is catching. The sick do not shoot.
+- With friends, everybody leads their own bunch. Whoever has nobody left gets somebody from a friend.
 
 ## Character designer
 

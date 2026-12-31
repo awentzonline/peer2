@@ -1,16 +1,37 @@
 import { advance } from '@peer/net';
 import { describe, expect, test } from 'vitest';
-import { hire, overTheTop } from './crew.ts';
-import type { Alien, Member, Weapon, World } from './entities.ts';
+import type { Alien, Person, Weapon, World } from './entities.ts';
 import { game } from './game.ts';
-import { groundHeight, RAMPS } from './land.ts';
+import { groundHeight, heightAt, RAMPS } from './land.ts';
+import { overTheTop, recruit } from './people.ts';
 import { reachOf, wayOf } from './shots.ts';
-import { toWorld } from './truck.ts';
-import { GREY, LEVEL, SPECIES, TRUCK, VENOM, WAVE, WEAPONS } from './tuning.ts';
-
-const _none = game.neutralInput;
-
-import { alien, bodyAt, boltAt, fight, none, put, Scene } from './testing.ts';
+import {
+  alien,
+  bodyAt,
+  boltAt,
+  CREW_ID,
+  fight,
+  hideoutAt,
+  none,
+  put,
+  RIDE,
+  Scene,
+} from './testing.ts';
+import { createTruck, toWorld } from './truck.ts';
+import {
+  CREW,
+  CROWD,
+  GREY,
+  HIDEOUTS,
+  LEVEL,
+  LOOKS,
+  PARKED,
+  SPECIES,
+  TRUCK,
+  VENOM,
+  WAVE,
+  WEAPONS,
+} from './tuning.ts';
 
 describe('driving', () => {
   test('stands still, drives forward, brakes and reverses', () => {
@@ -42,23 +63,23 @@ describe('driving', () => {
   });
 });
 
-describe('the crew', () => {
-  test('brings all kinds of guns, but never two of a kind', () => {
+describe('the people', () => {
+  test('bring all kinds of guns, and nobody has a double while that is possible', () => {
     const seen = new Set<string>();
     for (let i = 0; i < 100; i++) {
-      const crew: Member[] = [];
-      for (let place = 0; place < 3; place++)
-        crew.push(hire(crew, place, ((i * 7 + place) % 97) / 97));
-      expect(new Set(crew.map(({ weapon }) => weapon)).size).toBe(3);
-      for (const { weapon } of crew) seen.add(weapon);
+      const all: ReturnType<typeof recruit>[] = [];
+      for (let place = 0; place < CROWD.most; place++)
+        all.push(recruit(all, ((i * 7 + place) % 97) / 97));
+      expect(new Set(all.slice(0, 5).map(({ weapon }) => weapon)).size).toBe(5);
+      expect(new Set(all.slice(0, LOOKS).map(({ look }) => look)).size).toBe(LOOKS);
+      for (const { weapon } of all) seen.add(weapon);
     }
     expect([...seen].sort()).toEqual(Object.keys(WEAPONS).sort());
   });
 
-  test.each(Object.keys(WEAPONS) as Weapon[])('kills a grey with only a %s', (weapon) => {
+  test.each(Object.keys(WEAPONS) as Weapon[])('kill a grey with only a %s', (weapon) => {
     const scene = new Scene({ x: 90 }, alien({ x: 99, health: 60 }));
-    const crew = scene.truck.crew.map((member) => ({ ...member, weapon }));
-    put(scene, 1, { ...scene.truck, crew });
+    for (let i = 0; i < 4; i++) put(scene, CREW_ID + i, { ...(scene.person(i) as Person), weapon });
     const aimAt = () => ({
       aimX: (scene.alien()?.x ?? 0) - scene.truck.x,
       aimY: (scene.alien()?.y ?? 0) + 0.8 - scene.truck.y,
@@ -69,7 +90,7 @@ describe('the crew', () => {
     expect(scene.alien()?.action).toBe('dead');
   });
 
-  test('turns over the top, and never aims through the truck', () => {
+  test('turn over the top, and never aim through the truck', () => {
     for (let i = -20; i <= 20; i++) {
       const aim = overTheTop((i * Math.PI) / 20);
       expect(aim).toBeGreaterThan(-0.8);
@@ -78,19 +99,30 @@ describe('the crew', () => {
     expect(overTheTop(-3)).toBeGreaterThan(3);
   });
 
-  test('kills a grey that the driver points at', () => {
-    const scene = new Scene({ x: 90 }, alien({ x: 104 }));
+  test.each([{ x: 90 }, 4])('kill a grey that the player points at, in a truck or not', (where) => {
+    const scene = new Scene(where, alien({ x: 104 }));
     scene.until(() => scene.alien()?.action === 'dead', 200, { aimX: 14, aimY: 0, fire: true });
     expect(scene.alien()?.part).not.toBe('none');
-    expect(scene.truck.score).toBe(1);
+    expect(scene.crowd.score).toBe(1);
   });
 
-  test('holds its fire until told', () => {
+  test('hold their fire until told', () => {
     const scene = new Scene({ x: 90 }, alien({ x: 104 })).run(90, { aimX: 14, aimY: 0 });
     expect(scene.alien()?.health).toBe(SPECIES.grey.health);
   });
 
-  test('brings a saucer down, which burns up on the ground', () => {
+  test('only shoot while driving when there is nobody else', () => {
+    const scene = new Scene({ x: 90 }).run(60, { fire: true });
+    expect(scene.person(0)?.cooldown).toBe(0);
+    expect(scene.person(1)?.cooldown).toBeGreaterThan(0);
+    const alone = new Scene({ x: 90 });
+    alone.world = new Map([...alone.world].filter(([id]) => id <= CREW_ID || id > CREW_ID + 9));
+    let shots = 0;
+    for (let i = 0; i < 60; i++) if (alone.run(1, { fire: true }).person(0)?.cooldown) shots++;
+    expect(shots).toBeGreaterThan(0);
+  });
+
+  test('bring a saucer down, which burns up on the ground', () => {
     const saucer = alien({ species: 'saucer', x: 100, y: groundHeight(100) + 8 });
     const scene = new Scene({ x: 90 }, saucer);
     for (let i = 0; i < 600 && scene.alien(); i++) {
@@ -99,16 +131,100 @@ describe('the crew', () => {
       scene.run(1, { aimX: target.x - x, aimY: target.y - y, fire: true });
     }
     expect(scene.alien()).toBeUndefined();
-    expect(scene.truck.score).toBe(3);
+    expect(scene.crowd.score).toBe(3);
   });
 
-  test('gets sick sooner or later, and better again', () => {
+  test('get sick sooner or later, and better again', () => {
     const scene = new Scene();
     const seen = new Set<string>();
     for (let i = 0; i < 9000; i++) {
-      for (const { action } of scene.run(1).truck.crew) seen.add(action);
+      for (const { action } of scene.run(1).people) seen.add(action);
     }
     for (const action of ['cough', 'fine', 'squat', 'vomit']) expect(seen).toContain(action);
+  });
+});
+
+describe('a crowd', () => {
+  test('runs where the player goes, and stays together', () => {
+    const scene = new Scene(8).run(150, { drive: 1 });
+    expect(scene.crowd.x).toBeGreaterThan(110);
+    for (const { x, y, z } of scene.people) {
+      // Somebody may have had to stop for a moment.
+      expect(Math.abs(x - scene.crowd.x)).toBeLessThan(18);
+      expect(y).toBeCloseTo(heightAt(x, z), 1);
+    }
+    const spots = scene.run(90).people.map(({ x }) => x);
+    expect(Math.max(...spots) - Math.min(...spots)).toBeGreaterThan(3);
+  });
+
+  test('gets into a truck, drives it, and gets out again', () => {
+    const parked = createTruck({ slot: 2, paint: 1, x: 94 });
+    const scene = new Scene(5);
+    put(scene, RIDE, parked);
+    scene.run(1, { board: true });
+    expect(scene.truck.owner).toBe(1);
+    scene.until(() => scene.people.every(({ truck }) => truck === RIDE), 200);
+    expect(scene.people.map(({ seat }) => seat).sort()).toEqual([0, 1, 2, 3, 4]);
+    scene.run(90, { drive: 1 });
+    expect(scene.truck.x).toBeGreaterThan(105);
+    expect(scene.crowd.x).toBeCloseTo(scene.truck.x, 1);
+    // It comes to the lane of whoever drives.
+    expect(Math.abs(scene.run(120, { drive: 1 }).truck.z)).toBeLessThan(0.5);
+    scene.run(70, { drive: 0 }).run(1, { board: true });
+    expect(scene.truck.owner).toBe(0);
+    expect(scene.people.every(({ truck }) => truck === 0)).toBe(true);
+    const { x } = scene.run(60).truck;
+    scene.run(60, { drive: 1 });
+    expect(scene.crowd.x).toBeGreaterThan(x + 3);
+    expect(Math.abs(scene.truck.x - x)).toBeLessThan(1);
+  });
+
+  test('a truck without anybody in it does not go anywhere', () => {
+    const scene = new Scene(3);
+    put(scene, RIDE, createTruck({ slot: 0, paint: 0, x: 96 }));
+    scene.run(3, { board: true, drive: 1 });
+    expect(scene.people.every(({ truck }) => truck === 0)).toBe(true);
+    expect(Math.abs(scene.truck.x - 96)).toBeLessThan(0.2);
+  });
+
+  test('gets hurt when it jumps off a fast truck', () => {
+    const slow = new Scene({ x: 90, vx: 5 }).run(1, { board: true });
+    expect(slow.people.every(({ health }) => health === CREW.health)).toBe(true);
+    const fast = new Scene({ x: 90, vx: 18 }).run(1, { board: true });
+    expect(fast.people.every(({ health }) => health < CREW.health)).toBe(true);
+  });
+
+  test('finds people who hide, and they join', () => {
+    const scene = new Scene(3, hideoutAt(92, 2));
+    scene.until(() => scene.people.length === 5, 150);
+    expect(scene.all('hideout').every(({ people }) => people === 0)).toBe(true);
+    scene.until(() => scene.people.every(({ x, z }) => Math.hypot(x - 90, z) < 5), 200);
+  });
+
+  test('does not find anybody while it drives past, or when it is full', () => {
+    const passing = new Scene({ x: 80, vx: 15 }, hideoutAt(92, 2)).run(60, { drive: 1 });
+    expect(passing.people).toHaveLength(4);
+    const full = new Scene(CROWD.most, hideoutAt(90, 2)).run(150);
+    expect(full.people).toHaveLength(CROWD.most);
+  });
+
+  test('gets more people from a friend when all are dead', () => {
+    const scene = new Scene(4);
+    const second = game.join(scene.world, 2);
+    scene.world = new Map([...second].filter(([, e]) => e.kind !== 'person' || e.owner === 1));
+    scene.run(CROWD.borrow + 5);
+    const owners = scene.all('person').map(({ owner }) => owner);
+    expect(owners.filter((owner) => owner === 2)).toHaveLength(1);
+    expect(owners.filter((owner) => owner === 1)).toHaveLength(3);
+    expect(scene.stage.phase).toBe('fight');
+  });
+
+  test('goes to others when its player leaves', () => {
+    const scene = new Scene(2);
+    scene.world = game.leave(game.join(scene.world, 2), 2);
+    expect(scene.all('person').length).toBeGreaterThan(2);
+    scene.run(1);
+    expect(scene.people).toHaveLength(scene.all('person').length);
   });
 });
 
@@ -116,45 +232,73 @@ describe('getting hurt', () => {
   test('bolts bend the truck where they hit', () => {
     const scene = new Scene();
     const at = toWorld(scene.truck, 2, 1.2);
-    put(scene, 4002, { ...boltAt(scene, 0, false), ...at });
+    put(scene, 4002, { ...boltAt(scene, 1, false), ...at });
     scene.run(15);
     expect(scene.truck.health).toBeLessThan(TRUCK.health);
     expect(scene.truck.dents.front).toBeGreaterThan(0);
     expect(scene.truck.dents.rear).toBe(0);
   });
 
-  test('bolts kill somebody, who leaves a body and is replaced', () => {
+  test('bolts kill somebody, who leaves a body and is not replaced', () => {
     const scene = new Scene();
     for (let i = 0; i < 3; i++) {
-      put(scene, 4002, boltAt(scene, 1, false));
+      put(scene, 4002, boltAt(scene, 2, false));
       scene.run(10);
     }
-    expect(scene.truck.crew[1]?.action).toBe('dead');
+    expect(scene.person(2)).toBeUndefined();
     expect(scene.all('body')).toHaveLength(1);
     expect(scene.all('body')[0]?.cause).toBe('bolt');
-    scene.until(() => scene.truck.crew[1]?.action !== 'dead', 500);
+    expect(scene.run(600).people).toHaveLength(3);
   });
 
   test('venom swells a head until it bursts', () => {
     const scene = new Scene();
-    put(scene, 4002, boltAt(scene, 0, true));
+    put(scene, 4002, boltAt(scene, 1, true));
     scene.run(10);
-    expect(scene.truck.crew[0]?.venom).toBeGreaterThanOrEqual(VENOM.dose);
-    scene.until(() => scene.truck.crew[0]?.action === 'dead', 400);
+    expect(scene.person(1)?.venom).toBeGreaterThanOrEqual(VENOM.dose);
+    scene.until(() => !scene.person(1), 400);
     expect(scene.all('body')[0]).toMatchObject({ cause: 'venom', part: 'head' });
   });
 
-  test('a wreck throws everybody off, and then it all starts again', () => {
-    const scene = new Scene({ health: 1 });
-    const at = toWorld(scene.truck, 2, 1.2);
-    put(scene, 4002, { ...boltAt(scene, 0, false), ...at });
+  test('a wreck throws everybody off, and whoever is lucky goes on by foot', () => {
+    let living = 0;
+    for (let i = 0; i < 12; i++) {
+      const scene = new Scene({ health: 1 });
+      scene.tick = i * 100;
+      const at = toWorld(scene.truck, 2, 1.2);
+      put(scene, 4002, { ...boltAt(scene, 1, false), ...at });
+      scene.until(() => scene.truck.wrecked > 0, 15);
+      expect(scene.people.every(({ truck }) => truck === 0)).toBe(true);
+      expect(scene.people.length + scene.all('body').length).toBe(4);
+      expect(scene.crowd.truck === 0 || scene.run(1).crowd.truck === 0).toBe(true);
+      living += scene.people.length;
+    }
+    expect(living).toBeGreaterThan(15);
+    expect(living).toBeLessThan(44);
+  });
+
+  test('it is over when the last one dies, and starts again', () => {
+    const scene = new Scene(1);
+    const { x, y, z } = scene.person(0) as Person;
+    put(scene, CREW_ID, { ...(scene.person(0) as Person), health: 1 });
+    const bolt = { venomous: false, age: 0, vx: 0, vy: -13, vz: 0 };
+    put(scene, 4002, { kind: 'bolt', x, y: y + 2, z, ...bolt });
     scene.run(15);
-    expect(scene.truck.wrecked).toBeGreaterThan(0);
-    expect(scene.all('body')).toHaveLength(3);
+    expect(scene.people).toHaveLength(0);
     expect(scene.stage.phase).toBe('lost');
     scene.run(WAVE.lost + 5);
     expect(scene.stage).toMatchObject({ phase: 'lull', wave: 0 });
-    expect(scene.truck).toMatchObject({ wrecked: 0, health: TRUCK.health });
+    expect(scene.people).toHaveLength(CROWD.start);
+    expect(scene.all('hideout')).toHaveLength(HIDEOUTS.length);
+    expect(scene.all('truck')).toHaveLength(1);
+  });
+
+  test('there is another truck after a while', () => {
+    const scene = new Scene(3);
+    scene.until(() => scene.all('truck').length > 0, PARKED.after + 60);
+    const [truck] = scene.all('truck');
+    expect(truck?.owner).toBe(0);
+    expect(Math.abs((truck?.x ?? 0) - scene.crowd.x)).toBeGreaterThan(30);
   });
 });
 
@@ -163,11 +307,27 @@ describe('aliens', () => {
     const scene = new Scene({ x: 90, vx: 12 }, alien({ x: 101 }));
     scene.until(() => scene.alien()?.action === 'dead', 60, { drive: 1 });
     expect(scene.alien()?.cause).toBe('truck');
+    expect(scene.crowd.score).toBe(1);
   });
 
-  test('shoot at the truck', () => {
-    const scene = new Scene({ x: 90 }, alien({ x: 101, cooldown: 0 }));
+  test.each([{ x: 90 }, 3])('shoot at a truck, and at people', (where) => {
+    // Only those with an odd id prefer that to biting.
+    const scene = new Scene(where);
+    put(scene, 4003, alien({ x: 101, cooldown: 0 }));
     scene.until(() => scene.all('bolt').length > 0, 200);
+  });
+
+  test('bite whoever is on foot', () => {
+    const scene = new Scene(1, alien({ x: 97, cooldown: 0 }));
+    scene.until(() => scene.people.length === 0, 400);
+    expect(scene.all('body')[0]?.cause).toBe('bite');
+  });
+
+  test('leave a truck alone that nobody is in', () => {
+    const scene = new Scene(1);
+    put(scene, RIDE, createTruck({ slot: 0, paint: 0, x: 160 }));
+    put(scene, 4003, alien({ x: 155, cooldown: 0 }));
+    expect(scene.run(100).truck.health).toBe(TRUCK.health);
   });
 
   test('eat the dead, all of them', () => {

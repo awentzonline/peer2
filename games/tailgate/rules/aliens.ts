@@ -1,7 +1,8 @@
 import type { EntityId } from '@peer/net';
 import { clamp, type Draft, towards } from './draft.ts';
-import type { Alien, Truck } from './entities.ts';
+import type { Alien, Person, Truck } from './entities.ts';
 import { atOffset, chaseAt, groundHeight, heightAt, isFlat, moveAlong, offsetOf } from './land.ts';
+import { aboard, hurtPerson, isExposed } from './people.ts';
 import { crash, hurtAlien, tumble } from './shots.ts';
 import { hurtTruck, isDriving, speedOf, toTruck, toWorld } from './truck.ts';
 import {
@@ -11,7 +12,6 @@ import {
   GREY,
   LEVEL,
   LIES_FOR,
-  PLACES,
   ROAD,
   SAUCER,
   SPECIES,
@@ -21,9 +21,15 @@ import {
 
 const DT = 1 / TICK_RATE;
 
+/** Whom they are after: a truck with people, or somebody on foot. */
+interface Target {
+  id: EntityId;
+  who: Truck | Person;
+}
+
 /** What the visitors do. */
 export function moveAliens(draft: Draft): void {
-  const trucks = draft.all('truck').filter(([, truck]) => isDriving(truck));
+  const targets = targetsOf(draft);
   for (const [id, alien] of draft.all('alien')) {
     alien.ticks = Math.min(255, alien.ticks + 1);
     alien.cooldown = Math.max(0, alien.cooldown - 1);
@@ -31,19 +37,33 @@ export function moveAliens(draft: Draft): void {
       fall(draft, id, alien);
       continue;
     }
-    const target = nearest(trucks, alien);
+    const target = nearest(draft, targets, alien);
     if (alien.species === 'grey') walk(draft, id, alien, target);
     else fly(draft, id, alien, target);
     alien.x = clamp(alien.x, LEVEL.min - 30, LEVEL.max + 30);
     alien.z = clamp(alien.z, -110, 110);
   }
-  for (const [id, truck] of trucks) runOver(draft, id, truck);
+  for (const [id, truck] of draft.all('truck')) if (isDriving(truck)) runOver(draft, id, truck);
 }
 
-function nearest(trucks: readonly [EntityId, Truck][], { x }: { x: number }): Truck | undefined {
-  let best: Truck | undefined;
-  for (const [, truck] of trucks) {
-    if (!best || Math.abs(truck.x - x) < Math.abs(best.x - x)) best = truck;
+function targetsOf(draft: Draft): Target[] {
+  const people = draft.all('person');
+  const full = new Set(people.map(([, { truck }]) => truck));
+  return [
+    ...draft
+      .all('truck')
+      .filter(([id, truck]) => full.has(id) && isDriving(truck))
+      .map(([id, who]) => ({ id, who })),
+    ...people.filter(([, { truck }]) => truck === 0).map(([id, who]) => ({ id, who })),
+  ];
+}
+
+/** Without those who have died since. */
+function nearest(draft: Draft, targets: readonly Target[], { x }: Alien): Target | undefined {
+  let best: Target | undefined;
+  for (const target of targets) {
+    if (!draft.entities.has(target.id)) continue;
+    if (!best || Math.abs(target.who.x - x) < Math.abs(best.who.x - x)) best = target;
   }
   return best;
 }
@@ -63,7 +83,7 @@ function fall(draft: Draft, id: EntityId, alien: Alien): void {
   draft.entities.delete(id);
 }
 
-function walk(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefined): void {
+function walk(draft: Draft, id: EntityId, alien: Alien, target: Target | undefined): void {
   const ground = heightAt(alien.x, alien.z);
   const flying = alien.y > ground + 0.02 || alien.vy > 0;
   if (flying) {
@@ -76,14 +96,14 @@ function walk(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefine
   }
   moveAlong(alien, alien.x + alien.vx * DT);
   alien.vz = 0;
-  if (target && !isFlat(alien.x)) spreadOut(id, alien, target);
+  if (target && !isFlat(alien.x)) spreadOut(id, alien, target.who);
   const under = heightAt(alien.x, alien.z);
   alien.y = flying ? Math.max(under, alien.y + alien.vy * DT) : under;
   if (alien.vy > 0 && !flying) alien.y += alien.vy * DT;
 }
 
 /** Where the road is seen from behind, they come to whoever they are after, but not all to one spot. */
-function spreadOut(id: EntityId, alien: Alien, target: Truck): void {
+function spreadOut(id: EntityId, alien: Alien, target: Truck | Person): void {
   const offset = offsetOf(alien.x, alien.z);
   const wanted = offsetOf(target.x, target.z) + ((id % 5) - 2) * 1.7;
   const goal = clamp(wanted, ROAD.left + 1, ROAD.right - 0.5);
@@ -95,7 +115,7 @@ function start(alien: Alien, action: Alien['action']): void {
   alien.ticks = 0;
 }
 
-function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefined): void {
+function think(draft: Draft, id: EntityId, alien: Alien, target: Target | undefined): void {
   if (eats(draft, id, alien)) return;
   const pace = SPECIES.grey.speed * (0.8 + 0.4 * ((id * 7) % 5) * 0.2);
   if (!target) {
@@ -103,9 +123,11 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefin
     if (alien.action !== 'free') start(alien, 'free');
     return;
   }
-  const away = target.x - alien.x;
+  const { who } = target;
+  const away = who.x - alien.x;
   const distance = Math.abs(away);
   alien.right = away > 0;
+  if (alien.action === 'bite') return bite(draft, id, alien, target);
   if (alien.action === 'aim') {
     alien.vx = towards(alien.vx, 0, 1.2);
     if (alien.ticks < GREY.aimTicks) return;
@@ -115,12 +137,22 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefin
     return start(alien, 'free');
   }
   // Some of them see it coming.
-  const closing = -Math.sign(away) * (target.vx - alien.vx);
+  const closing = -Math.sign(away) * (who.vx - alien.vx);
   const jumps = id % 3 !== 0;
   if (closing > 6 && distance < 3 + closing * 0.32 && jumps && draft.random(id, 3) < 0.11) {
     alien.vy = GREY.leap;
     alien.vx = Math.sign(away) * 2;
     return start(alien, 'leap');
+  }
+  // Half of them want to feel something between their teeth.
+  if (who.kind === 'person' && id % 2 === 0) {
+    alien.vx = towards(alien.vx, distance > 0.6 ? Math.sign(away) * pace * 1.1 : 0, 0.8);
+    if (isFlat(alien.x)) alien.z = towards(alien.z, who.z, 2.5 * DT);
+    if (distance < GREY.bite.reach && alien.cooldown < 255 && who.y - alien.y < 1) {
+      if (alien.cooldown === 0) start(alien, 'bite');
+      return;
+    }
+    if (distance < GREY.near) return;
   }
   const near = GREY.near + (id % 4) * 1.3;
   if (
@@ -135,7 +167,17 @@ function think(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefin
   alien.vx = towards(alien.vx, wanted, 0.7);
 }
 
-/** Half of them would rather have a bite than fight. */
+function bite(draft: Draft, id: EntityId, alien: Alien, { id: whom, who }: Target): void {
+  alien.vx = towards(alien.vx, who.vx, 1);
+  if (alien.ticks < GREY.bite.ticks) return;
+  start(alien, 'free');
+  alien.cooldown = GREY.bite.cooldown;
+  if (who.kind !== 'person' || Math.abs(who.x - alien.x) > GREY.bite.reach + 0.4) return;
+  const part = (['neck', 'arm_L', 'arm_R', 'head', 'chest'] as const)[id % 5] ?? 'neck';
+  hurtPerson(draft, whom, who, GREY.bite.damage, 'bite', part);
+}
+
+/** Half of them would rather eat than fight. */
 function eats(draft: Draft, id: EntityId, alien: Alien): boolean {
   if (id % 2 !== 0) return false;
   const known = draft.entities.get(alien.meal);
@@ -175,31 +217,32 @@ function eats(draft: Draft, id: EntityId, alien: Alien): boolean {
   return true;
 }
 
-function fly(draft: Draft, id: EntityId, alien: Alien, target: Truck | undefined): void {
+function fly(draft: Draft, id: EntityId, alien: Alien, target: Target | undefined): void {
   const big = alien.species === 'mothership';
   const { speed } = SPECIES[alien.species];
   const sway = Math.sin(draft.tick * (big ? 0.012 : 0.024) + id * 1.7);
   // In a chase they fly in front of the truck, where they can be seen.
-  const chase = target ? chaseAt(target.x) : 0;
-  const lead = target ? target.vx * 0.5 * (1 - chase) + AHEAD.saucer * chase : 0;
-  const over = target ? target.x + lead + sway * (big ? 6 : 11) * (1 - 0.6 * chase) : alien.x;
+  const who = target?.who;
+  const chase = who ? chaseAt(who.x) : 0;
+  const lead = who ? who.vx * 0.5 * (1 - chase) + AHEAD.saucer * chase : 0;
+  const over = who ? who.x + lead + sway * (big ? 6 : 11) * (1 - 0.6 * chase) : alien.x;
   const bob = Math.sin(draft.tick * 0.05 + id);
   const height = groundHeight(alien.x) + SAUCER.height + (big ? 5.5 : (id % 3) * 1.6) + bob * 0.6;
   const steer = (value: number, gap: number) =>
     towards(value, Math.max(-1, Math.min(1, gap / 5)) * speed * 1.4, big ? 0.3 : 0.7);
-  const pace = target ? target.vx * chase : 0;
+  const pace = who ? who.vx * chase : 0;
   alien.vx = steer(alien.vx - pace, over - alien.x) + pace;
   alien.vy = steer(alien.vy, height - alien.y);
   moveAlong(alien, alien.x + alien.vx * DT);
   alien.y += alien.vy * DT;
-  if (target && chase > 0) {
-    const side = offsetOf(target.x, target.z) + 6 * Math.sin(draft.tick * 0.031 + id * 2.3);
+  if (who && chase > 0) {
+    const side = offsetOf(who.x, who.z) + 6 * Math.sin(draft.tick * 0.031 + id * 2.3);
     const offset = towards(offsetOf(alien.x, alien.z), side, 5 * DT * chase);
     alien.z = atOffset(alien.x, offset);
   }
   alien.right = alien.vx > 0;
   if (!target || alien.cooldown > 0) return;
-  if (Math.abs(target.x - alien.x) > 17 + 9 * chase) return;
+  if (Math.abs(target.who.x - alien.x) > 17 + 9 * chase) return;
   const from = { x: alien.x, y: alien.y + SPECIES[alien.species].low };
   if (alien.action !== 'aim') return start(alien, 'aim');
   if (alien.ticks < 18) return;
@@ -212,22 +255,24 @@ function shoot(
   draft: Draft,
   id: EntityId,
   alien: Alien,
-  target: Truck,
+  { id: whom, who }: Target,
   from: { x: number; y: number },
   venomous: boolean,
 ): void {
-  // At somebody on the back, or at the truck itself.
   const dice = draft.random(id, 10);
-  const place = PLACES[Math.floor(dice * 6)];
-  const goal = place
-    ? toWorld(target, place.x, TRUCK.bedFloor + 1.1)
-    : toWorld(target, (dice - 0.5) * 4, 0.2);
+  let goal = { x: who.x, y: who.y + 1.1, z: who.z };
+  if (who.kind === 'truck') {
+    // At somebody on it, or at the truck itself.
+    const people = aboard(draft, whom).filter(([, person]) => isExposed(person));
+    const one = people[Math.floor(dice * 2 * people.length)]?.[1];
+    goal = one ? { x: one.x, y: one.y + 1.1, z: one.z } : toWorld(who, (dice - 0.5) * 4, 0.2);
+  }
   const flight = Math.hypot(goal.x - from.x, goal.y - from.y, goal.z - alien.z) / BOLT.speed;
   // They know where it is going, but not quite.
   const lead = flight * (0.45 + 0.6 * draft.random(id, 11));
-  const flat = isFlat(target.x);
-  const [dx, dy] = [goal.x + target.vx * lead - from.x, goal.y - from.y];
-  const dz = goal.z + (flat ? 0 : target.vz * lead) - alien.z;
+  const flat = isFlat(who.x);
+  const [dx, dy] = [goal.x + who.vx * lead - from.x, goal.y - from.y];
+  const dz = goal.z + (flat ? 0 : who.vz * lead) - alien.z;
   const long = (flat ? Math.hypot(dx, dy) : Math.hypot(dx, dy, dz)) || 1;
   draft.add({
     ...{ kind: 'bolt', ...from, z: alien.z, venomous, age: 0 },
@@ -247,7 +292,7 @@ function runOver(draft: Draft, id: EntityId, truck: Truck): void {
     if (at.y > TRUCK.waist || at.y < TRUCK.bottom - 1) continue;
     const speed = Math.abs(speedOf(truck));
     if ((flat ? Math.abs(truck.vx - alien.vx) : speed) > GREY.crushSpeed) {
-      hurtAlien(draft, alien, 999, 'truck', id);
+      hurtAlien(draft, alien, 999, 'truck', truck.owner);
       alien.vx = truck.vx * 0.8;
       alien.vy = 3 + speed * 0.2;
       // Off to the side it was hit at.

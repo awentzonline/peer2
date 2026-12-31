@@ -4,22 +4,22 @@ import {
   type Alien,
   type Body,
   GREY,
-  type Member,
+  LOOKS,
+  type Person,
   PLACES,
   SICKNESS,
   SPECIES,
-  TRUCK,
-  type Truck,
+  type Weapon,
 } from '../../../rules/index.ts';
 import type { GameAssets } from '../manifest.ts';
 
-type Person = ReturnType<typeof retarget>;
-type Who = 'driver' | 'grey' | `cousin_${number}`;
-const fitted = new WeakMap<GameAssets, Map<string, Person>>();
+type Fitted = ReturnType<typeof retarget>;
+type Who = 'grey' | `cousin_${number}`;
+const fitted = new WeakMap<GameAssets, Map<string, Fitted>>();
 
 /** Somebody with the clips that everybody shares, even greys. */
 export function createPerson(assets: GameAssets, who: Who): AnimatedModel {
-  const known = fitted.get(assets) ?? new Map<string, Person>();
+  const known = fitted.get(assets) ?? new Map<string, Fitted>();
   fitted.set(assets, known);
   let person = known.get(who);
   if (!person) {
@@ -32,10 +32,10 @@ export function createPerson(assets: GameAssets, who: Who): AnimatedModel {
 }
 
 /** One of each, as fitting the clips takes a moment, which should not be one in a fight. */
-export const createEverybody = (assets: GameAssets): AnimatedModel[] =>
-  (['driver', 'grey', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `cousin_${i}` as const)] as const).map(
-    (who) => createPerson(assets, who),
-  );
+export const createEverybody = (assets: GameAssets): AnimatedModel[] => [
+  createPerson(assets, 'grey'),
+  ...Array.from({ length: LOOKS }, (_, look) => createPerson(assets, `cousin_${look}`)),
+];
 
 export function createProp(assets: GameAssets, name: string): THREE.Object3D {
   const prop = getPart(assets.props, name).clone();
@@ -55,7 +55,7 @@ function giveTo(model: AnimatedModel, prop: THREE.Object3D): void {
 
 const RIGHT = Math.PI / 2;
 /** The end of a barrel, as the weapon sees it. */
-const MUZZLES: Record<Member['weapon'], THREE.Vector3Like> = {
+const MUZZLES: Record<Weapon, THREE.Vector3Like> = {
   rifle: { x: 0, y: 1.06, z: 0 },
   shotgun: { x: 0, y: 0.84, z: 0 },
   launcher: { x: 0, y: 0.84, z: 0.13 },
@@ -72,35 +72,48 @@ const CLIPS = {
 /** Venom makes heads this much bigger, before they burst. */
 const SWELLING = 1.1;
 
-/** One of the crew, on the back of a truck. */
-export class CrewFigure {
+/** Metres per second at the speed of the clip. */
+const RUN = (2.6 * 30) / 18;
+const WALK = 1.65;
+
+/** Where somebody is attached: the world, or a truck. */
+export interface Footing {
+  parent: THREE.Object3D;
+  /** How the truck is turned. */
+  angle: number;
+  yaw: number;
+  flying: boolean;
+}
+
+/** Somebody alive, on foot, on the back of a truck or at the wheel. */
+export class PersonFigure {
   readonly model: AnimatedModel;
   readonly look: number;
+  readonly weapon: Weapon;
   /** Stays upright, whatever the truck does. */
   readonly holder = new THREE.Group();
   /** How far the present illness has got, from 0 to 1, and how far it was a frame ago. */
   progress = { before: 0, now: 0 };
-  readonly #weapon: THREE.Object3D;
-  readonly weapon: Member['weapon'];
-  readonly #index: number;
+  readonly #gun: THREE.Object3D;
   #facing = RIGHT;
   #kicked = 9;
   #pain = 0;
+  /** After getting on or off, they still are a bit where they were. */
+  readonly #late = new THREE.Vector3();
+  readonly #was = new THREE.Vector3();
+  readonly #velocity = new THREE.Vector3();
 
-  constructor(assets: GameAssets, { look, weapon }: Member, index: number) {
+  constructor(assets: GameAssets, { look, weapon }: Person) {
     this.model = createPerson(assets, `cousin_${look}`);
     this.look = look;
     this.weapon = weapon;
-    this.#index = index;
-    this.#weapon = createProp(assets, weapon);
-    giveTo(this.model, this.#weapon);
-    const place = PLACES[index] ?? PLACES[0];
-    this.holder.position.set(place.x, TRUCK.bedFloor, place.z);
+    this.#gun = createProp(assets, weapon);
+    giveTo(this.model, this.#gun);
     this.holder.add(this.model.object);
   }
 
   /** Whether this is still the same person with the same gun. */
-  isFor({ look, weapon }: Member): boolean {
+  isFor({ look, weapon }: Person): boolean {
     return this.look === look && this.weapon === weapon;
   }
 
@@ -112,46 +125,93 @@ export class CrewFigure {
     this.#pain = 1;
   }
 
-  /** `truck` is what they stand on. */
-  update(
-    member: Member,
-    { angle, yaw }: Pick<Truck, 'angle' | 'yaw'>,
-    delta: number,
-    time: number,
-  ): void {
+  update(person: Person, footing: Footing, delta: number, time: number): void {
     const { model } = this;
-    this.holder.rotation.z = -angle * 0.8;
-    // Turning round takes a moment, and nobody does it for a target right above.
-    const left = member.aim > Math.PI / 2 + (this.#facing > 0 ? 0.12 : -0.12);
-    const wanted = left ? -RIGHT : RIGHT;
-    this.#facing += (wanted - this.#facing) * Math.min(1, delta * 14);
-    model.object.rotation.y = this.#facing + yaw - member.turn;
+    const riding = person.truck !== 0;
+    const drives = riding && person.seat === 0;
+    this.#stand(person, footing, delta);
     this.#kicked += delta;
 
-    const well = member.action === 'fine';
-    model.tilt +=
-      ((well ? this.#elevation(member.aim, left) : 0) - model.tilt) * Math.min(1, delta * 18);
+    const well = person.action === 'fine';
+    const { x: vx, z: vz } = this.#velocity;
+    // Whoever crosses the road looks where they go.
+    const crossing = !riding && well && Math.abs(vz) > 1.2 && Math.abs(vz) > Math.abs(vx);
+    // Turning round takes a moment, and nobody does it for a target right above.
+    const left = person.aim > Math.PI / 2 + (this.#facing > 0 ? 0.12 : -0.12);
+    const wanted = drives ? RIGHT : crossing ? Math.atan2(vx, vz) : left ? -RIGHT : RIGHT;
+    this.#facing += (wanted - this.#facing) * Math.min(1, delta * 14);
+    const turn = drives || crossing ? 0 : person.turn;
+    model.object.rotation.y = this.#facing + footing.yaw - turn;
+
+    const aims = well && !drives && !crossing;
+    const elevation = aims ? this.#elevation(person.aim, left) : 0;
+    model.tilt += (elevation - model.tilt) * Math.min(1, delta * 18);
     this.progress.before = this.progress.now;
     this.progress.now = 0;
-    if (member.action === 'fine') {
-      const { idle, shoot, lasts } = CLIPS[this.weapon];
-      if (this.#kicked < lasts) model.pose(shoot, this.#kicked / lasts, 0.03);
-      else model.play(idle, 1, 0.12);
-    } else if (member.action !== 'dead') {
-      this.progress.now = member.ticks / SICKNESS[member.action].ticks;
+    if (person.action !== 'fine') {
+      this.progress.now = person.ticks / SICKNESS[person.action].ticks;
       if (this.progress.before > this.progress.now) this.progress.before = 0;
-      model.pose(member.action, this.progress.now, 0.1);
-    }
-    this.#weapon.visible = member.action !== 'squat';
+      model.pose(person.action, this.progress.now, 0.1);
+    } else if (drives) model.play(footing.flying ? 'holler' : 'drive');
+    else if (!riding && person.vy > 1) model.play('panic', 1.4);
+    else this.#move(riding, crossing, left);
+    this.#gun.visible = person.action !== 'squat' && !drives;
     model.update(delta);
     // Clips do not scale anything, so this stays.
-    const pulse = member.venom > 50 ? Math.sin(time * 16) * 0.04 : 0;
-    model.part('head').scale.setScalar(1 + (member.venom / 100) * SWELLING + pulse);
+    const pulse = person.venom > 50 ? Math.sin(time * 16) * 0.04 : 0;
+    model.part('head').scale.setScalar(1 + (person.venom / 100) * SWELLING + pulse);
     model.tint(
-      new THREE.Color('#ffffff').lerp(new THREE.Color('#b69cff'), Math.min(1, member.venom / 80)),
+      new THREE.Color('#ffffff').lerp(new THREE.Color('#b69cff'), Math.min(1, person.venom / 80)),
     );
     this.#pain = Math.max(0, this.#pain - delta * 4);
     model.glow('#ff2a10', this.#pain * 0.6);
+  }
+
+  /** Legs run while arms aim, also backwards. */
+  #move(riding: boolean, crossing: boolean, left: boolean): void {
+    const { model } = this;
+    const { x: vx, z: vz } = this.#velocity;
+    const speed = Math.hypot(vx, vz);
+    const back = !crossing && vx * (left ? -1 : 1) < 0 ? -1 : 1;
+    const gait = riding || speed < 0.35 ? 'idle' : speed < 2.4 ? 'walk' : 'run';
+    const pace = { idle: 1, walk: (back * speed) / WALK, run: (back * speed) / RUN }[gait];
+    const steps = { inStep: gait !== 'idle' };
+    if (crossing) {
+      model.play(gait, pace, 0.15, steps);
+      return;
+    }
+    const { idle, shoot, lasts } = CLIPS[this.weapon];
+    const legs = gait === 'idle' ? idle : gait;
+    model.play(legs, pace, 0.15, { ...steps, half: 'lower' });
+    if (this.#kicked < lasts) model.pose(shoot, this.#kicked / lasts, 0.03, 'upper');
+    else model.play(idle, 1, 0.12, { half: 'upper' });
+  }
+
+  #stand(person: Person, { parent, angle }: Footing, delta: number): void {
+    const { holder, model } = this;
+    const changed = holder.parent !== parent;
+    const isNew = !holder.parent;
+    if (changed) parent.add(holder);
+    const riding = person.truck !== 0;
+    const { x, y, z } = riding ? (PLACES[person.seat] ?? PLACES[0]) : person;
+    holder.position.set(x, y, z);
+    holder.rotation.z = riding && person.seat !== 0 ? -angle * 0.8 : 0;
+    holder.updateWorldMatrix(true, false);
+    const at = holder.getWorldPosition(new THREE.Vector3());
+    if (isNew) this.#was.copy(at);
+    if (changed) this.#late.add(this.#was).sub(at);
+    // Slips by the network look the same, but nobody crosses the county like that.
+    if (this.#late.length() > 7) this.#late.set(0, 0, 0);
+    if (delta > 0 && !changed) {
+      const speed = at.clone().sub(this.#was).divideScalar(delta);
+      if (speed.length() < 40) this.#velocity.lerp(speed, Math.min(1, delta * 12));
+    }
+    this.#was.copy(at);
+    this.#late.multiplyScalar(Math.exp(-delta * 9));
+    const hop = Math.min(0.5, this.#late.length() * 0.35);
+    model.object.position.copy(
+      holder.worldToLocal(at.add(this.#late).add(new THREE.Vector3(0, hop, 0))),
+    );
   }
 
   /** The aim goes from the right over the top to the left. */
@@ -161,11 +221,7 @@ export class CrewFigure {
 
   muzzle(): THREE.Vector3 {
     this.model.object.updateWorldMatrix(true, true);
-    return this.#weapon.localToWorld(new THREE.Vector3().copy(MUZZLES[this.weapon]));
-  }
-
-  get index(): number {
-    return this.#index;
+    return this.#gun.localToWorld(new THREE.Vector3().copy(MUZZLES[this.weapon]));
   }
 
   dispose(): void {
@@ -216,11 +272,12 @@ export class GreyFigure {
     if (!dead) this.#turn += (wanted - this.#turn) * Math.min(1, delta * 12);
     object.rotation.y = this.#turn;
     this.#zapped += delta;
-    this.#gun.visible = !dead && action !== 'eat';
+    this.#gun.visible = !dead && action !== 'eat' && action !== 'bite';
     const speed = Math.abs(vx);
     const back = Math.sign(vx) === (right ? 1 : -1) ? 1 : -1;
     if (dead) model.pose('dead', Math.min(1, ticks / 28), 0.05);
     else if (action === 'eat') model.play('eat', 1.2);
+    else if (action === 'bite') model.pose('stab', Math.min(1, ticks / GREY.bite.ticks), 0.05);
     else if (action === 'leap') model.play('panic', 1.2);
     else if (this.#zapped < 0.35) model.pose('zap', this.#zapped / 0.35, 0.03);
     else if (action === 'aim') model.play('point');
@@ -237,7 +294,7 @@ export class GreyFigure {
   }
 }
 
-/** Somebody who fell off a truck, for good. */
+/** Somebody who is dead. */
 export class BodyFigure {
   readonly model: AnimatedModel;
   readonly #turn: number;
