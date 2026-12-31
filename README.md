@@ -23,7 +23,7 @@ Open http://localhost:5173 in two windows, side by side, and pick the same mode 
 | WASD, arrows | Walk                                                                        |
 | J (or Z)     | Punch: three in a row end in a smash. Swing a weapon. Throw a held villager |
 | K (or X)     | Pick up a weapon, or grab a villager. With full hands: throw                |
-| Space (or L) | Jump; J in the air slams the ground                                         |
+| Space (or L) | Jump; J in the air slams the ground. With a villager in hand: rip it apart  |
 | Enter        | Chat                                                                        |
 
 ## Last Car Rolling

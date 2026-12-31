@@ -1,6 +1,9 @@
 """Paints the textures and synthesizes the sounds. Runs in Blender only for its numpy."""
+import os
+import shutil
+
 import numpy as np
-from media_tools import filtered, noise, rng, save_image, save_sound, seconds, tone, voice
+from media_tools import OUT, filtered, noise, rng, save_image, save_sound, seconds, tone, voice
 
 # ---- Textures ----
 
@@ -92,3 +95,8 @@ for name, base in (("shout1", 190), ("shout2", 235), ("scream", 330)):
 t = seconds(3.2)
 bell = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) * g for f, d, g in ((196, 1.0, 1), (392, 1.4, 0.6), (466, 1.6, 0.5), (588, 2, 0.4), (790, 3, 0.3)))
 save_sound("bell", bell, 0.7)
+
+# What bodies sound like is the same everywhere; see SOUNDS.md of Trailblazer for the recordings.
+other = os.path.join(os.path.dirname(__file__), "../../trailblazer/client/public/media")
+for name in ("splat", "crunch", "gush", "squelch", "bite", "retch"):
+    shutil.copy(os.path.join(other, f"{name}.wav"), OUT)

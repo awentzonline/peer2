@@ -89,8 +89,15 @@ dataclass, and turns up in the designer by itself.
   scene, `hud.ts` the text on top. Rendering and input never know which architecture is in use.
 - `server/main.ts`: starts `packages/server` with this game. Settings: `server/.env.example`.
 - `assets`: Python scripts that make every model, animation, texture and sound with the helpers in
-  `tools/blender` (`bodies.py` has the human skeleton), which `build.sh` there runs. A game's own
+  `tools/blender`, which `build.sh` there runs. A game's own
   helpers go in `assets/lib`. Their output in `client/public/media` is committed, so only changing them needs Blender.
+- Monsters and villagers come from the generator `human.py` (see Trailblazer), and share the clips of `assets/moves.py`.
+  Who is who is in `assets/cast.json`; a test compares it with `names.ts`. Monsters go by player, villagers by `look`.
+- A villager keeps the `cause` of its death. The rules only store it: `client/src/view/deaths.ts` says what comes off. People
+  have the red `gore.glb`, monsters the green `ichor.glb`; a monster loses an arm, and gets a new figure when it is up again.
+- Whoever is held lies in the hands of the monster, wherever these are in its pose (`Actor.lieIn`), not where the rules say.
+- Villagers near a death may get sick (`DISGUST`): `vomit` is an action like the others. `actionTicks` stops at 127, so
+  `KO_TICKS` has to stay below.
 - `e2e`: Playwright tests that run the same scenario against each architecture.
 
 `games/derby` is Last Car Rolling, a demolition derby for up to eight players, with the same parts:
@@ -125,7 +132,8 @@ dataclass, and turns up in the designer by itself.
   as the neck down into the collar, so that no seam shows. Such a model is about
   1 MB and 27,000 triangles, a caricature a third of that. `DETAILS` there also has `full`, for close-ups:
   2 to 3 times the triangles. A character gets it with `"detail": "full"` in the cast, next to its `traits`.
-  The skeleton is always the same, so clips, hats and `sever` work for all. `Human.toned_down` turns a
+  It also makes the undead of Monsters vs. Mob: `UNDEAD` skins, `stitches`, `bolts`, a `coat` and hair to match.
+  `Human.random` never picks these. The skeleton is always the same, so clips, hats and `sever` work for all. `Human.toned_down` turns a
   caricature into the realistic version of the same person: everybody in the game was made that way.
   `motions.py` has the clips, which are shared through `retarget`: `stance.py` finds the angles that
   put feet on the ground and hands on things. `Skin.weather` bakes soft shadows and dust into the

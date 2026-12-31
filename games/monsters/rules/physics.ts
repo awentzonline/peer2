@@ -48,7 +48,8 @@ function land(draft: Draft, id: EntityId, fighter: Fighter): void {
     fighter.holder = 0;
     fighter.action = 'free'; // no longer protected by flying
     const { landingDamage } = THROWN;
-    hurtVillager(draft, fighter, { damage: landingDamage, push: fighter.vx * 0.5, lift: 2, by });
+    const push = fighter.vx * 0.5;
+    hurtVillager(draft, fighter, { damage: landingDamage, cause: 'thrown', push, lift: 2, by });
   }
 }
 
@@ -61,7 +62,7 @@ function bowlOver(draft: Draft, id: EntityId, thrown: Fighter): void {
     if (Math.abs(villager.y - thrown.y) > 1.6) continue;
     const push = Math.sign(thrown.vx) * THROWN.push;
     const { damage, lift2: lift } = THROWN;
-    hurtVillager(draft, villager, { damage, push, lift, by: thrown.holder });
+    hurtVillager(draft, villager, { damage, cause: 'bowled', push, lift, by: thrown.holder });
   }
 }
 
@@ -112,8 +113,11 @@ export function moveItems(draft: Draft): void {
       const near = Math.abs(villager.x - item.x) < 0.8 && Math.abs(villager.z - item.z) < 0.9;
       if (!near || item.y > villager.y + 2) continue;
       const { damage, push } = WEAPONS[item.weapon];
-      const blow = { damage, push: Math.sign(item.vx) * push, lift: 4, by: item.thrower };
-      if (!hurtVillager(draft, villager, { ...blow, ignites: item.weapon === 'torch' })) continue;
+      const blow = {
+        ...{ damage, cause: item.weapon, push: Math.sign(item.vx) * push, lift: 4 },
+        ...{ by: item.thrower, ignites: item.weapon === 'torch' },
+      };
+      if (!hurtVillager(draft, villager, blow)) continue;
       item.vx *= -0.2;
       item.thrower = 0;
       break;

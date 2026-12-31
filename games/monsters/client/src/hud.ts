@@ -1,6 +1,7 @@
 import { element } from '@peer/shell';
 import { MONSTER, STAGE, type Stage, WAVES } from '../../rules/index.ts';
 import type { GameClient } from './main.ts';
+import { MONSTERS, monsterOf } from './names.ts';
 
 /** Health bars and announcements. */
 export class Hud {
@@ -24,7 +25,7 @@ export class Hud {
       bar.setAttribute('aria-label', 'Health');
       const details = document.createElement('small');
       const weapon = entity.weapon === 'none' ? '' : ` · ${entity.weapon} (${entity.weaponUses})`;
-      details.textContent = `${entity.score} KO${weapon}`;
+      details.textContent = `${MONSTERS[monsterOf(id)]} · ${entity.score} KO${weapon}`;
       row.append(name, bar, details);
       if (id === client.playerId) rows.unshift(row);
       else rows.push(row);

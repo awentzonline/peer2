@@ -1,8 +1,8 @@
 import type { EntityId } from '@peer/net';
-import { release } from './combat.ts';
+import { defeat, release } from './combat.ts';
 import { approach, type Draft, directionOf, isGrounded, start } from './draft.ts';
 import type { Input, Monster } from './entities.ts';
-import { HOLD_HEIGHT, MONSTER, moveOf, SLAM, THROWN, TICK_RATE, TOSS } from './tuning.ts';
+import { HOLD_HEIGHT, MONSTER, moveOf, SLAM, TEAR, THROWN, TICK_RATE, TOSS } from './tuning.ts';
 
 const COMBO = { punch1: 'punch2', punch2: 'smash' } as const;
 const REACH_TO_GRAB = 1.7;
@@ -17,8 +17,9 @@ export function controlMonster(draft: Draft, id: EntityId, monster: Monster, inp
   monster.held = { attack: input.attack, grab: input.grab, jump: input.jump };
 
   finishAction(monster, pressed.attack);
-  if (monster.action === 'throw' && monster.actionTicks === moveOf(monster)?.strikeAt) {
-    letFly(draft, id, monster);
+  if (monster.actionTicks === moveOf(monster)?.strikeAt) {
+    if (monster.action === 'throw') letFly(draft, id, monster);
+    if (monster.action === 'tear') tearApart(draft, id, monster);
   }
 
   const canMove = monster.action === 'free';
@@ -34,7 +35,10 @@ export function controlMonster(draft: Draft, id: EntityId, monster: Monster, inp
   const grounded = isGrounded(monster);
   if (pressed.attack) attack(monster, grounded);
   else if (pressed.grab && grounded) grabOrThrow(draft, id, monster);
-  else if (pressed.jump && grounded && !monster.holding) monster.vy = MONSTER.jump;
+  else if (pressed.jump && grounded) {
+    if (monster.holding) start(monster, 'tear');
+    else monster.vy = MONSTER.jump;
+  }
 }
 
 function finishAction(monster: Monster, attackPressed: boolean): void {
@@ -106,6 +110,17 @@ function letFly(draft: Draft, id: EntityId, monster: Monster): void {
     monster.weapon = 'none';
     monster.weaponUses = 0;
   }
+}
+
+/** Rips the villager over its head in two. */
+function tearApart(draft: Draft, id: EntityId, monster: Monster): void {
+  const victim = draft.villager(monster.holding);
+  monster.holding = 0;
+  if (victim?.action !== 'held') return;
+  defeat(draft, victim, 'torn', id);
+  victim.holder = id; // so that whoever did it sees it without delay
+  victim.vy = TEAR.lift;
+  monster.health = Math.min(MONSTER.health, monster.health + TEAR.heal);
 }
 
 /** Keeps a held villager over the monster's head. */

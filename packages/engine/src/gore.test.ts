@@ -54,6 +54,23 @@ test('ropes follow what they are tied to, until it has gone', () => {
   expect(end().y).toBeLessThan(0.1);
 });
 
+test('ropes let go at one end when they are pulled apart', () => {
+  const ropes = new Ropes(() => 0, 4);
+  const [near, far] = [new THREE.Object3D(), new THREE.Object3D()];
+  const rope = { at: still, length: 1, radius: 0.03, velocity: still, colors: COLORS };
+  ropes.add({ ...rope, ends: [near, far] });
+  const long = () => {
+    const [line = []] = ropes.lines;
+    return line[0]?.distanceTo(line.at(-1) ?? still) ?? 0;
+  };
+  for (let i = 0; i < 180; i++) {
+    far.position.x = i * 0.03;
+    far.updateMatrixWorld();
+    ropes.update(1 / 60);
+    expect(long()).toBeLessThan(1.6);
+  }
+});
+
 test('whoever is taken away stops bleeding, and lets go of their guts', () => {
   const parts = new THREE.Group();
   parts.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial()));

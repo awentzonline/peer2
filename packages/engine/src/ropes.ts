@@ -201,6 +201,11 @@ export class Ropes {
       if (rope.still > PATIENCE && now.distanceTo(last) > 0.03) rope.still = 0;
       return true;
     });
+    // What is pulled too far apart lets go at one end, or it would look like a bar.
+    const [first, second] = rope.ties;
+    if (first && second && placeOf(first.to).distanceTo(placeOf(second.to)) > whole * 1.4) {
+      rope.ties.pop();
+    }
     // However long it has been hanging there.
     if (rope.ties.length < held) rope.still = 0;
   }

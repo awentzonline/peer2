@@ -1,4 +1,13 @@
-import { Particles, type Sounds, type View } from '@peer/engine';
+import {
+  AnimatedModel,
+  type Fluid,
+  Gore,
+  getPart,
+  middleOf,
+  Particles,
+  type Sounds,
+  type View,
+} from '@peer/engine';
 import * as THREE from 'three';
 import {
   type Entity,
@@ -7,21 +16,27 @@ import {
   LEVEL,
   STAGE,
   type Stage,
+  type Villager,
   WAVES,
   type World,
 } from '../../../rules/index.ts';
-import type { GameAssets } from '../manifest.ts';
-import { Actor, createWeapon } from './actor.ts';
+import type { GameAssets, SoundName } from '../manifest.ts';
+import { Actor, createEverybody, createPerson, createWeapon } from './actor.ts';
+import { comeApart, endOf } from './deaths.ts';
 import { buildVillage, lampPositions } from './village.ts';
-
-export type SoundName = {
-  [K in keyof GameAssets]: GameAssets[K] extends AudioBuffer ? K : never;
-}[keyof GameAssets];
 
 /** Real lights are expensive, so a few of them move to wherever there is fire. */
 const FIRE_LIGHTS = 5;
 const CAMERA = { height: 4.2, distance: 14.5, target: 2.5 };
 const HEAVY_BLOW = 20;
+/** The village had cabbage soup. */
+const SOUP: Fluid = ['#8f8a22', '#a8a03a', '#7f9a3a'];
+/** What runs in monsters. */
+const ICHOR: Fluid = ['#6fae2a', '#4f8f24', '#a4d94a'];
+/** Blood does not shine at night. */
+const DARKNESS = 0.4;
+/** After so many ticks, whoever died did so before we came. */
+const OLD_NEWS = 15;
 
 /**
  * Draws the world and lets it be heard. What happened is worked out by comparing each entity
@@ -35,10 +50,15 @@ export class GameView implements View {
   readonly #getWorld: () => { world: World; playerId: number };
   readonly #village: ReturnType<typeof buildVillage>;
   readonly #particles = new Particles();
+  readonly #smoke = new Particles(300, 'smoke');
+  readonly #red: Gore;
+  readonly #green: Gore;
   readonly #moon = new THREE.DirectionalLight('#a9bcff', 2.4);
   readonly #fireLights: THREE.PointLight[] = [];
   readonly #sky: THREE.Mesh;
   readonly #actors = new Map<number, Actor>();
+  /** Bodies that the rules have forgotten already. */
+  #sinking: Actor[] = [];
   readonly #items = new Map<number, THREE.Object3D>();
   #before: World = new Map();
   #cameraX: number = LEVEL.start + 5;
@@ -54,6 +74,15 @@ export class GameView implements View {
     this.#sounds = sounds;
     this.#getWorld = getWorld;
     this.#village = buildVillage(assets);
+    const play = (sound: SoundName, at: THREE.Vector3Like, volume: number) =>
+      this.#play(sound, at.x, volume);
+    const heightAt = () => 0;
+    this.#red = new Gore({ parts: assets.gore, heightAt, play });
+    this.#green = new Gore({
+      ...{ parts: assets.ichor, heightAt, play, blood: ICHOR, hole: '#1d4a10', capacity: 0.4 },
+      ...{ gut: ['#9ad08a', '#4f8f56'], size: 1.2, build: 1.25 },
+    });
+    this.#smoke.brightness = 0.35;
 
     this.scene.fog = new THREE.Fog('#2d2a40', 22, 60);
     this.scene.add(new THREE.HemisphereLight('#7f8fd0', '#2a2430', 1.5));
@@ -75,7 +104,27 @@ export class GameView implements View {
       new THREE.PlaneGeometry(120, 30),
       new THREE.MeshBasicMaterial({ map: assets.sky, fog: false, toneMapped: false }),
     );
-    this.scene.add(this.#sky, this.#village.object, this.#particles.object);
+    this.scene.add(this.#sky, this.#village.object, this.#particles.object, this.#smoke.object);
+    this.scene.add(this.#red.object, this.#green.object);
+  }
+
+  rehearse(): THREE.Object3D {
+    const group = new THREE.Group();
+    for (const model of createEverybody(this.#assets)) {
+      model.prepareHits();
+      group.add(model.object);
+    }
+    const { weapons, gore, ichor } = this.#assets;
+    for (const { scene } of [weapons, gore, ichor]) {
+      group.add(new AnimatedModel({ scene, animations: [] }).object);
+    }
+    // Weapons on the ground keep the material of the file.
+    group.add(getPart(weapons, 'club').clone());
+    const villager = createPerson(this.#assets, 'villager_0').model;
+    const monster = createPerson(this.#assets, 'monster_0').model;
+    group.add(villager.object, this.#red.rehearse(villager));
+    group.add(monster.object, this.#green.rehearse(monster));
+    return group;
   }
 
   update(delta: number, time: number): void {
@@ -87,14 +136,22 @@ export class GameView implements View {
       } else if (entity.kind === 'item') {
         this.#showItem(id, entity, before === undefined && this.#before.size > 0, time);
       } else if (before?.kind === 'stage') {
-        this.#hearStage(entity, before);
+        this.#followStage(entity, before);
       }
     }
+    this.#letLie(world);
     for (const [id, actor] of this.#actors) {
       if (world.has(id)) continue;
-      actor.model.dispose();
+      const last = this.#before.get(id);
+      if (last?.kind === 'villager' && last.action === 'ko') this.#sinking.push(actor);
+      else actor.model.dispose();
       this.#actors.delete(id);
     }
+    this.#sinking = this.#sinking.filter((actor) => {
+      if (actor.sink(delta)) return true;
+      actor.model.dispose();
+      return false;
+    });
     for (const [id, item] of this.#items) {
       if (world.has(id)) continue;
       item.removeFromParent();
@@ -106,19 +163,108 @@ export class GameView implements View {
     this.#burn(world, delta, time);
     this.#village.update(time);
     this.#particles.update(delta);
+    this.#smoke.update(delta);
+    this.#red.update(delta, DARKNESS);
+    this.#green.update(delta, DARKNESS);
   }
 
   // ---- Fighters and items ----
 
   #showFighter(id: number, fighter: Fighter, before: Entity | undefined, delta: number): void {
     let actor = this.#actors.get(id);
+    const last = before?.kind === fighter.kind ? (before as Fighter) : undefined;
+    const isDown = fighter.action === 'ko';
+    if (actor && last?.action === 'ko' && !isDown) {
+      // Somebody has sewn it together again.
+      actor.model.dispose();
+      actor = undefined;
+    }
+    const isNew = !actor;
     if (!actor) {
       actor = new Actor(this.#assets, fighter, id);
       this.#actors.set(id, actor);
       this.scene.add(actor.model.object);
     }
-    if (before?.kind === fighter.kind) this.#react(actor, fighter, before as Fighter);
+    if (last) this.#react(actor, fighter, last);
     actor.update(fighter, delta);
+    if (isDown && (isNew || last?.action !== 'ko')) this.#comeApart(id, actor, fighter);
+    if (fighter.kind === 'villager' && fighter.action === 'vomit') {
+      const { before: from, now } = actor.progress;
+      this.#red.vomit(actor.model, SOUP, ['carrot', 'chunk'], from, now, delta);
+    }
+    if (actor.charred && fighter.actionTicks < 90 && Math.random() < delta * 14) {
+      const at = middleOf(actor.model);
+      this.#smoke.burst({
+        ...{ at, color: '#3a3436', count: 1, size: 0.5, life: 1.6, speed: 0.15, gravity: -0.5 },
+        ...{ drift: { x: 0.1, y: 0.7, z: 0 }, spread: 0.3 },
+      });
+    }
+  }
+
+  /** Those who are held lie in hands, wherever these are in the present pose. */
+  #letLie(world: World): void {
+    for (const [id, entity] of world) {
+      if (entity.kind !== 'villager' || entity.action !== 'held') continue;
+      const holder = this.#actors.get(entity.holder);
+      if (holder) this.#actors.get(id)?.lieIn(holder);
+    }
+  }
+
+  // ---- Blood ----
+
+  #comeApart(id: number, actor: Actor, fighter: Fighter): void {
+    const { model } = actor;
+    model.object.updateMatrixWorld(true);
+    const villager = fighter.kind === 'villager';
+    const gore = villager ? this.#red : this.#green;
+    const wounds = villager ? endOf(fighter.cause, id) : comeApart(id);
+    actor.charred = villager && (fighter.cause === 'burn' || fighter.cause === 'torch');
+    if (fighter.actionTicks > OLD_NEWS) return gore.settle(model, wounds);
+    if (villager && fighter.cause === 'pitchfork') this.#pierce(gore, actor, fighter);
+    gore.maim(model, wounds);
+    // Without a head nobody screams.
+    const quiet = wounds.pops || wounds.off.includes('head');
+    if (!quiet) this.#play(villager ? 'scream' : 'roar', fighter.x, 0.8);
+  }
+
+  /** Holes where the tines went in. */
+  #pierce(gore: Gore, { model }: Actor, { right }: Fighter): void {
+    model.object.updateMatrixWorld(true);
+    const chest = middleOf(model);
+    // Everybody faces what hits them.
+    const way = new THREE.Vector3(right ? -1 : 1, 0, -0.35).normalize();
+    for (const y of [0.02, 0.16]) {
+      const from = chest.clone().addScaledVector(way, -1.5);
+      from.y += y;
+      const hit = model.hit(new THREE.Ray(from, way), 0.06);
+      if (hit) gore.shoot(model, hit);
+    }
+  }
+
+  /** Hurt, but still there. */
+  #injure(actor: Actor, now: Fighter, lost: number, weapon: Villager['weapon'] | undefined): void {
+    const gore = now.kind === 'villager' ? this.#red : this.#green;
+    const at = middleOf(actor.model);
+    if (weapon === 'pitchfork') return this.#pierce(gore, actor, now);
+    gore.bleed({ ...at, y: at.y + 0.35 }, Math.min(1.2, lost / 30), {
+      x: now.x + (now.right ? 1 : -1),
+      z: now.z - 0.2,
+    });
+    if (now.kind === 'villager' && weapon !== 'torch' && Math.random() < 0.6) {
+      gore.knockTeeth(actor.model);
+    }
+  }
+
+  /** What the closest of the others is holding, who has probably just used it. */
+  #weaponAgainst({ kind, x, z }: Fighter): Villager['weapon'] | undefined {
+    let best: Fighter | undefined;
+    const far = (one: Fighter) => Math.hypot(one.x - x, one.z - z);
+    for (const other of this.#before.values()) {
+      if (other.kind === kind || (other.kind !== 'monster' && other.kind !== 'villager')) continue;
+      if (kind === 'monster' && !['stab', 'swing', 'punch1'].includes(other.action)) continue;
+      if (far(other) < 4 && (!best || far(other) < far(best))) best = other;
+    }
+    return best && (best.action === 'stab' || best.action === 'swing') ? best.weapon : undefined;
   }
 
   #showItem(id: number, item: Item, isNew: boolean, time: number): void {
@@ -149,12 +295,14 @@ export class GameView implements View {
       } else if (started === 'land') {
         this.#play('slam', now.x);
         this.#shake = 0.35;
-        const dust = { color: '#6b6472', count: 36, size: 0.5, life: 0.6, speed: 5 };
-        this.#particles.burst({ ...dust, at: { x: now.x, y: 0.1, z: now.z }, gravity: 0 });
+        const dust = { color: '#8d8594', count: 40, size: 0.6, life: 0.7, speed: 4.5 };
+        this.#smoke.burst({ ...dust, at: { x: now.x, y: 0.15, z: now.z }, gravity: 0 });
       } else if (started === 'held' || (started === 'thrown' && villager)) {
         this.#play('scream', now.x, 0.7);
-      } else if (started === 'ko') {
-        this.#play(villager ? 'scream' : 'roar', now.x, 0.8);
+      } else if (started === 'tear') {
+        this.#play('roar', now.x, 0.7);
+      } else if (started === 'vomit') {
+        this.#play('retch', now.x, 0.8);
       }
     }
     if (lost > 0 && now.burning > 0 && lost <= 5 && before.burning > now.burning) return; // just fire
@@ -165,22 +313,18 @@ export class GameView implements View {
       if (heavy) this.#shake = Math.max(this.#shake, 0.16);
       if (villager && Math.random() < 0.5) this.#shout(now.x);
       if (!villager) this.#play('groan', now.x, 0.35);
-      const at = { x: now.x, y: now.y + 1.3, z: now.z + 0.3 };
-      const color = villager ? '#ffd27a' : '#9dff70';
-      this.#particles.burst({
-        at,
-        color,
-        count: heavy ? 22 : 10,
-        speed: heavy ? 5 : 3,
-        size: 0.16,
-      });
+      if (started !== 'ko') this.#injure(actor, now, lost, this.#weaponAgainst(now));
     }
     if (now.burning > before.burning) this.#play('ignite', now.x, 0.8);
     if (before.weapon === 'none' && now.weapon !== 'none') this.#play('pickup', now.x, 0.8);
   }
 
-  #hearStage(now: Stage, before: Stage): void {
+  #followStage(now: Stage, before: Stage): void {
     if (now.phase === before.phase) return;
+    if (now.phase === 'go' && before.phase !== 'fight') {
+      this.#red.clear();
+      this.#green.clear();
+    }
     if (now.phase === 'fight') this.#sounds.play('bell', { volume: 0.7, vary: 0 });
     if (now.phase === 'won') this.#sounds.play('roar', { vary: 0 });
   }

@@ -40,6 +40,10 @@ export const MONSTER = {
   reviveTicks: 120,
 };
 export const VILLAGER = { health: 45, speed: 2.4, chargeSpeed: 3.4, panicSpeed: 4.6 };
+/** How many different villagers there are. */
+export const LOOKS = 10;
+/** How long a defeated villager stays on the ground. Has to be less than `actionTicks` can count. */
+export const KO_TICKS = 120;
 export const GRAVITY = 26;
 /** How many villagers may attack the same monster at once. The others wait their turn. */
 export const MAX_ATTACKERS = 2;
@@ -86,6 +90,7 @@ const MONSTER_MOVES: Partial<Record<Action, Move>> = {
   swing: strike(15),
   stab: strike(15),
   throw: strike(14),
+  tear: strike(26),
   grab: { ticks: 9 },
   land: { ticks: 14 },
   hit: { ticks: 9 },
@@ -97,6 +102,7 @@ const VILLAGER_MOVES: Partial<Record<Action, Move>> = {
   stab: strike(38, { reach: 2.4 }),
   hit: { ticks: 12 },
   down: { ticks: 42 },
+  vomit: { ticks: 75 },
 };
 
 export const moveOf = ({ kind, action }: Pick<Fighter, 'kind' | 'action'>): Move | undefined =>
@@ -106,5 +112,9 @@ export const moveOf = ({ kind, action }: Pick<Fighter, 'kind' | 'action'>): Move
 export const SLAM = { fallSpeed: 14, radius: 2.8, damage: 30, push: 6, lift: 6 };
 /** Being used as a projectile. */
 export const THROWN = { speed: 13, lift: 4.5, landingDamage: 26, damage: 24, push: 6, lift2: 5 };
+/** Ripping somebody in two is slow, but good for a monster's health. */
+export const TEAR = { heal: 10, lift: 3 };
+/** Whoever has to watch somebody die this close by may get sick. */
+export const DISGUST = { radius: 4.5, chance: 0.3 };
 export const TOSS = { speed: 15, lift: 2.5 };
 export const HOLD_HEIGHT = 1.75;

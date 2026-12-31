@@ -4,7 +4,9 @@ import type { Monster, Stage, Weapon } from './entities.ts';
 import {
   ARENA_HALF_WIDTH,
   EXTRA_PER_PLAYER,
+  KO_TICKS,
   LEVEL,
+  LOOKS,
   MONSTER,
   TICK_RATE,
   VILLAGER,
@@ -15,8 +17,6 @@ import {
 const SPAWN_INTERVAL = 26;
 const LOST_TICKS = 4 * TICK_RATE;
 const WON_TICKS = 9 * TICK_RATE;
-/** How long a defeated villager stays on the ground. */
-const KO_TICKS = 80;
 
 /** Runs the level: starts fights, sends in villagers, and decides who has won. */
 export function runStage(draft: Draft): void {
@@ -80,7 +80,8 @@ function spawnVillager(draft: Draft, x: number, weapon: Weapon): void {
   draft.add({
     ...{ kind: 'villager', x, y: 0, z: (draft.random(id) - 0.5) * 2 * LEVEL.halfDepth },
     ...{ vx: 0, vy: 0, vz: 0, right: false, action: 'free', actionTicks: 0 },
-    ...{ health: VILLAGER.health, burning: 0, immune: 0, look: id % 3, holder: 0 },
+    ...{ health: VILLAGER.health, burning: 0, immune: 0, holder: 0 },
+    ...{ look: id % LOOKS, cause: 'none' },
     ...{ weapon, weaponUses: usesOf(weapon), patience: Math.round(draft.random(id, 1) * 60) },
   });
 }

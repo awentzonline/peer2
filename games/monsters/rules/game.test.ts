@@ -4,7 +4,7 @@ import { STAGE } from './draft.ts';
 import type { Entity, Input, Item, Monster, Stage, Villager, Weapon, World } from './entities.ts';
 import { type ChatMessage, game } from './game.ts';
 import { monsters } from './room.ts';
-import { LEVEL, MONSTER, VILLAGER, WAVES } from './tuning.ts';
+import { KO_TICKS, LEVEL, LOOKS, MONSTER, VILLAGER, WAVES } from './tuning.ts';
 
 const none = game.neutralInput;
 
@@ -49,7 +49,7 @@ class Scene {
     const villager: Villager = {
       ...{ kind: 'villager', x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, right: false, action: 'hit' },
       ...{ actionTicks: 0, health: VILLAGER.health, weapon, weaponUses: 5, burning: 0, immune: 0 },
-      ...{ look: 0, holder: 0, patience: 200, ...change },
+      ...{ look: 0, cause: 'none', holder: 0, patience: 200, ...change },
     };
     this.world = new Map(this.world).set(id, villager);
     return id;
@@ -126,6 +126,26 @@ describe('monster', () => {
     expect(scene.get<Villager>(target).health).toBeLessThan(VILLAGER.health);
   });
 
+  test('rips a held villager apart, which does it good', () => {
+    const scene = new Scene().edit(1, { health: 50 });
+    const id = scene.villager(6);
+    scene.tap('grab', 12).tap('jump', 14);
+    expect(scene.me).toMatchObject({ holding: 0, score: 1, health: 60, y: 0 });
+    expect(scene.get<Villager>(id)).toMatchObject({ action: 'ko', cause: 'torn', health: 0 });
+    scene.run(KO_TICKS);
+    expect(scene.world.has(id)).toBe(false);
+    expect(scene.me.action).toBe('free');
+  });
+
+  test('has nobody to rip apart once the victim is gone', () => {
+    const scene = new Scene();
+    const id = scene.villager(6);
+    scene.tap('grab', 12).tap('jump').edit(id, { action: 'free', holder: 0 });
+    scene.run(20);
+    expect(scene.me).toMatchObject({ holding: 0, score: 0 });
+    expect(scene.get<Villager>(id).action).not.toBe('ko');
+  });
+
   test('a held villager falls when the monster disappears', () => {
     const scene = new Scene(2);
     const id = scene.villager(6);
@@ -196,6 +216,55 @@ describe('villagers', () => {
       const busy = scene.all<Villager>('villager').filter(({ action }) => action === 'punch1');
       expect(busy.length).toBeLessThanOrEqual(3);
     }
+  });
+});
+
+describe('the end of a villager', () => {
+  /** Finishes one with little health, and tells what it died of. */
+  const causeOf = (monster: Partial<Monster>, act: (scene: Scene) => void, x = 6.4) => {
+    const scene = new Scene().edit(1, monster);
+    const id = scene.villager(x, 'none', { health: 1 });
+    act(scene);
+    return scene.get<Villager>(id).cause;
+  };
+
+  test('remembers what it was', () => {
+    const hit = (scene: Scene) => scene.tap('attack', 12);
+    expect(causeOf({}, hit)).toBe('punch');
+    expect(causeOf({}, (scene) => scene.tap('jump', 6).tap('attack', 10))).toBe('slam');
+    expect(causeOf({ action: 'smash', actionTicks: 0 }, (scene) => scene.run(12))).toBe('smash');
+    for (const weapon of ['club', 'pitchfork', 'torch'] as const) {
+      expect(causeOf({ weapon, weaponUses: 5 }, hit)).toBe(weapon);
+      expect(causeOf({ weapon, weaponUses: 5 }, (scene) => scene.tap('grab', 20), 10)).toBe(weapon);
+    }
+    expect(causeOf({}, (scene) => scene.tap('grab', 12).tap('attack', 30))).toBe('thrown');
+  });
+
+  test('makes some of those who watch sick, for a while', () => {
+    const scene = new Scene();
+    const far = scene.villager(30, 'none', { action: 'free' });
+    for (let i = 0; i < 20; i++) scene.villager(7 + i * 0.1, 'none', { action: 'free' });
+    scene.villager(6.4, 'none', { health: 1 });
+    scene.tap('attack', 6);
+    const sick = () => scene.all<Villager>('villager').filter(({ action }) => action === 'vomit');
+    expect(sick().length).toBeGreaterThan(1);
+    expect(sick().length).toBeLessThan(15);
+    expect(scene.get<Villager>(far).action).toBe('free');
+    expect(scene.run(80) && sick()).toEqual([]);
+  });
+
+  test('comes to all kinds of people', () => {
+    const scene = new Scene().edit(STAGE, { phase: 'fight', wave: 3, toSpawn: 20 });
+    const looks = new Set<number>();
+    for (let i = 0; i < 700; i++) {
+      scene.run(1).edit(1, { health: MONSTER.health });
+      for (const { look } of scene.all<Villager>('villager')) looks.add(look);
+      if (i % 40 === 0) {
+        for (const [id, { kind }] of scene.world)
+          if (kind === 'villager') scene.edit(id, { action: 'ko' });
+      }
+    }
+    expect(looks.size).toBe(LOOKS);
   });
 });
 

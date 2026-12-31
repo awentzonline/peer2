@@ -1,10 +1,12 @@
 import type { EntityId } from '@peer/net';
 import { type Draft, directionOf, start } from './draft.ts';
-import type { Fighter, Monster, Villager } from './entities.ts';
-import { FIRE, moveOf, SLAM, VILLAGER_DAMAGE, WEAPONS } from './tuning.ts';
+import type { Cause, Fighter, Monster, Villager } from './entities.ts';
+import { DISGUST, FIRE, moveOf, SLAM, VILLAGER_DAMAGE, WEAPONS } from './tuning.ts';
 
 interface Blow {
   damage: number;
+  /** What it was, in case it is the last one. */
+  cause: Cause;
   /** Speed given to the target, along x. */
   push: number;
   /** Knocks the target down, thrown upwards this fast. */
@@ -18,16 +20,19 @@ interface Blow {
 export function resolveStrikes(draft: Draft): void {
   for (const [id, monster] of draft.monsters()) {
     const move = moveOf(monster);
-    if (monster.actionTicks !== move?.strikeAt || monster.action === 'throw') continue;
+    if (monster.actionTicks !== move?.strikeAt) continue;
+    if (monster.action === 'throw' || monster.action === 'tear') continue; // see monster.ts
     const weapon = monster.weapon === 'none' ? undefined : WEAPONS[monster.weapon];
     const armed = monster.action === 'swing' || monster.action === 'stab' ? weapon : undefined;
     const { damage = 0, reach = 0, push = 0 } = armed ?? move;
     const lift = armed ? 5 : move.lift;
+    const cause: Cause = armed ? monster.weapon : monster.action === 'smash' ? 'smash' : 'punch';
     let hits = 0;
     for (const [, villager] of draft.villagers()) {
       if (!isInReach(monster, villager, reach, 1)) continue;
-      const blow = {
+      const blow: Blow = {
         damage,
+        cause,
         push: push * directionOf(monster),
         ignites: armed !== undefined && monster.weapon === 'torch',
         by: id,
@@ -64,7 +69,9 @@ export function slam(draft: Draft, id: EntityId, monster: Monster): void {
     const dx = villager.x - monster.x;
     if (Math.hypot(dx, villager.z - monster.z) > SLAM.radius || villager.y > 1) continue;
     const { damage, push, lift } = SLAM;
-    hurtVillager(draft, villager, { damage, push: push * (dx < 0 ? -1 : 1), lift, by: id });
+    hurtVillager(draft, villager, {
+      ...{ damage, lift, by: id, cause: 'slam', push: push * (dx < 0 ? -1 : 1) },
+    });
   }
 }
 
@@ -78,7 +85,7 @@ export function hurtVillager(draft: Draft, villager: Villager, blow: Blow): bool
   if (blow.push !== 0) villager.right = blow.push < 0; // face where it came from
 
   if (villager.health === 0) {
-    defeat(draft, villager, blow.by);
+    defeat(draft, villager, blow.cause, blow.by);
     villager.vy = Math.max(villager.vy, blow.lift ?? 3);
   } else if (blow.lift !== undefined) {
     dropWeapon(draft, villager);
@@ -91,12 +98,24 @@ export function hurtVillager(draft: Draft, villager: Villager, blow: Blow): bool
   return true;
 }
 
-function defeat(draft: Draft, villager: Villager, by: EntityId | undefined): void {
+export function defeat(draft: Draft, villager: Villager, cause: Cause, by?: EntityId): void {
   dropWeapon(draft, villager);
   villager.holder = 0;
+  villager.health = 0;
+  villager.cause = cause;
   start(villager, 'ko');
   const monster = by === undefined ? undefined : draft.monster(by);
   if (monster) monster.score++;
+  disgust(draft, villager);
+}
+
+/** Not everybody in the village has the stomach for this. */
+function disgust(draft: Draft, { x, z }: Villager): void {
+  for (const [id, witness] of draft.villagers()) {
+    if (witness.action !== 'free' || witness.burning > 0 || witness.y > 0) continue;
+    if (Math.hypot(witness.x - x, witness.z - z) > DISGUST.radius) continue;
+    if (draft.random(id, 2) < DISGUST.chance) start(witness, 'vomit');
+  }
 }
 
 function hurtMonster(draft: Draft, monster: Monster, villager: Villager): void {
@@ -139,7 +158,7 @@ export function burn(draft: Draft, fighter: Fighter): void {
     if (fighter.health === 0) {
       const holder = draft.monster(fighter.holder);
       if (holder) holder.holding = 0;
-      defeat(draft, fighter, undefined);
+      defeat(draft, fighter, 'burn');
     }
   } else {
     // Fire hurts, but never finishes a monster: that has to be a villager's blow.

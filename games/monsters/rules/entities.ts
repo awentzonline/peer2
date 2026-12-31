@@ -48,6 +48,22 @@ const actionName = oneOf(
   'ko',
   'held',
   'thrown',
+  'tear',
+  'vomit',
+);
+/** What finished a villager. The rules do not care, but it decides what is left of them. */
+const causeName = oneOf(
+  'none',
+  'punch',
+  'smash',
+  'slam',
+  'club',
+  'pitchfork',
+  'torch',
+  'burn',
+  'thrown',
+  'bowled',
+  'torn',
 );
 
 const body = {
@@ -82,8 +98,10 @@ const monster = struct({
 
 const villager = struct({
   ...body,
-  look: uint(2),
-  /** The monster that holds, or has just thrown, this villager; 0 for none. */
+  /** Which of the people in the village this is, up to LOOKS. */
+  look: uint(4),
+  cause: causeName,
+  /** The monster that holds, or has just thrown or torn, this villager; 0 for none. */
   holder: varuint,
   /** Ticks until the next attack. */
   patience: uint(8),
@@ -124,4 +142,5 @@ export type Stage = Extract<Entity, { kind: 'stage' }>;
 export type Fighter = Monster | Villager;
 export type Weapon = Infer<typeof weaponName>;
 export type Action = Infer<typeof actionName>;
+export type Cause = Infer<typeof causeName>;
 export type World = Entities<Entity>;

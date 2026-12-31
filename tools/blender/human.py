@@ -24,6 +24,8 @@ HEIGHT = 1.75
 HEAD_PIVOT = (0, 0.01, 1.47)
 
 SKINS = ["#f0c8a8", "#e3b08a", "#d9a07a", "#c98f6a", "#a9714d", "#8a5a3c", "#6b4530"]
+UNDEAD = ["#86a45f", "#8fae9a", "#a3a88a", "#9a9fb5"]
+"""Of those who were put together from others."""
 HAIRS = ["#2a1c14", "#4a2f1a", "#6b4423", "#a4602c", "#c98f4a", "#d8c080", "#8c8880", "#dcd8ce"]
 CLOTHS = ["#a04a38", "#5b7a94", "#c9b68c", "#7fa06a", "#7d4a5e", "#c98a3c", "#6d7f8a", "#8a6a9a"]
 IRISES = ["#5a7a8a", "#6b4a2b", "#5f7a45", "#3a2a1c"]
@@ -32,7 +34,7 @@ EARTHS = ["#4b5a6e", "#54483a", "#6b5236", "#3a3a44", "#5d5140", "#46543f"]
 
 
 STYLES = ["cartoon", "realistic"]
-HAIRSTYLES = ["none", "fringe", "short", "swept", "curly", "long", "bun", "braids", "mullet"]
+HAIRSTYLES = ["none", "fringe", "short", "swept", "curly", "long", "bun", "braids", "mullet", "flat", "beehive"]
 PATTERNS = ["plain", "stripes", "pinstripes", "checks", "plaid", "camouflage"]
 HATS = ["none", "wide", "cap", "bonnet", "coonskin", "top", "trucker"]
 
@@ -42,11 +44,11 @@ class Human:
     style: str = choice("cartoon", "Style", STYLES, "Realistic has a finer head, painted skin and single hairs")
 
     # Without other limits: from 0 to 1, with 0.5 for nobody in particular.
-    height: float = amount(1.75, "Body", "In metres", 1.4, 2.05)
+    height: float = amount(1.75, "Body", "In metres. Nobody is born with more than 2.05", 1.4, 2.4)
     fat: float = amount(0.3, "Body")
     muscle: float = amount(0.4, "Body")
     bust: float = amount(0.0, "Body")
-    skin: str = color("#d9a07a", "Body", SKINS)
+    skin: str = color("#d9a07a", "Body", [*SKINS, *UNDEAD])
 
     head: float = amount(1.18, "Face", "Size of the head. Above 1.1 is a caricature", 0.95, 1.4)
     face_length: float = amount(0.5, "Face")
@@ -100,10 +102,14 @@ class Human:
     scarf: str | None = color(None, "Extras", CLOTHS)
     skirt: str | None = color(None, "Extras", CLOTHS, "Makes a dress, with the shirt in the same colour")
     apron: str | None = color(None, "Extras", ["#e6dcc4", "#b9a98a"], "Only over a skirt")
+    coat: str | None = color(None, "Extras", ["#2b2a33", "#3d3028", "#34402f", "#5a2a30"], "Open in front, and too short in the sleeves. Not with a skirt")
     fringe: str | None = color(None, "Extras", ["#8f6535", "#6b4a2b"], "On shirt and trousers, as on buckskin")
     mask: str | None = color(None, "Extras", CLOTHS)
     glasses: str | None = color(None, "Extras", ["#c9a24a", "#8c8880", "#2a2628"], "The colour of the wire")
     lenses: str | None = color(None, "Extras", ["#15171a", "#4a3a1c", "#2c4a5c"], "Makes sunglasses, if there are glasses")
+
+    stitches: int = count(0, "Quirks", 5, "Where somebody was sewn together: three on the face, which has to be a cartoon, then the wrists")
+    bolts: str | None = color(None, "Quirks", ["#9aa3ad", "#a5613a"], "In the neck, for the lightning. Only cartoons have them")
 
     seed: int = count(1, "Quirks", 9999, "For everything not worth a number: crooked noses, tempers, where warts and patches are")
 
@@ -283,7 +289,11 @@ def neck_of(human):
 
 def flushed(skin, amount):
     """Skin with more blood in it. What is red on pale skin is hardly warmer on dark skin."""
-    light = sum(int(skin[i : i + 2], 16) for i in (1, 3, 5)) / 765
+    red, green, blue = (int(skin[i : i + 2], 16) for i in (1, 3, 5))
+    if green > red or blue > red:
+        # The blood of the undead has seen better days.
+        return blend(skin, shade(skin, 0.72), amount)
+    light = (red + green + blue) / 765
     pale = min(1, max(0, (light - 0.3) / 0.45))
     warm = blend(shade(skin, 0.88), "#b8463a", 0.12 + 0.88 * pale)
     return blend(skin, warm, amount * (0.55 + 0.45 * pale))
@@ -312,8 +322,12 @@ def cloth(color, pattern, row, column):
     return color
 
 
+def coat_of(h):
+    return None if h.skirt or h.fringe else h.coat
+
+
 def bare_arms(h):
-    return h.sleeveless and not h.fringe and not h.skirt
+    return h.sleeveless and not h.fringe and not h.skirt and not coat_of(h)
 
 
 def shares(z):
@@ -461,6 +475,23 @@ def torso(skin, h, rng):
             skin.ball(surface(z, 0.1, 0.02), (0.008, 0.005, 0.008), "#c9a24a", shares(z), 6, 3)
         chain = [surface(z, a, 0.026) for a, z in ((0.1, 1.06), (0.3, 1.028), (0.5, 1.018), (0.7, 1.012))]
         skin.tube(chain, [0.0035] * 4, "#d8b34f", [shares(1.03)] * 4, 4)
+    if coat_of(h):
+        # Hangs open, over whatever is below, with wide lapels.
+        def hanging(z):
+            gap = 0.3 + 0.32 * max(0, (z - 1.13) / 0.25) ** 0.8 + 0.35 * max(0, (0.98 - z) / 0.2)
+            return [gap + (2 * math.pi - 2 * gap) * i / 24 for i in range(25)]
+
+        tall = [0.78, 0.81, 0.85, 0.89, 0.93, 0.97, 1.01, 1.05, 1.09, 1.13, 1.17, 1.21, 1.25, 1.29, 1.33, 1.36, 1.39]
+        rows = [[skin.point(surface(max(z, 0.87), a, 0.026 + 0.16 * max(0, 0.95 - z) + 0.004 * math.sin(i * 2.1 + z * 9)) + Vector((0, 0, min(0, z - 0.87))), shares(z))
+                 for i, a in enumerate(hanging(z))] for z in tall]  # fmt: skip
+        skin.grid(rows, lambda _row, column: shade(h.coat, 0.86) if column in (0, 23) else h.coat, closed=False)
+        for sign in (1, -1):
+            lapel = [[skin.point(surface(z, sign * (hanging(z)[0] + f * wide), 0.031 + f * 0.006), shares(z)) for f in (-0.1, 0.5, 1)]
+                     for z, wide in ((1.05, 0.03), (1.12, 0.22), (1.19, 0.36), (1.26, 0.42), (1.32, 0.4), (1.36, 0.34), (1.39, 0.26))]  # fmt: skip
+            skin.grid(lapel, shade(h.coat, 1.5), closed=False)
+            strip([0.965, 0.98, 1.0], between(sign * 0.75, sign * 1.2, 3), shade(h.coat, 0.7), 0.034, thick=0.005)
+            for z in (0.98, 1.05):
+                skin.ball(surface(z, sign * (hanging(z)[0] + 0.07), 0.031), (0.012, 0.007, 0.012), "#8c8880", shares(z), 8, 3)
     if h.braces:
         for sign in (1, -1):
             for near, far in ((0.52, 0.62), (math.pi - 0.3, math.pi - 0.62)):
@@ -597,8 +628,11 @@ def arm(skin, h, side, x):
     up, low, hand = f"arm_{side}", f"fore_{side}", f"hand_{side}"
     puff = 0.16 if h.skirt else 0
     bared = bare_arms(h)
-    rolled = bared or (h.rolled and not h.fringe and not h.skirt)
-    cuff = 9 if bared else 0.965 if rolled else 0.81
+    coat = coat_of(h)
+    rolled = bool(bared or coat or (h.rolled and not h.fringe and not h.skirt))
+    cuff = 9 if bared else 0.885 if coat else 0.965 if rolled else 0.81
+    sleeve, pattern = (coat, "plain") if coat else (h.shirt, "plain" if h.fringe else h.pattern)
+    thick += 0.006 * bool(coat)
     # Height, size, how far inwards.
     shape = [(1.4, 0.3, -0.085), (1.385, 0.62, -0.062), (1.36, 0.86, -0.034), (1.32, 0.99 + puff, -0.012), (1.27, 1.06 + puff, -0.002),
              (1.21, 1.06 + puff * 0.7, 0), (1.14, 0.98, 0), (1.05, 0.93, 0), (0.98, 0.95, 0), (0.88, 0.84, 0), (0.8, 0.76, 0), (0.75, 0.7, 0)]  # fmt: skip
@@ -611,9 +645,9 @@ def arm(skin, h, side, x):
 
     def ring(z, grow=0.0, ripple=0.0, phase=0.0):
         size, inward = curve(shape, z)
-        if rolled and z < 0.94:
+        if rolled and z < min(0.94, cuff):
             # A bare arm gets as thin as the wrist.
-            size += (0.03 / thick - size) * min(1, (0.94 - z) / 0.13)
+            size += (0.03 / thick - size) * min(1, (min(0.94, cuff) - z) / (min(0.94, cuff) - 0.81))
         r = thick * size + grow
         row = []
         for i in range(12):
@@ -629,16 +663,16 @@ def arm(skin, h, side, x):
         crease = 0.0045 * bump(z - 1.05, 0.06) + 0.004 * bump(z - cuff - 0.05, 0.06)
         bare = rolled and z < cuff
         rows.append(ring(z, -0.006 if bare else crease * (1 if j % 2 else -1), 0 if bare else 0.0025 + crease * 0.5, j * 1.9))
-    skin.grid(rows, lambda row, column: h.skin if rolled and heights[row] < cuff + 0.01 else cloth(h.shirt, "plain" if h.fringe else h.pattern, row, column),
+    skin.grid(rows, lambda row, column: h.skin if rolled and heights[row] < cuff + 0.01 else cloth(sleeve, pattern, row, column),
               caps=(True, True))  # fmt: skip
-    if h.pattern == "pinstripes" and not h.fringe and not bared:
+    if pattern == "pinstripes" and not bared:
         for i in range(8):
             line = [rows[j][(i * 3 // 2) % 12].co for j, z in enumerate(heights) if (not rolled or z > cuff + 0.03) and j > 1]
             away = [p + (p - Vector((far + curve(shape, z)[1] * out, 0, p.z))).normalized() * 0.0015 for p, z in zip(line, heights[2:])]
             skin.tube(away, [0.0014] * len(away), shade(h.shirt, 0.35), [follows(z) for z in heights[2 : 2 + len(away)]], 3)
-    tone = "#ece4d0" if h.skirt else shade(h.shirt, 0.86)
+    tone = "#ece4d0" if h.skirt else shade(sleeve, 0.86)
     if rolled:
-        edge = [ring(z, grow) for z, grow in ((0.995, 0.004), (0.99, 0.013), (0.965, 0.015), (0.945, 0.013), (0.943, 0.002))]
+        edge = [ring(cuff + up, grow) for up, grow in ((0.03, 0.004), (0.025, 0.013), (0, 0.015), (-0.02, 0.013), (-0.022, 0.002))]
     else:
         edge = [ring(z, grow) for z, grow in ((0.832, 0.002), (0.828, 0.008), (0.79, 0.011), (0.762, 0.012), (0.76, 0.002))]
     if not bared:
@@ -669,6 +703,45 @@ def arm(skin, h, side, x):
         skin.tube(path, [fat, fat * 1.06, fat * 1.0, fat * 0.72], lambda row, _c: knuckles if row == 0 else h.skin, grip, 5)
     skin.tube([(far, -0.022, 0.722), (far - out * 0.01, -0.05, 0.695), (far - out * 0.017, -0.062, 0.668), (far - out * 0.021, -0.06, 0.643)],
               [0.015, 0.0155, 0.0135, 0.009], h.skin, grip, 6)  # fmt: skip
+
+
+def seam(skin, path, normals, weights, size=1.0):
+    """A scar along a path, with the thread that holds it together."""
+    path, normals = [Vector(p) for p in path], [Vector(n).normalized() for n in normals]
+    skin.tube(path, [0.0035 * size] * len(path), "#4a2a2e", weights, 4, flat=0.6)
+    for i in range(1, len(path) - 1):
+        along = (path[i + 1] - path[i - 1]).normalized()
+        across = along.cross(normals[i]).normalized() * 0.015 * size
+        lift = normals[i] * 0.003 * size
+        skin.tube([path[i] - across, path[i] + lift * 1.6, path[i] + across], [0.0022 * size, 0.003 * size, 0.0022 * size], "#1d1416", weights, 4)
+
+
+def sewn_arm(skin, h, side, x):
+    """All around the wrist: that hand was somebody else's."""
+    far, z = math.copysign(shoulder_of(h), x), 0.835
+    ways = [Vector((math.cos(a), math.sin(a), 0)) for a in (2 * math.pi * i / 13 for i in range(14))]
+    seam(skin, [Vector((far, 0, z)) + way * 0.0385 for way in ways], ways, {f"fore_{side}": 1}, 1.1)
+
+
+def sewn_face(skin, h):
+    """Across the forehead, down a cheek, and along the jaw."""
+    scars = [
+        [(-0.62 + 0.14 * i, 1.722 - 0.0045 * i + 0.003 * (i % 2)) for i in range(8)],
+        [(0.62 + 0.035 * i, 1.622 - 0.012 * i) for i in range(6)],
+        [(-0.95 + 0.09 * i, 1.53 - 0.006 * i) for i in range(6)],
+    ]
+    for scar in scars[: h.stitches]:
+        points = [head_point(h, z, a, 0.0015) for a, z in scar]
+        seam(skin, points, [(math.sin(a), -math.cos(a), 0.1) for a, _ in scar], mix("head", "jaw", 0.8 if scar is scars[2] else 0), 1.2)
+
+
+def bolt(skin, h, x):
+    side = head_point(h, 1.508, x * 1.62)
+    out = lambda far: side + Vector((x * far, 0.008, 0))  # noqa: E731
+    metal = shade(h.bolts, 0.8)
+    skin.tube([out(-0.02), out(0.004), out(0.005), out(0.0075)], [0.026, 0.026, 0.024, 0.02], shade(h.skin, 0.7), {"head": 1}, 12)
+    skin.tube([out(-0.02), out(0.05)], [0.0125, 0.0125], metal, {"head": 1}, 8)
+    skin.tube([out(0.036), out(0.0361), out(0.057), out(0.058)], [0.012, 0.024, 0.024, 0.019], h.bolts, {"head": 1}, 6, smooth=False)
 
 
 def leg(skin, h, side, x, rng):
@@ -981,8 +1054,36 @@ def hair(skin, h, rng):
 
 
 def hair_tail(skin, h, locks, tones):
-    """What hangs down or is tied up."""
-    if h.hair == "long":
+    """What hangs down, stands up or is tied up."""
+    if h.hair == "flat":
+        # As if somebody had closed a lid.
+        skin.loft([((0, 0.006, z), (wide, 0, 0), (0, deep, 0), {"head": 1}) for z, wide, deep in (
+            (1.71, 0.108, 0.114), (1.732, 0.117, 0.128), (1.765, 0.12, 0.132), (1.793, 0.122, 0.134), (1.802, 0.115, 0.127), (1.799, 0.06, 0.07))],
+            lambda _row, column: tones[column], 28, square=0.62)  # fmt: skip
+        for i in range(11):
+            a = -0.72 + 0.144 * i
+            foot, tip = head_point(h, 1.738, a, 0.02), head_point(h, 1.706 - 0.016 * locks[i], a + 0.03, 0.008)
+            skin.tube([foot, (foot + tip) / 2 + Vector((0, -0.006, 0)), tip], [0.017, 0.014, 0.003], tones[i], {"head": 1}, 5, flat=0.6)
+    elif h.hair == "beehive":
+        # Struck by lightning, on both sides.
+        rows = []
+        shape = ((1.7, 0.118), (1.735, 0.142), (1.775, 0.155), (1.82, 0.158), (1.87, 0.154), (1.92, 0.146), (1.97, 0.134), (2.015, 0.115), (2.045, 0.085), (2.06, 0.04))
+        for j, (z, r) in enumerate(shape):
+            row = []
+            for i in range(COLUMNS):
+                a = 2 * math.pi * i / COLUMNS
+                own = r + 0.007 * math.sin(i * 2.4 + j * 1.3) + 0.006 * (i % 2)
+                front = 0.03 * max(0, math.cos(a)) * (j < 2)
+                row.append(skin.point((math.sin(a) * own, 0.012 + 0.012 * j - math.cos(a) * (own - front), z + front * 0.8), {"head": 1}))
+            rows.append(row)
+
+        def struck(row, column):
+            side = min(column, COLUMNS - 1 - column)
+            zigzag = 6 + (0, 1, 2, 1)[row % 4]
+            return "#ece8dd" if zigzag <= side <= zigzag + 1 else tones[(column + row // 2) % COLUMNS]
+
+        skin.grid(rows, struck, caps=(False, True))
+    elif h.hair == "long":
         # Down to the shoulders, in strands that end in tips.
         rows = []
         for j, z in enumerate((1.665, 1.62, 1.57, 1.52, 1.47, 1.42, 1.37, 1.32)):
@@ -1199,6 +1300,8 @@ def build(human, name="Human", detail="game"):
         skirt(skin, human)
     for side, x in (("L", 1), ("R", -1)):
         arm(skin, human, side, x)
+        if human.stitches > (3 if x < 0 else 4):
+            sewn_arm(skin, human, side, x)
         leg(skin, human, side, x, rng)
     skin.about, skin.scale, skin.stretch = Vector(HEAD_PIVOT), head_size(human), stretch_of(human)
     if human.style == "realistic":
@@ -1207,6 +1310,10 @@ def build(human, name="Human", detail="game"):
     else:
         head(skin, human, rng)
         hair(skin, human, rng)
+        sewn_face(skin, human)
+        if human.bolts:
+            for x in (1, -1):
+                bolt(skin, human, x)
     hat(skin, human, rng)
     if human.mask and human.style == "cartoon":
         mask(skin, human)
