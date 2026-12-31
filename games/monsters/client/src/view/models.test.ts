@@ -57,7 +57,7 @@ test('all clips fit everybody', () => {
   expect(model('people/moves').animations.map(({ name }) => name)).toEqual(
     expect.arrayContaining([
       ...['walk', 'run', 'panic', 'dead', 'vomit', 'fists', 'fork', 'torch', 'club', 'jump'],
-      ...['loom', 'lumber', 'carry_loom', 'carry_lumber', 'smash', 'throw', 'grab', 'tear'],
+      ...['loom', 'lumber', 'carry_loom', 'carry_lumber', 'smash', 'throw', 'grab', 'tear', 'rip'],
       ...['slam', 'land', 'punch1', 'punch2', 'swing', 'stab', 'hit', 'down', 'held', 'thrown'],
     ]),
   );
@@ -94,7 +94,7 @@ test('the street has everything that belongs there', () => {
 test('everybody is full of what comes out, whatever they die of', () => {
   const causes: Cause[] = [
     ...(['none', 'punch', 'smash', 'slam', 'club', 'pitchfork', 'torch', 'burn'] as const),
-    ...(['thrown', 'bowled', 'torn'] as const),
+    ...(['thrown', 'bowled', 'torn', 'armless', 'legless'] as const),
   ];
   const figure = figureOf('people/villager_0');
   const inside = new Set([...HEAD, ...GUTS, ...(TRAMPLED.spills ?? []), 'stump', 'carrot']);

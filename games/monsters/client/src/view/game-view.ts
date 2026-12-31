@@ -17,6 +17,7 @@ import {
   type Stage,
   type Villager,
   WAVES,
+  type Weapon,
   type World,
 } from '../../../rules/index.ts';
 import type { GameAssets, SoundName } from '../manifest.ts';
@@ -36,6 +37,8 @@ const ICHOR: Fluid = ['#6fae2a', '#4f8f24', '#a4d94a'];
 const DARKNESS = 0.4;
 /** After so many ticks, whoever died did so before we came. */
 const OLD_NEWS = 15;
+
+const isLimb = (weapon: Weapon) => weapon === 'arm' || weapon === 'leg';
 
 /**
  * Draws the world and lets it be heard. What happened is worked out by comparing each entity
@@ -117,7 +120,7 @@ export class GameView implements View {
     for (const { scene } of [gore, ichor]) {
       group.add(new AnimatedModel({ scene, animations: [] }).object);
     }
-    for (const weapon of ['club', 'pitchfork', 'torch'] as const) {
+    for (const weapon of ['club', 'pitchfork', 'torch', 'arm', 'leg'] as const) {
       group.add(createWeapon(this.#assets, weapon));
     }
     const villager = createPerson(this.#assets, 'villager_0').model;
@@ -222,7 +225,13 @@ export class GameView implements View {
     actor.charred = villager && (fighter.cause === 'burn' || fighter.cause === 'torch');
     if (fighter.actionTicks > OLD_NEWS) return gore.settle(model, wounds);
     if (villager && fighter.cause === 'pitchfork') this.#pierce(gore, actor, fighter);
-    gore.maim(model, wounds);
+    if (villager && (fighter.cause === 'armless' || fighter.cause === 'legless')) {
+      // What came off does not fly away: somebody holds it.
+      gore.settle(model, wounds);
+      gore.maim(model, { ...wounds, off: [] });
+    } else {
+      gore.maim(model, wounds);
+    }
     // Without a head nobody screams.
     const quiet = wounds.pops || wounds.off.includes('head');
     if (!quiet) this.#play(villager ? 'scream' : 'roar', fighter.x, 0.8);
@@ -272,7 +281,7 @@ export class GameView implements View {
     if (item.weapon === 'none') return;
     let object = this.#items.get(id);
     if (!object) {
-      object = createWeapon(this.#assets, item.weapon);
+      object = createWeapon(this.#assets, item.weapon, item.limbOf);
       this.#items.set(id, object);
       this.scene.add(object);
       if (isNew) this.#play('clatter', item.x, 0.5);
@@ -300,7 +309,7 @@ export class GameView implements View {
         this.#smoke.burst({ ...dust, at: { x: now.x, y: 0.15, z: now.z }, gravity: 0 });
       } else if (started === 'held' || (started === 'thrown' && villager)) {
         this.#play('scream', now.x, 0.7);
-      } else if (started === 'tear') {
+      } else if (started === 'tear' || started === 'rip') {
         this.#play('roar', now.x, 0.7);
       } else if (started === 'vomit') {
         this.#play('retch', now.x, 0.8);
@@ -316,8 +325,20 @@ export class GameView implements View {
       if (!villager) this.#play('groan', now.x, 0.35);
       if (started !== 'ko') this.#injure(actor, now, lost, this.#weaponAgainst(now));
     }
+    if (now.action === 'swing' && now.weapon === 'none' && isLimb(before.weapon)) {
+      this.#shatter(actor);
+    }
     if (now.burning > before.burning) this.#play('ignite', now.x, 0.8);
-    if (before.weapon === 'none' && now.weapon !== 'none') this.#play('pickup', now.x, 0.8);
+    if (before.weapon === 'none' && now.weapon !== 'none' && !isLimb(now.weapon))
+      this.#play('pickup', now.x, 0.8);
+  }
+
+  /** A limb does not last as long as a club. */
+  #shatter({ model }: Actor): void {
+    const at = model.part('hand_R').getWorldPosition(new THREE.Vector3());
+    this.#red.bleed(at, 0.5);
+    this.#red.throwBits(['bone', 'bone', 'chunk', 'chunk', 'chunk'], at, 4, 1);
+    this.#play('crunch', at.x, 0.9);
   }
 
   #followStage(now: Stage, before: Stage): void {

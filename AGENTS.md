@@ -99,6 +99,10 @@ dataclass, and turns up in the designer by itself.
 - `assets/village.py` makes the whole street and the weapons, with `craft.py` and one painted texture: houses are lists of
   fields between timber (`framed`). What is made of the material `Window` is lit from inside. `CHIMNEYS` in `village.ts` has to match it.
 - Whoever is held lies in the hands of the monster, wherever these are in its pose (`Actor.lieIn`), not where the rules say.
+- `reach` in `tuning.ts` has to match the clips: fists end about 0.8 m ahead. Hands hold weapons with `wield` (`motions.py`), which
+  never bends a wrist further than it can: the forearm decides, and the weapon points as closely as possible to where it should.
+- With somebody over its head, a monster throws (grab), rips off a limb (attack) or tears them apart (jump). The `arm` or `leg` is a
+  weapon like any other, whose `limbOf` says whose it was: `createLimb` in `actor.ts` cuts it off that villager's model.
 - Villagers near a death may get sick (`DISGUST`): `vomit` is an action like the others. `actionTicks` stops at 127, so
   `KO_TICKS` has to stay below.
 - `e2e`: Playwright tests that run the same scenario against each architecture.

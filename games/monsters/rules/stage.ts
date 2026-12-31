@@ -80,7 +80,7 @@ function spawnVillager(draft: Draft, x: number, weapon: Weapon): void {
   draft.add({
     ...{ kind: 'villager', x, y: 0, z: (draft.random(id) - 0.5) * 2 * LEVEL.halfDepth },
     ...{ vx: 0, vy: 0, vz: 0, right: false, action: 'free', actionTicks: 0 },
-    ...{ health: VILLAGER.health, burning: 0, immune: 0, holder: 0 },
+    ...{ health: VILLAGER.health, burning: 0, immune: 0, holder: 0, limbOf: 0 },
     ...{ look: id % LOOKS, cause: 'none' },
     ...{ weapon, weaponUses: usesOf(weapon), patience: Math.round(draft.random(id, 1) * 60) },
   });
@@ -118,7 +118,14 @@ function restart(draft: Draft, wave: number): void {
 /** Something to try before the first fight. */
 export function layOutWeapons(draft: Draft): void {
   draft.add({
-    ...{ kind: 'item', weapon: 'club', weaponUses: WEAPONS.club.uses, right: true, thrower: 0 },
+    ...{
+      kind: 'item',
+      weapon: 'club',
+      weaponUses: WEAPONS.club.uses,
+      right: true,
+      thrower: 0,
+      limbOf: 0,
+    },
     ...{ x: 8, y: 0, z: 1, vx: 0, vy: 0, vz: 0, age: 0 },
   });
 }
@@ -127,7 +134,7 @@ export function createMonster(id: EntityId, x: number): Monster {
   return {
     ...{ kind: 'monster', x, y: 0, z: ((id % 3) - 1) * 1.2, vx: 0, vy: 0, vz: 0 },
     ...{ right: true, action: 'free', actionTicks: 0, health: MONSTER.health },
-    ...{ weapon: 'none', weaponUses: 0, burning: 0, immune: 60 },
+    ...{ weapon: 'none', weaponUses: 0, limbOf: 0, burning: 0, immune: 60 },
     ...{ held: { attack: false, grab: false, jump: false }, queued: false, holding: 0, score: 0 },
   };
 }

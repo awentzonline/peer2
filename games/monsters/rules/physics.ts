@@ -112,9 +112,9 @@ export function moveItems(draft: Draft): void {
     for (const [, villager] of draft.villagers()) {
       const near = Math.abs(villager.x - item.x) < 0.8 && Math.abs(villager.z - item.z) < 0.9;
       if (!near || item.y > villager.y + 2) continue;
-      const { damage, push } = WEAPONS[item.weapon];
+      const { damage, push, cause } = WEAPONS[item.weapon];
       const blow = {
-        ...{ damage, cause: item.weapon, push: Math.sign(item.vx) * push, lift: 4 },
+        ...{ damage, cause, push: Math.sign(item.vx) * push, lift: 4 },
         ...{ by: item.thrower, ignites: item.weapon === 'torch' },
       };
       if (!hurtVillager(draft, villager, blow)) continue;

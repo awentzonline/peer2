@@ -1,8 +1,19 @@
 import type { EntityId } from '@peer/net';
 import { defeat, release } from './combat.ts';
 import { approach, type Draft, directionOf, isGrounded, start } from './draft.ts';
-import type { Input, Monster } from './entities.ts';
-import { HOLD_HEIGHT, MONSTER, moveOf, SLAM, TEAR, THROWN, TICK_RATE, TOSS } from './tuning.ts';
+import type { Action, Input, Monster } from './entities.ts';
+import {
+  HOLD_HEIGHT,
+  MONSTER,
+  moveOf,
+  SLAM,
+  STEP,
+  TEAR,
+  THROWN,
+  TICK_RATE,
+  TOSS,
+  WEAPONS,
+} from './tuning.ts';
 
 const COMBO = { punch1: 'punch2', punch2: 'smash' } as const;
 const REACH_TO_GRAB = 1.7;
@@ -20,6 +31,7 @@ export function controlMonster(draft: Draft, id: EntityId, monster: Monster, inp
   if (monster.actionTicks === moveOf(monster)?.strikeAt) {
     if (monster.action === 'throw') letFly(draft, id, monster);
     if (monster.action === 'tear') tearApart(draft, id, monster);
+    if (monster.action === 'rip') ripLimb(draft, id, monster);
   }
 
   const canMove = monster.action === 'free';
@@ -47,18 +59,24 @@ function finishAction(monster: Monster, attackPressed: boolean): void {
   if (next && attackPressed) monster.queued = true;
   const move = moveOf(monster);
   if (!move || monster.actionTicks < move.ticks) return;
-  start(monster, next && monster.queued ? next : 'free');
+  if (next && monster.queued) punch(monster, next);
+  else start(monster, 'free');
   monster.queued = false;
+}
+
+function punch(monster: Monster, action: Action): void {
+  start(monster, action);
+  monster.vx = STEP * directionOf(monster);
 }
 
 function attack(monster: Monster, grounded: boolean): void {
   if (monster.holding) {
-    start(monster, 'throw');
+    start(monster, 'rip');
   } else if (!grounded) {
     monster.vy = -SLAM.fallSpeed;
     start(monster, 'slam');
   } else if (monster.weapon === 'none') {
-    start(monster, 'punch1');
+    punch(monster, 'punch1');
   } else {
     start(monster, monster.weapon === 'pitchfork' ? 'stab' : 'swing');
   }
@@ -79,6 +97,7 @@ function grabOrThrow(draft: Draft, id: EntityId, monster: Monster): void {
   if (item) {
     monster.weapon = item[1].weapon;
     monster.weaponUses = item[1].weaponUses;
+    monster.limbOf = item[1].limbOf;
     draft.entities.delete(item[0]);
     return start(monster, 'grab');
   }
@@ -102,9 +121,9 @@ function letFly(draft: Draft, id: EntityId, monster: Monster): void {
     victim.right = monster.right;
     start(victim, 'thrown'); // keeps `holder`, so that the thrower sees it leave without delay
   } else if (monster.weapon !== 'none') {
-    const { x, z, right, weapon, weaponUses } = monster;
+    const { x, z, right, weapon, weaponUses, limbOf } = monster;
     draft.add({
-      ...{ kind: 'item', weapon, weaponUses, right, thrower: id, age: 0 },
+      ...{ kind: 'item', weapon, weaponUses, limbOf, right, thrower: id, age: 0 },
       ...{ x: x + direction, y: 1.5, z, vx: direction * TOSS.speed, vy: TOSS.lift, vz: 0 },
     });
     monster.weapon = 'none';
@@ -121,6 +140,20 @@ function tearApart(draft: Draft, id: EntityId, monster: Monster): void {
   victim.holder = id; // so that whoever did it sees it without delay
   victim.vy = TEAR.lift;
   monster.health = Math.min(MONSTER.health, monster.health + TEAR.heal);
+}
+
+/** Whoever is over its head has something that makes a fine club. */
+function ripLimb(draft: Draft, id: EntityId, monster: Monster): void {
+  const victim = draft.villager(monster.holding);
+  const limb = monster.holding % 2 ? 'arm' : 'leg';
+  monster.holding = 0;
+  if (victim?.action !== 'held') return;
+  defeat(draft, victim, limb === 'arm' ? 'armless' : 'legless', id);
+  victim.holder = id;
+  victim.vy = TEAR.lift;
+  monster.weapon = limb;
+  monster.weaponUses = WEAPONS[limb].uses;
+  monster.limbOf = victim.look;
 }
 
 /** Keeps a held villager over the monster's head. */

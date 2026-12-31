@@ -15,9 +15,10 @@ where a hand is, so that nothing slides or hangs in the air.
 import math
 
 import bpy
+import numpy as np
 from human import HEIGHT, JOINTS
 from modeling import export, reset
-from stance import face, gait, grasp, share, stand, support
+from stance import angles_of, face, gait, grasp, joint, share, stand, support, turned
 
 
 def merge(*poses):
@@ -155,6 +156,32 @@ def armed(pose, grip, pitch, yaw=0.0, roll=0.0, bone="chest", left=FORESTOCK):
         pose = face(grasp(pose, "R", grip, bone), "R", pitch, yaw, roll)
     for _ in range(3 if left else 0):
         pose = support(grasp(pose, "L", left, "hand_R"), "L", "hand_R", 0.9)
+    return pose
+
+
+def wield(pose, side, grip, pitch, yaw=0.0, bone=None, bend=45):
+    """A fist around a shaft at `grip`, which should point up by `pitch` and to the left by `yaw`. The hand goes on
+    from the forearm: it may turn around the shaft, but only bends by `bend` degrees. The shaft makes up for the rest."""
+    goal = turned((-pitch, yaw, 0))[:, 2]
+    arm, fore, hand = (f"{part}_{side}" for part in ("arm", "fore", "hand"))
+    for i in range(6):
+        pose = grasp(pose, side, grip, bone)
+        _, turn = joint(pose, fore)
+        along = -turn[:, 1]
+        aside = goal - (goal @ along) * along
+        aside /= np.linalg.norm(aside)
+        lean = np.radians(np.clip(np.degrees(np.arcsin(np.clip(goal @ along, -1, 1))), -bend, bend))
+        shaft = np.cos(lean) * aside + np.sin(lean) * along
+        fingers = np.cos(lean) * along - np.sin(lean) * aside
+        fist = np.stack([np.cross(-fingers, shaft), -fingers, shaft], axis=1)
+        # Half of the turn around the forearm happens in it, not all of it at the wrist.
+        local = turn.T @ np.cross(-along, aside)
+        twist = np.degrees(np.arctan2(-local[2], local[0]))
+        _, upper = joint(pose, arm)
+        if i == 5:
+            turn = turn @ turned((0, twist / 2, 0))
+            pose = {**pose, fore: angles_of(upper.T @ turn)}
+        pose = {**pose, hand: angles_of(turn.T @ fist)}
     return pose
 
 

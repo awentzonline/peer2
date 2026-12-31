@@ -32,6 +32,9 @@ const ENDS: Record<Cause, readonly Wounds[]> = {
     { off: ['arm_R', 'shin_R'], spills: ['bone', 'bone', 'chunk'] },
   ],
   torn: [{ off: ['spine'], spills: GUTS }],
+  // A monster has the rest: see `limbOf` in rules/entities.ts.
+  armless: [{ off: ['arm_R'], spills: ['bone', 'chunk', 'chunk'] }],
+  legless: [{ off: ['leg_R'], spills: ['bone', 'chunk', 'gut_rope'] }],
 };
 
 export const endOf = (cause: Cause, id: number): Wounds =>

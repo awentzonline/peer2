@@ -1,4 +1,4 @@
-import type { Action, Fighter, Weapon } from './entities.ts';
+import type { Action, Cause, Fighter, Weapon } from './entities.ts';
 
 /* The numbers to play with. Distances in metres, speeds per second, times in ticks. */
 
@@ -52,11 +52,21 @@ export const FIRE = { ticks: 90, interval: 15, monsterDamage: 2, villagerDamage:
 
 export const WEAPONS: Record<
   Exclude<Weapon, 'none'>,
-  { damage: number; reach: number; push: number; uses: number }
+  {
+    damage: number;
+    reach: number;
+    push: number;
+    uses: number;
+    /** What it says on the grave. */
+    cause: Cause;
+  }
 > = {
-  club: { damage: 45, reach: 2.4, push: 9, uses: 8 },
-  pitchfork: { damage: 38, reach: 3.1, push: 6, uses: 7 },
-  torch: { damage: 20, reach: 2.4, push: 4, uses: 10 },
+  club: { damage: 45, reach: 2.4, push: 9, uses: 8, cause: 'club' },
+  pitchfork: { damage: 38, reach: 3.1, push: 6, uses: 7, cause: 'pitchfork' },
+  torch: { damage: 20, reach: 2.4, push: 4, uses: 10, cause: 'torch' },
+  // Fresh, but not made for this.
+  arm: { damage: 30, reach: 2, push: 6, uses: 4, cause: 'club' },
+  leg: { damage: 40, reach: 2.2, push: 9, uses: 5, cause: 'club' },
 };
 /** What the same weapons do in the hands of villagers. */
 export const VILLAGER_DAMAGE: Record<Weapon, number> = {
@@ -64,6 +74,8 @@ export const VILLAGER_DAMAGE: Record<Weapon, number> = {
   club: 10,
   pitchfork: 11,
   torch: 7,
+  arm: 6,
+  leg: 8,
 };
 
 interface Move {
@@ -83,14 +95,16 @@ const strike = (ticks: number, move: Omit<Move, 'ticks' | 'strikeAt'> = {}): Mov
   ...move,
 });
 
+/** Fists hit where they are drawn: about 0.8 m ahead, and the body of a villager is not a point. */
 const MONSTER_MOVES: Partial<Record<Action, Move>> = {
-  punch1: strike(11, { damage: 16, reach: 2, push: 3 }),
-  punch2: strike(11, { damage: 16, reach: 2, push: 3 }),
-  smash: strike(20, { damage: 36, reach: 2.4, push: 8, lift: 6 }),
+  punch1: strike(11, { damage: 16, reach: 1.35, push: 2 }),
+  punch2: strike(11, { damage: 16, reach: 1.35, push: 2 }),
+  smash: strike(20, { damage: 36, reach: 1.45, push: 8, lift: 6 }),
   swing: strike(15),
   stab: strike(15),
   throw: strike(14),
   tear: strike(26),
+  rip: strike(20),
   grab: { ticks: 9 },
   land: { ticks: 14 },
   hit: { ticks: 9 },
@@ -108,8 +122,10 @@ const VILLAGER_MOVES: Partial<Record<Action, Move>> = {
 export const moveOf = ({ kind, action }: Pick<Fighter, 'kind' | 'action'>): Move | undefined =>
   (kind === 'monster' ? MONSTER_MOVES : VILLAGER_MOVES)[action];
 
-/** Landing on the ground with the fists first hits everybody around. */
-export const SLAM = { fallSpeed: 14, radius: 2.8, damage: 30, push: 6, lift: 6 };
+/** Punches go forward a little, this fast at first. */
+export const STEP = 5;
+/** Landing on the ground with the fists first hits everybody around the place, `ahead` of the monster. */
+export const SLAM = { fallSpeed: 14, ahead: 0.6, radius: 1.5, damage: 30, push: 6, lift: 6 };
 /** Being used as a projectile. */
 export const THROWN = { speed: 13, lift: 4.5, landingDamage: 26, damage: 24, push: 6, lift2: 5 };
 /** Ripping somebody in two is slow, but good for a monster's health. */

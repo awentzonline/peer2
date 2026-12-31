@@ -1,11 +1,12 @@
 """Builds the clips that monsters and villagers share: `people.py` makes their bodies. Those of actions
 are called like the actions in the rules. Every strike lands at 40% of its clip: see `strikeAt` in rules/tuning.ts."""
+import math
 import os
 import sys
 
-from motions import FRAMES, JOG, REST, Motions, add_common, add_illness, armed, face, going, grasp, merge, standing, wave
+from motions import FRAMES, JOG, REST, Motions, add_common, add_illness, going, grasp, merge, standing, wave, wield
 from shrink import shrink
-from stance import stand
+from stance import joint, stand
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 ANGRY = {"jaw": 24, "goggle": 0.012, "lids": -10}
@@ -77,6 +78,15 @@ def add_monstrous(motions):
     gulp = merge(apart, {"jaw": 20, "head": (-30, 0, 6), "lids": 30})
     clip("tear", 34, [(0, up), (0.12, strain), (0.2, overhead(strain, 0.14, 1.97)), (0.3, strain), (0.4, apart), (0.55, gulp), (0.66, apart), (0.78, gulp), (1, ready)])
 
+    # Pulls until something comes off. From then on it is a weapon, held like a club.
+    def pulling(out, high, ahead, up, spine, mad):
+        pose = standing({"move": (0, -0.08, 0), "spine": (-6, spine, 0), "head": (-14, -spine, 0), "arm_L": (-165, 0, 10), "arm_R": (-150, 0, -40), "fore_L": (-20, 0, 0), "fore_R": (-30, 0, 0)}, mad, **WIDE)  # fmt: skip
+        return wield(hands(pose, (0.18, 1.98, 0.1)), "R", (-out, high, ahead), up)
+
+    pull = pulling(0.24, 1.96, 0.14, 100, 6, {"jaw": 6, "goggle": 0.02, "lids": 30})
+    off = pulling(0.62, 1.74, 0.16, 70, -24, {"jaw": 44, "goggle": 0.02, "lids": -16})
+    clip("rip", 24, [(0, up), (0.12, pull), (0.2, pulling(0.3, 1.94, 0.14, 100, 2, {"jaw": 10, "lids": 30})), (0.29, pull), (0.4, off), (0.62, off), (1, ready)])
+
     tucked = {"leg_L": (-62, 0, 6), "leg_R": (-34, 0, -6), "shin_L": (74, 0, 0), "shin_R": (62, 0, 0), "foot_L": (24, 0, 0), "foot_R": (30, 0, 0)}
     leap = merge(REST, {"spine": (-6, 0, 0), "arm_L": (-120, 0, 30), "arm_R": (-120, 0, -30), "leg_L": (6, 0, 4), "leg_R": (18, 0, -4), "foot_L": (40, 0, 0), "foot_R": (40, 0, 0)}, ANGRY)
     clip("jump", 12, [(0, leap), (1, merge(leap, tucked, {"arm_L": (-70, 0, 50), "arm_R": (-70, 0, -50), "spine": (14, 0, 0)}))])
@@ -112,40 +122,42 @@ def add_fights(motions):
     drawn, out = punch({"left": (0.42, 1.3, 0.0), "right": (-0.14, 1.3, 0.3)}, {"left": (-0.08, 1.42, 0.62), "right": (-0.2, 1.14, 0.16)}, OTHER, -1)
     clip("punch2", 14, [(0, ready), (0.2, drawn), (0.4, out), (0.55, out), (1, ready)])
 
-    # Weapons lie across the right palm; `face` says how far up they point.
-    def swinging(spine, turn, grip, up, yaw=0, feet=None):
+    # Weapons lie across the right palm; `up` says how far up they should point.
+    def swinging(spine, turn, grip, up, yaw=0, feet=None, arm=-100, bend=45):
         pose = standing(ANGRY, {"move": (0, -0.1 if feet else -0.04, 0.08 if feet else -0.04), "hips": (4, turn * 0.5, 0), "spine": (spine, turn, 0), "head": (-spine * 0.6, -turn * 1.2, 0),
-                                "arm_R": (-100, 0, -10), "fore_R": (-40, 0, 0), "arm_L": (10, 0, 30), "fore_L": (-60, 0, 0)}, **(feet or {}))  # fmt: skip
-        for _ in range(3):
-            pose = face(grasp(pose, "R", grip), "R", up, yaw)
-        return pose
+                                "arm_R": (arm, 0, -10), "fore_R": (-40, 0, 0), "arm_L": (10, 0, 30), "fore_L": (-60, 0, 0)}, **(feet or {}))  # fmt: skip
+        return wield(pose, "R", grip, up, yaw, bend=bend)
 
     carried = swinging(6, -6, (-0.3, 1.2, 0.3), 74)
-    clip("swing", 18, [(0, carried), (0.25, swinging(-10, -26, (-0.3, 1.78, -0.04), 128)), (0.4, swinging(26, 22, (-0.08, 1.2, 0.62), 4, 0, LUNGE)),
-                       (0.6, swinging(34, 32, (0.1, 0.92, 0.5), -28, 16, LUNGE)), (1, carried)])  # fmt: skip
+    clip("swing", 18, [(0, carried), (0.25, swinging(-10, -26, (-0.3, 1.78, -0.04), 128)), (0.4, swinging(26, 22, (-0.12, 0.98, 0.64), 4, 0, LUNGE, -50, 60)),
+                       (0.6, swinging(34, 32, (0.06, 0.74, 0.52), -28, 16, LUNGE, -30, 60)), (1, carried)])  # fmt: skip
 
-    def forking(back, spine, up=2.0, high=1.06, feet=None, breath=0.0):
+    def forking(back, spine, up=2.0, high=1.06, feet=None, breath=0.0, apart=1.0):
         turn = -18 if back < 0.1 else 6
         pose = standing(ANGRY if feet else {}, {"move": (0, -0.1, 0.1 if feet else 0), "hips": (0, turn, 0), "spine": (spine, turn, 0), "head": (-spine * 0.5, -turn * 1.8, 0)},
                         **(feet or {"left": {"ahead": 0.18, "knee": 12}, "right": {"ahead": -0.17, "yaw": 36, "knee": 20}}))  # fmt: skip
-        return armed(pose, (-0.19, high + breath, back), up, 6, 0, None, SHAFT)
+        # Elbow out, or the hand could not point it ahead.
+        pose = merge(pose, {"arm_R": (10, 0, -48), "fore_R": (-70, 0, 0), "arm_L": (-50, 0, 10), "fore_L": (-50, 0, 0)})
+        pose = wield(pose, "R", (-0.2, high + breath, back), up, 6, bend=60)
+        way = joint(pose, "hand_R")[1][:, 2]
+        up, yaw = math.degrees(math.asin(way[1])), math.degrees(math.atan2(way[0], way[2]))
+        return wield(pose, "L", (*SHAFT[:2], SHAFT[2] * apart), up, yaw, "hand_R")
 
     level = forking(0.06, 10, 14)
-    clip("stab", 18, [(0, level), (0.25, forking(-0.1, 2, 6)), (0.4, forking(0.4, 24, 0, 1.1, LUNGE)), (0.6, forking(0.36, 22, 2, 1.1, LUNGE)), (1, level)])
+    clip("stab", 18, [(0, level), (0.25, forking(-0.1, 2, 6)), (0.4, forking(0.36, 24, 0, 1.1, LUNGE, apart=0.7)), (0.6, forking(0.33, 22, 2, 1.1, LUNGE, apart=0.7)), (1, level)])
 
     # How the mob comes along: for the upper half, above any legs.
     clip("fork", 30, [(i / 8, forking(0.06 + 0.03 * wave(i / 8), 10, 14 + 3 * wave(i / 8, 0.2), breath=0.012 * wave(i / 8, 0, 2))) for i in range(8)], loop=True)
 
-    def shaking(t, out, high, up, mad):
+    def shaking(t, out, high, ahead, up, mad):
         pump = wave(t, 0, 2)
         looks = {**ANGRY, "jaw": 20 + 10 * pump} if mad else {"jaw": 6}
-        pose = standing(looks, {"spine": (6, -6, -3), "head": (-6, 6, 4 * wave(t)), "arm_R": (-120, 0, -24), "fore_R": (-40, 0, 0), "arm_L": (-40, 0, 14), "fore_L": (-90, 0, 0)})
-        for _ in range(3):
-            pose = face(grasp(pose, "R", (out, high + 0.05 * pump, 0.24)), "R", up + 6 * pump)
+        pose = standing(looks, {"spine": (6, -6, -3), "head": (-6, 6, 4 * wave(t)), "arm_R": (-40, 0, -24), "fore_R": (-80, 0, 0), "arm_L": (-40, 0, 14), "fore_L": (-90, 0, 0)})
+        pose = wield(pose, "R", (out, high + 0.05 * pump, ahead), up + 6 * pump)
         return grasp(pose, "L", (0.16, 1.28 + 0.04 * wave(t, 0.4, 2), 0.32))
 
-    clip("torch", 34, [(i / 12, shaking(i / 12, -0.36, 1.72, 78, True)) for i in range(12)], loop=True)
-    clip("club", 34, [(i / 12, shaking(i / 12, -0.32, 1.34, 112, False)) for i in range(12)], loop=True)
+    clip("torch", 34, [(i / 12, shaking(i / 12, -0.4, 1.4, 0.38, 84, True)) for i in range(12)], loop=True)
+    clip("club", 34, [(i / 12, shaking(i / 12, -0.34, 1.3, 0.3, 108, False)) for i in range(12)], loop=True)
 
 
 def add_pain(motions):

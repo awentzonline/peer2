@@ -32,7 +32,9 @@ export const createEverybody = (assets: GameAssets): AnimatedModel[] => [
 /** Actions without a fixed length in the rules: how long their clips take, in ticks. */
 const CLIP_TICKS = { ko: 28, thrown: 22, slam: 8 } as Record<string, number>;
 /** How the mob carries things, whatever its legs do. */
-const HOLDS = { none: 'fists', pitchfork: 'fork', club: 'club', torch: 'torch' } as const;
+const HOLDS = {
+  ...{ none: 'fists', pitchfork: 'fork', club: 'club', torch: 'torch', arm: 'club', leg: 'club' },
+} as const;
 const FLASH_SECONDS = 0.12;
 /** Metres per second at the speed of the clip: see `add_monstrous` and tools/blender/motions.py. */
 const PACE = { lumber: (1.9 * 30) / 27, walk: 1.65, run: (2.6 * 30) / 18 };
@@ -40,13 +42,51 @@ const PACE = { lumber: (1.9 * 30) / 27, walk: 1.65, run: (2.6 * 30) / 18 };
 const SINKS_FOR = 1.6;
 
 /** A weapon as others see it: in a hand, or on the ground. The grip is at the origin. */
-export function createWeapon(assets: GameAssets, name: Exclude<Weapon, 'none'>): THREE.Object3D {
+export function createWeapon(
+  assets: GameAssets,
+  name: Exclude<Weapon, 'none'>,
+  limbOf = 0,
+): THREE.Object3D {
+  if (name === 'arm' || name === 'leg') return createLimb(assets, name, limbOf);
   const weapon = getPart(assets.village, name).clone();
   weapon.position.set(0, 0, 0);
   weapon.traverse((child) => {
     child.castShadow = child instanceof THREE.Mesh;
   });
   return weapon;
+}
+
+const limbs = new WeakMap<GameAssets, Map<string, THREE.Object3D>>();
+/** How far a limb is bent, and how thick it is where it came off. */
+const LIMBS = {
+  arm: { joint: 'fore_R', bend: -0.5, thick: 0.065 },
+  leg: { joint: 'shin_R', bend: 0.45, thick: 0.085 },
+};
+
+/** What was ripped off a villager, sleeve and all. The grip is just above the bloody end. */
+function createLimb(assets: GameAssets, name: 'arm' | 'leg', look: number): THREE.Object3D {
+  const known = limbs.get(assets) ?? new Map<string, THREE.Object3D>();
+  limbs.set(assets, known);
+  const key = `${name} ${look}`;
+  let limb = known.get(key);
+  if (!limb) {
+    const { joint, bend, thick } = LIMBS[name];
+    const { model } = createPerson(assets, `villager_${look % LOOKS}`);
+    model.part(joint).rotation.x = bend;
+    const piece = model.sever(`${name}_R`);
+    if (!piece) throw new Error(`Nobody has a ${name}`);
+    piece.geometry.userData.shared = true;
+    const stump = getPart(assets.gore, 'stump').clone();
+    stump.position.set(0, 0, 0);
+    stump.scale.setScalar(thick);
+    piece.add(stump);
+    // It hung down, and now points up.
+    piece.rotation.x = Math.PI;
+    piece.position.set(0, -0.1, 0);
+    limb = new THREE.Group().add(piece);
+    known.set(key, limb);
+  }
+  return limb.clone();
 }
 
 /** Shows one monster or villager. */
@@ -59,6 +99,7 @@ export class Actor {
   readonly #assets: GameAssets;
   readonly #size: number;
   #weaponName: Weapon = 'none';
+  #limbOf = 0;
   #weapon: THREE.Object3D | undefined;
   #yaw: number;
   #backwards = false;
@@ -93,14 +134,14 @@ export class Actor {
     this.#late.multiplyScalar(Math.exp(-delta * 9));
     object.position.set(fighter.x, fighter.y, fighter.z).add(this.#late);
     // Whoever is torn apart should be seen by everybody.
-    const wanted = fighter.action === 'tear' ? 0 : yawOf(fighter);
+    const wanted = fighter.action === 'tear' || fighter.action === 'rip' ? 0 : yawOf(fighter);
     this.#yaw += (wanted - this.#yaw) * (1 - Math.exp(-delta * 18));
     object.rotation.y = this.#yaw;
 
     this.#turnLegs(fighter, delta);
     this.#animate(fighter);
     model.update(delta);
-    this.#hold(fighter.weapon);
+    this.#hold(fighter);
 
     this.#flash = Math.max(0, this.#flash - delta);
     if (this.charred) model.tint('#2b211c');
@@ -179,13 +220,14 @@ export class Actor {
     model.play(arms, weapon === 'none' ? pace : 1, 0.15, { half: 'upper' });
   }
 
-  #hold(name: Weapon): void {
-    if (name === this.#weaponName) return;
+  #hold({ weapon: name, limbOf }: Fighter): void {
+    if (name === this.#weaponName && limbOf === this.#limbOf) return;
     this.#weapon?.removeFromParent();
     this.#weapon = undefined;
     this.#weaponName = name;
+    this.#limbOf = limbOf;
     if (name === 'none') return;
-    this.#weapon = createWeapon(this.#assets, name);
+    this.#weapon = createWeapon(this.#assets, name, limbOf);
     // Across the palm: up when the forearm points forward.
     this.#weapon.rotation.set(Math.PI / 2, Math.PI, 0);
     this.#weapon.position.y = -0.075;

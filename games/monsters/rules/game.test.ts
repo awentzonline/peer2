@@ -49,6 +49,7 @@ class Scene {
     const villager: Villager = {
       ...{ kind: 'villager', x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, right: false, action: 'hit' },
       ...{ actionTicks: 0, health: VILLAGER.health, weapon, weaponUses: 5, burning: 0, immune: 0 },
+      limbOf: 0,
       ...{ look: 0, cause: 'none', holder: 0, patience: 200, ...change },
     };
     this.world = new Map(this.world).set(id, villager);
@@ -98,8 +99,8 @@ describe('monster', () => {
 
   test('a jump attack knocks down everybody around, and makes them drop their weapons', () => {
     const scene = new Scene();
-    const ids = [scene.villager(4, 'club'), scene.villager(6.5, 'torch')];
-    const far = scene.villager(12);
+    const ids = [scene.villager(4.4, 'club'), scene.villager(6.5, 'torch')];
+    const far = scene.villager(7.6);
     scene.tap('jump', 6).tap('attack');
     expect(scene.me.action).toBe('slam');
     scene.run(10);
@@ -120,10 +121,38 @@ describe('monster', () => {
     expect(scene.get<Villager>(ammunition).y).toBeGreaterThan(1.5);
 
     scene.edit(target, { action: 'hit', actionTicks: 0 });
-    scene.tap('attack', 25);
+    scene.tap('grab', 25);
     expect(scene.me.holding).toBe(0);
     expect(scene.get<Villager>(ammunition).health).toBeLessThan(VILLAGER.health);
     expect(scene.get<Villager>(target).health).toBeLessThan(VILLAGER.health);
+  });
+
+  test('punches only reach as far as its arms', () => {
+    const scene = new Scene();
+    const [near, far] = [scene.villager(6.4), scene.villager(7.2)];
+    scene.tap('attack', 10);
+    expect(scene.get<Villager>(near).health).toBeLessThan(VILLAGER.health);
+    expect(scene.get<Villager>(far).health).toBe(VILLAGER.health);
+  });
+
+  test('rips off a limb and uses it as a weapon, until that falls to pieces', () => {
+    const weapons = [0, 1].map((more) => {
+      const scene = new Scene();
+      if (more) scene.villager(20);
+      const id = scene.villager(6, 'none', { look: 7 });
+      scene.tap('grab', 12).tap('attack', 22);
+      const { weapon } = scene.me;
+      expect(scene.me).toMatchObject({ action: 'free', holding: 0, score: 1, limbOf: 7 });
+      expect(scene.get<Villager>(id)).toMatchObject({ action: 'ko', cause: `${weapon}less` });
+
+      const next = scene.edit(1, { weaponUses: 1 }).villager(6.8);
+      scene.tap('attack', 20);
+      expect(scene.get<Villager>(next).health).toBeLessThan(VILLAGER.health);
+      expect(scene.me.weapon).toBe('none');
+      expect(scene.all<Item>('item').some((item) => item.weapon === weapon)).toBe(false);
+      return weapon;
+    });
+    expect(weapons.sort()).toEqual(['arm', 'leg']);
   });
 
   test('rips a held villager apart, which does it good', () => {
@@ -237,7 +266,7 @@ describe('the end of a villager', () => {
       expect(causeOf({ weapon, weaponUses: 5 }, hit)).toBe(weapon);
       expect(causeOf({ weapon, weaponUses: 5 }, (scene) => scene.tap('grab', 20), 10)).toBe(weapon);
     }
-    expect(causeOf({}, (scene) => scene.tap('grab', 12).tap('attack', 30))).toBe('thrown');
+    expect(causeOf({}, (scene) => scene.tap('grab', 12).tap('grab', 30))).toBe('thrown');
   });
 
   test('makes some of those who watch sick, for a while', () => {

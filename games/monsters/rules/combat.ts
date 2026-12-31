@@ -21,15 +21,15 @@ export function resolveStrikes(draft: Draft): void {
   for (const [id, monster] of draft.monsters()) {
     const move = moveOf(monster);
     if (monster.actionTicks !== move?.strikeAt) continue;
-    if (monster.action === 'throw' || monster.action === 'tear') continue; // see monster.ts
+    if (['throw', 'tear', 'rip'].includes(monster.action)) continue; // see monster.ts
     const weapon = monster.weapon === 'none' ? undefined : WEAPONS[monster.weapon];
     const armed = monster.action === 'swing' || monster.action === 'stab' ? weapon : undefined;
     const { damage = 0, reach = 0, push = 0 } = armed ?? move;
     const lift = armed ? 5 : move.lift;
-    const cause: Cause = armed ? monster.weapon : monster.action === 'smash' ? 'smash' : 'punch';
+    const cause = armed?.cause ?? (monster.action === 'smash' ? 'smash' : 'punch');
     let hits = 0;
     for (const [, villager] of draft.villagers()) {
-      if (!isInReach(monster, villager, reach, 1)) continue;
+      if (!isInReach(monster, villager, reach, armed ? 1 : 0.75)) continue;
       const blow: Blow = {
         damage,
         cause,
@@ -66,7 +66,7 @@ function isInReach(from: Fighter, to: Fighter, reach: number, depth: number): bo
 /** The ground shakes: everybody around a landing monster falls over. */
 export function slam(draft: Draft, id: EntityId, monster: Monster): void {
   for (const [, villager] of draft.villagers()) {
-    const dx = villager.x - monster.x;
+    const dx = villager.x - monster.x - SLAM.ahead * directionOf(monster);
     if (Math.hypot(dx, villager.z - monster.z) > SLAM.radius || villager.y > 1) continue;
     const { damage, push, lift } = SLAM;
     hurtVillager(draft, villager, {
@@ -172,9 +172,9 @@ function takeDamage(fighter: Fighter, damage: number): void {
 
 export function dropWeapon(draft: Draft, fighter: Fighter): void {
   if (fighter.weapon === 'none') return;
-  const { x, y, z, right, weapon, weaponUses } = fighter;
+  const { x, y, z, right, weapon, weaponUses, limbOf } = fighter;
   draft.add({
-    ...{ kind: 'item', weapon, weaponUses, right, thrower: 0, age: 0 },
+    ...{ kind: 'item', weapon, weaponUses, limbOf, right, thrower: 0, age: 0 },
     ...{ x, y: y + 1, z, vx: -directionOf(fighter), vy: 4, vz: 0 },
   });
   fighter.weapon = 'none';

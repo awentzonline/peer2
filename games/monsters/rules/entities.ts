@@ -30,7 +30,7 @@ const place = {
 const speed = quantized({ min: -20, max: 20, step: 0.05 });
 const motion = { vx: speed, vy: speed, vz: speed };
 
-export const weaponName = oneOf('none', 'pitchfork', 'club', 'torch');
+export const weaponName = oneOf('none', 'pitchfork', 'club', 'torch', 'arm', 'leg');
 /** What a body is busy with. The names are also those of the animation clips. */
 const actionName = oneOf(
   'free',
@@ -50,6 +50,7 @@ const actionName = oneOf(
   'thrown',
   'tear',
   'vomit',
+  'rip',
 );
 /** What finished a villager. The rules do not care, but it decides what is left of them. */
 const causeName = oneOf(
@@ -64,6 +65,8 @@ const causeName = oneOf(
   'thrown',
   'bowled',
   'torn',
+  'armless',
+  'legless',
 );
 
 const body = {
@@ -78,6 +81,8 @@ const body = {
   weapon: weaponName,
   /** Hits until the weapon breaks. */
   weaponUses: uint(4),
+  /** Whose arm or leg the weapon was: a `look`. */
+  limbOf: uint(4),
   /** Ticks for which the fire keeps burning. */
   burning: uint(7),
   /** Ticks without taking damage. */
@@ -114,6 +119,7 @@ const item = struct({
   right: bool,
   weapon: weaponName,
   weaponUses: uint(4),
+  limbOf: uint(4),
   /** The monster that threw it, while it flies; 0 once it lies still. */
   thrower: varuint,
   age: uint(10),
