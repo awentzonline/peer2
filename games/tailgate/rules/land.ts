@@ -1,7 +1,12 @@
-import { CHASE, CLIFF, LEVEL, ROAD } from './tuning.ts';
+import { CHASE, CHASE_ON, CLIFF, LEVEL, ROAD } from './tuning.ts';
 
 /** Mounds of dirt to jump off: where they begin. Up to the right, steep behind. */
-export const RAMPS = [165, 250, 395, 715, 815] as const;
+export const RAMPS: readonly number[] = [
+  ...[165, 250, 395],
+  // There would be a cliff.
+  ...(CHASE_ON ? [] : [490, 605]),
+  ...[715, 815],
+];
 const RAMP = { up: 9, down: 4, height: 1.5 };
 
 const share = (t: number) => Math.max(0, Math.min(1, t));
@@ -12,11 +17,13 @@ const between = (x: number, from: number, to: number, over: number) =>
   smooth(share((x - from) / over)) * smooth(share((to - x) / over));
 
 /** 0 where the game is seen from the side and trucks keep to their lanes, 1 where they drive freely. */
-export const chaseAt = (x: number): number => between(x, CHASE.from, CHASE.to, CHASE.swing);
+export const chaseAt = (x: number): number =>
+  CHASE_ON ? between(x, CHASE.from, CHASE.to, CHASE.swing) : 0;
 /** Seen from the side, nobody can tell how far away something is, so it does not matter for hits. */
 export const isFlat = (x: number): boolean => chaseAt(x) < 0.5;
 /** How much of a cliff there is, up to 1. */
-export const cliffAt = (x: number): number => between(x, CLIFF.from, CLIFF.to, CLIFF.over);
+export const cliffAt = (x: number): number =>
+  CHASE_ON ? between(x, CLIFF.from, CLIFF.to, CLIFF.over) : 0;
 
 /*
  * The road goes along x everywhere, but bends to both sides in a chase. Something beside or on it has
@@ -26,7 +33,7 @@ export const cliffAt = (x: number): number => between(x, CLIFF.from, CLIFF.to, C
 /** Where the first lane is. */
 export function roadAt(x: number): number {
   const [from, to] = [CHASE.from + CHASE.swing, CHASE.to - CHASE.swing];
-  if (x <= from || x >= to) return 0;
+  if (!CHASE_ON || x <= from || x >= to) return 0;
   const on = x - from;
   return between(x, from, to, 60) * (10 * Math.sin(on * 0.057) + 4 * Math.sin(on * 0.031 + 2));
 }

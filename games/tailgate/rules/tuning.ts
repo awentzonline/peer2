@@ -11,6 +11,8 @@ export const ROAD = {
   right: LEVEL.laneWidth / 2 + 0.5,
   left: -(TRUCKS - 0.5) * LEVEL.laneWidth - 0.5,
 } as const;
+/** Whether there is a chase at all. Without one, the whole road is straight and seen from the side. */
+export const CHASE_ON: boolean = false;
 /** Here the camera is behind the trucks, and they can be steered. It takes `swing` metres to get there. */
 export const CHASE = { from: 300, to: 660, swing: 40 } as const;
 /** Inside of the chase: rock on the left, nothing on the right. `over` metres at both ends lead to it. */

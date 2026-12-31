@@ -162,8 +162,10 @@ dataclass, and turns up in the designer by itself.
   transparent textures, which cost pixels. `SCENERY` in `land-view.ts` says how many of each a region has.
   `client/src/news.ts` finds out what to announce by comparing two worlds.
 
-`games/tailgate` is Tailgate, for up to four pickup trucks with a crew of three each, against aliens. It is a side-scroller,
-but in a part of the road (`CHASE` in `tuning.ts`) the camera swings behind the truck, which can be steered there:
+`games/tailgate` is Tailgate, for up to four pickup trucks with a crew of three each, against aliens. It is a side-scroller.
+There is also a chase, which is switched off for now (`CHASE_ON` in `tuning.ts`): in a part of the road (`CHASE`) the camera
+swings behind the truck, which can be steered there. `chase.test.ts` tests it with the switch on. Whoever turns it on
+also has to add W, S and steering to the help in `index.html` and to the README.
 
 - `rules`: x runs along the road, y is up, z to the right of it. Seen from the side, every truck keeps to a lane of its own
   (`laneOf`), and z does not count for bullets. `truck.ts` drives (springs, ramps, dents) and throws people off, `crew.ts` is what the NPCs do: aim roughly where

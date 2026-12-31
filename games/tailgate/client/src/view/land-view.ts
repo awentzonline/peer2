@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   atOffset,
   CHASE,
+  CHASE_ON,
   CLIFF,
   chaseAt,
   cliffAt,
@@ -64,7 +65,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
       .setPosition(x, heightBeside(x, offset) - sink, atOffset(x, offset));
   /** Where nothing is but rock. */
   const bare = (x: number) => cliffAt(x) > 0.02;
-  const nearCliff = (x: number) => x > CLIFF.from - 20 && x < CLIFF.to + 20;
+  const nearCliff = (x: number) => CHASE_ON && x > CLIFF.from - 20 && x < CLIFF.to + 20;
   /** `count` of them somewhere between two distances behind the road. */
   const scatter = (
     name: string,
@@ -137,10 +138,12 @@ export function buildLand(assets: GameAssets): THREE.Group {
         return place(x, across, dice(2) * 6.3, size * (0.75 + dice(3) * 0.5), 0.05);
       }),
     );
-  right('oak', 21, 26, 14, 70, 1);
-  right('pine', 22, 90, 20, 90, 1.1);
-  right('bush', 23, 60, 9, 60, 1);
-  right('hay', 24, 14, 12, 40, 1);
+  if (CHASE_ON) {
+    right('oak', 21, 26, 14, 70, 1);
+    right('pine', 22, 90, 20, 90, 1.1);
+    right('bush', 23, 60, 9, 60, 1);
+    right('hay', 24, 14, 12, 40, 1);
+  }
 
   add(
     'pole',
@@ -151,7 +154,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
   );
   land.add(buildWires());
   const fenced = (x: number) =>
-    !nearCliff(x) && (Math.sin(x * 0.017) > -0.2 || (x > CHASE.from && x < CHASE.to));
+    !nearCliff(x) && (Math.sin(x * 0.017) > -0.2 || (CHASE_ON && x > CHASE.from && x < CHASE.to));
   // Each piece goes from one post to the next, however far that is in a bend.
   const fence = (offset: number) => (x: number) => {
     const post = (at: number) =>
@@ -179,8 +182,10 @@ export function buildLand(assets: GameAssets): THREE.Group {
       .map(fence(NEAR + 7.6)),
     true,
   );
+  /** What stands where the cliff would be. */
+  const without = (...places: number[]) => (CHASE_ON ? [] : places);
   // A farm, and then another one.
-  const farms = [42, 205, 318, 412, 655, 742, 850];
+  const farms = [42, 205, 318, 412, ...without(535), 655, 742, 850];
   add(
     'barn',
     farms.map((x, i) => place(x, FAR - 17, (i % 2 ? -1 : 1) * 0.3, 1, 0.3)),
@@ -196,7 +201,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
     farms.map((x, i) => place(x - 8, FAR - 7, 0.7 + i, 1)),
     true,
   );
-  const homes = [112, 250, 372, 690, 790];
+  const homes = [112, 250, 372, ...without(470, 590), 690, 790];
   add(
     'trailer',
     homes.map((x, i) => place(x, FAR - 9, i % 2 ? 0.16 : -0.12, 1, 0.1)),
@@ -225,7 +230,7 @@ export function buildLand(assets: GameAssets): THREE.Group {
         ),
       );
   add('corn', [...corn(60, 98), ...corn(270, 306), ...corn(340, 362), ...corn(700, 736)]);
-  const boards = [78, 185, 292, 640, 765, 870];
+  const boards = [78, 185, 292, ...without(445, 562), 640, 765, 870];
   add(
     'billboard',
     boards.map((x) => place(x, FAR - 6.5)),
@@ -235,9 +240,11 @@ export function buildLand(assets: GameAssets): THREE.Group {
     land.add(buildSign(i, place(x, FAR - 6.5)));
   });
   // The last thing that some people read: it looks at whoever drives towards it.
-  const warning = place(CLIFF.from - 12, FAR - 4.5, -Math.PI / 2 + 0.35);
-  add('billboard', [warning], true);
-  land.add(buildSign(6, warning));
+  if (CHASE_ON) {
+    const warning = place(CLIFF.from - 12, FAR - 4.5, -Math.PI / 2 + 0.35);
+    add('billboard', [warning], true);
+    land.add(buildSign(6, warning));
+  }
   const ends = [LEVEL.min - 1.5, LEVEL.max + 1.5];
   const closed = ends.flatMap((x, i) =>
     [0, 1, 2, 3].map((lane) => place(x, -lane * LEVEL.laneWidth, i ? 0 : Math.PI)),
@@ -271,7 +278,7 @@ function buildGround(assets: GameAssets): THREE.Group {
     (far) => FAR - far,
   );
   for (let from = ENDS.from; from < ENDS.to; from += CHUNK) {
-    const steep = from + CHUNK > CLIFF.from && from < CLIFF.to;
+    const steep = CHASE_ON && from + CHUNK > CLIFF.from && from < CLIFF.to;
     group.add(
       strip(from, across, 0.5, road, (x, offset) => [
         x / 9,
