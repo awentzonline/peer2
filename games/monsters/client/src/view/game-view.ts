@@ -2,7 +2,6 @@ import {
   AnimatedModel,
   type Fluid,
   Gore,
-  getPart,
   middleOf,
   Particles,
   type Sounds,
@@ -27,7 +26,7 @@ import { buildVillage, lampPositions } from './village.ts';
 
 /** Real lights are expensive, so a few of them move to wherever there is fire. */
 const FIRE_LIGHTS = 5;
-const CAMERA = { height: 4.2, distance: 14.5, target: 2.5 };
+const CAMERA = { height: 3.9, distance: 12.8, target: 2.3 };
 const HEAVY_BLOW = 20;
 /** The village had cabbage soup. */
 const SOUP: Fluid = ['#8f8a22', '#a8a03a', '#7f9a3a'];
@@ -114,12 +113,13 @@ export class GameView implements View {
       model.prepareHits();
       group.add(model.object);
     }
-    const { weapons, gore, ichor } = this.#assets;
-    for (const { scene } of [weapons, gore, ichor]) {
+    const { gore, ichor } = this.#assets;
+    for (const { scene } of [gore, ichor]) {
       group.add(new AnimatedModel({ scene, animations: [] }).object);
     }
-    // Weapons on the ground keep the material of the file.
-    group.add(getPart(weapons, 'club').clone());
+    for (const weapon of ['club', 'pitchfork', 'torch'] as const) {
+      group.add(createWeapon(this.#assets, weapon));
+    }
     const villager = createPerson(this.#assets, 'villager_0').model;
     const monster = createPerson(this.#assets, 'monster_0').model;
     group.add(villager.object, this.#red.rehearse(villager));
@@ -162,6 +162,7 @@ export class GameView implements View {
     this.#moveCamera(world, playerId, delta);
     this.#burn(world, delta, time);
     this.#village.update(time);
+    this.#heat(delta);
     this.#particles.update(delta);
     this.#smoke.update(delta);
     this.#red.update(delta, DARKNESS);
@@ -353,6 +354,17 @@ export class GameView implements View {
     this.#sky.position.set(this.#cameraX * 0.93 + 3, 9, -48);
     this.#moon.target.position.set(this.#cameraX, 0, 0);
     this.#moon.position.set(this.#cameraX + 9, 17, 12);
+  }
+
+  /** It is a cold night, and somebody is still cooking soup. */
+  #heat(delta: number): void {
+    for (const at of this.#village.chimneys) {
+      if (Math.abs(at.x - this.#cameraX) > 16 || Math.random() > delta * 5) continue;
+      this.#smoke.burst({
+        ...{ at, color: '#8a8698', count: 1, size: 0.7, life: 4, speed: 0.12, gravity: -0.05 },
+        ...{ drift: { x: 0.35, y: 0.7, z: 0 }, spread: 0.12 },
+      });
+    }
   }
 
   /** Flames for torches and everybody who burns, and light for the closest of them. */

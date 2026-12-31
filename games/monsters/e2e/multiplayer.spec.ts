@@ -26,6 +26,8 @@ const expectAt = async (page: Page, name: string, place: { x?: string; z?: strin
 };
 // Tests run in parallel against one server, so each needs its own room.
 const newRoom = () => crypto.randomUUID();
+// Up to six pages draw at once on one graphics chip, which is slow at 60 frames per second.
+const CALM = '&fps=30';
 
 for (const { mode, button, first, second } of modes) {
   test(`${mode}: two players move, chat and leave`, async ({ page: one, context }) => {
@@ -65,7 +67,7 @@ for (const { mode, button, first, second } of modes) {
 
 for (const how of ['leaves', 'crashes'] as const) {
   test(`p2p: the game goes on when the host ${how}`, async ({ browser }) => {
-    const url = `/?mode=p2p&room=${newRoom()}`;
+    const url = `/?mode=p2p&room=${newRoom()}${CALM}`;
     // Separate contexts get separate processes, so that a crash only hits one of them.
     const join = async () => {
       const page = await (await browser.newContext()).newPage();
@@ -104,7 +106,7 @@ test('p2p: a host that hangs is replaced, and follows the others when it is back
   browser,
 }) => {
   test.setTimeout(90_000);
-  const url = `/?mode=p2p&room=${newRoom()}`;
+  const url = `/?mode=p2p&room=${newRoom()}${CALM}`;
   const join = async () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(url);
@@ -138,7 +140,7 @@ test('server: a player whose connection breaks comes back as the same player', a
       await socket.close({ code: 4000 });
     };
   });
-  await page.goto(`/?mode=server&room=${newRoom()}`);
+  await page.goto(`/?mode=server&room=${newRoom()}${CALM}`);
   await page.keyboard.down('KeyA');
   await expectAt(page, 'You', { x: '0.0' });
   await page.keyboard.up('KeyA');
@@ -162,7 +164,7 @@ test('p2p: the game survives losing the signaling server, and stays open to new 
       await socket.close({ code: 4000 });
     };
   });
-  const url = `/?mode=p2p&room=${newRoom()}`;
+  const url = `/?mode=p2p&room=${newRoom()}${CALM}`;
   await host.goto(url);
   await expect(status(host)).toHaveText('Hosting (p2p)');
   const guest = await context.newPage();

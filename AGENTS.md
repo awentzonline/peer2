@@ -59,7 +59,8 @@ time refuses to run: together they are too slow and fail. The tests of Trailblaz
   `Gore` (`gore.ts`) is everything disgusting: blood, wounds, limbs and innards flying about, illness, being eaten. Each
   one has its own colour and set of parts, so a game can have several, such as for people and for aliens. Its `size`
   arguments are compared to people: whatever comes out of a rabbit has to say so. `gut_rope` is no part of the file but
-  one of the `Ropes`. `wet.ts` has the shiny material of all of it; keep that to small things. `parts.ts`
+  one of the `Ropes`. `wet.ts` has the shiny material of all of it; keep that to small things. `waving.ts` has those of grass in the wind
+  and of leaves, whose backs would be black at night. `parts.ts`
   takes parts off vehicles (`detach`) and gives them another colour (`repaint`).
   `addLevels` gives skinned models simpler versions of themselves, in a worker while the game has
   already started. Each `AnimatedModel` then picks one by its size on the screen, also in shadows. All
@@ -95,6 +96,8 @@ dataclass, and turns up in the designer by itself.
   Who is who is in `assets/cast.json`; a test compares it with `names.ts`. Monsters go by player, villagers by `look`.
 - A villager keeps the `cause` of its death. The rules only store it: `client/src/view/deaths.ts` says what comes off. People
   have the red `gore.glb`, monsters the green `ichor.glb`; a monster loses an arm, and gets a new figure when it is up again.
+- `assets/village.py` makes the whole street and the weapons, with `craft.py` and one painted texture: houses are lists of
+  fields between timber (`framed`). What is made of the material `Window` is lit from inside. `CHIMNEYS` in `village.ts` has to match it.
 - Whoever is held lies in the hands of the monster, wherever these are in its pose (`Actor.lieIn`), not where the rules say.
 - Villagers near a death may get sick (`DISGUST`): `vomit` is an action like the others. `actionTicks` stops at 127, so
   `KO_TICKS` has to stay below.

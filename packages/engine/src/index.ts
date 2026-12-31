@@ -19,3 +19,4 @@ export * from './sounds.ts';
 export * from './stains.ts';
 export * from './throttling.ts';
 export * from './trails.ts';
+export * from './waving.ts';

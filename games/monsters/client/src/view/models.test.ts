@@ -10,18 +10,21 @@ import {
   retarget,
   TRAMPLED,
 } from '@peer/engine';
+import { Texture } from 'three';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import cast from '../../../assets/cast.json' with { type: 'json' };
 import { type Cause, LOOKS } from '../../../rules/index.ts';
+import type { GameAssets } from '../manifest.ts';
 import { MONSTERS, VILLAGERS } from '../names.ts';
 import { comeApart, endOf } from './deaths.ts';
+import { buildVillage } from './village.ts';
 
 // The scripts in /assets and the game have to agree on these names.
 const PEOPLE = [
   ...MONSTERS.map((_, i) => `people/monster_${i}`),
   ...VILLAGERS.map((_, i) => `people/villager_${i}`),
 ];
-const THINGS = ['weapons', 'gore', 'ichor', 'people/moves'];
+const THINGS = ['village', 'gore', 'ichor', 'people/moves'];
 let models: Record<string, AssetTypes['model']>;
 
 beforeAll(async () => {
@@ -74,7 +77,18 @@ test('monsters are much taller than the mob', () => {
 });
 
 test('all weapons exist', () => {
-  for (const name of ['pitchfork', 'club', 'torch']) getPart(model('weapons'), name);
+  for (const name of ['pitchfork', 'club', 'torch']) getPart(model('village'), name);
+});
+
+test('the street has everything that belongs there', () => {
+  const [grass, cobbles] = [new Texture(), new Texture()];
+  const { object, chimneys } = buildVillage({
+    village: model('village'),
+    ...{ grass, cobbles },
+  } as unknown as GameAssets);
+  expect(object.children.length).toBeGreaterThan(50);
+  // Smoke comes from above the roofs.
+  expect(Math.min(...chimneys.map(({ y }) => y))).toBeGreaterThan(5);
 });
 
 test('everybody is full of what comes out, whatever they die of', () => {

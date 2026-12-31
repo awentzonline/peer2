@@ -41,7 +41,7 @@ const SINKS_FOR = 1.6;
 
 /** A weapon as others see it: in a hand, or on the ground. The grip is at the origin. */
 export function createWeapon(assets: GameAssets, name: Exclude<Weapon, 'none'>): THREE.Object3D {
-  const weapon = getPart(assets.weapons, name).clone();
+  const weapon = getPart(assets.village, name).clone();
   weapon.position.set(0, 0, 0);
   weapon.traverse((child) => {
     child.castShadow = child instanceof THREE.Mesh;

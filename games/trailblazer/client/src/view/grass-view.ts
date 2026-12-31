@@ -1,3 +1,4 @@
+import { waving } from '@peer/engine';
 import { hash } from '@peer/net';
 import * as THREE from 'three';
 import { FORTS, fortAt, type Land, LENGTH, noise, riverAt, trailZ } from '../../../rules/index.ts';
@@ -42,7 +43,7 @@ export class GrassView {
     this.#tuft = tuft;
     this.#sample = sample;
     this.#share = share;
-    this.#material = grassMaterial(time);
+    this.#material = waving(time, FADE);
   }
 
   /** Makes the closest square that is missing, if there is one: each takes a few milliseconds. */
@@ -135,35 +136,4 @@ export class GrassView {
       })
     );
   }
-}
-
-function grassMaterial(time: { value: number }): THREE.Material {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.time = time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float time;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec2 root = instanceMatrix[ 3 ].xz;
-        float share = 1.0 - smoothstep( ${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, distance( root, cameraPosition.xz ) );
-        transformed *= share;`,
-      )
-      .replace(
-        '#include <project_vertex>',
-        `vec4 mvPosition = instanceMatrix * vec4( transformed, 1.0 );
-        // Gusts travel over the land.
-        float gust = sin( time * 1.7 + root.x * 0.21 + root.y * 0.13 ) * 0.6 + sin( time * 3.9 + root.x * 0.9 - root.y * 0.7 ) * 0.25 + 0.4;
-        mvPosition.xz += vec2( 0.55, 0.3 ) * gust * transformed.y * transformed.y;
-        mvPosition = modelViewMatrix * mvPosition;
-        gl_Position = projectionMatrix * mvPosition;`,
-      );
-    // Both sides of a blade get the light of the ground.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;',
-    );
-  };
-  return material;
 }

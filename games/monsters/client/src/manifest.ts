@@ -37,7 +37,6 @@ export const manifest = {
   moves: person('moves'),
   gore: asset.model(media('gore.glb')),
   ichor: asset.model(media('ichor.glb')),
-  weapons: asset.model(media('weapons.glb')),
   village: asset.model(media('village.glb')),
 
   cobbles: asset.texture(media('cobbles.jpg')),
